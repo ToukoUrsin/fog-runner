@@ -3,13 +3,6 @@ primary_region = "arn"
 
 [build]
 
-[env]
-  DATA_DIR = "/data"
-
-[mounts]
-  source = "scores"
-  destination = "/data"
-
 [http_service]
   internal_port = 8080
   force_https = true

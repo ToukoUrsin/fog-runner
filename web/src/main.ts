@@ -1,6 +1,7 @@
 import { LevelData, Run, Walk, FPS, RC, MAPN } from './engine';
 import { W, H, COL, FONT, Cam, drawMap, drawWorld, drawFan, vignette, minimap, text, panel, setMap, goalLabel, toScreen } from './render';
 import { sfx, unlock, startDrone, stopDrone } from './audio';
+import { Dir, PadInput, readPads } from './pad';
 
 type IndexEntry = { id: string; tier: number; title: string };
 type State = 'loading' | 'attract' | 'intro' | 'play' | 'result' | 'final' | 'initials' | 'board';
@@ -26,7 +27,7 @@ let acc = 0;
 let initials = ['A', 'A', 'A']; let initPos = 0;
 let board: { initials: string; score: number }[] = [];
 let lastRank = 0;
-const keys = new Set<string>();
+const keys = new Set<Dir>();
 let sessions = 0;
 let touched = false;   // any key during the current level
 
@@ -113,20 +114,26 @@ function go(s: State) {
 }
 function total() { return session ? session.scores.reduce((a, b) => a + b, 0) : 0; }
 
-// ---------- input: arrow keys only (WASD also works) ----------
-const DIRK: Record<string, string> = { ArrowUp: 'u', ArrowDown: 'd', ArrowLeft: 'l', ArrowRight: 'r', KeyW: 'u', KeyS: 'd', KeyA: 'l', KeyD: 'r' };
+// ---------- input: arrow keys (WASD also works) or a gamepad ----------
+const DIRK: Record<string, Dir> = { ArrowUp: 'u', ArrowDown: 'd', ArrowLeft: 'l', ArrowRight: 'r', KeyW: 'u', KeyS: 'd', KeyA: 'l', KeyD: 'r' };
 function press(code: string) {
   const k = DIRK[code];
   if (!k) return;
+  padWords = false;
+  keys.add(k);
+  act(k);
+}
+// one press from either device; 'a' is the pad's A button, which only counts where a screen just needs a press
+function act(k: Dir | 'a') {
   unlock();
   idleT = 0;
-  keys.add(k);
   if (state === 'play') touched = true;
   if (state === 'attract') { sfx.blip(); newSession(); return; }
   if (state === 'intro' && stateT > 0.6) { go('play'); return; }
   if (state === 'result' && stateT > 2.2) { next(); return; }
   if (state === 'final' && stateT > 1.2) { go('initials'); return; }
   if (state === 'initials') {
+    if (k === 'a') return;
     const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';   // the server only accepts three letters
     if (k === 'u' || k === 'd') { const i = A.indexOf(initials[initPos]); initials[initPos] = A[(i + (k === 'u' ? 1 : A.length - 1)) % A.length]; sfx.move(); }
     if (k === 'r') { if (initPos < 2) { initPos++; sfx.blip(); } else { sfx.reached(); finish(initials.join('')); } }
@@ -143,6 +150,22 @@ window.addEventListener('keydown', e => {
 });
 window.addEventListener('keyup', e => { if (e.code === 'KeyR' || e.key === 'Shift') operatorRelease(); release(e.code); });
 window.addEventListener('blur', () => { keys.clear(); operatorRelease(); });
+
+// the pad is polled once a frame; a new direction or A is a press, a held stick or d-pad steers like a held arrow
+let pad: PadInput = { dirs: new Set(), a: false, connected: false };
+let padWords = false;   // prompts name the pad once it is the device in hand
+function pollPad() {
+  const now = readPads(navigator.getGamepads?.() ?? []);
+  if (now.connected && !pad.connected) padWords = true;
+  const fresh = [...now.dirs].filter(d => !pad.dirs.has(d));
+  const pressA = now.a && !pad.a;
+  pad = now;
+  if (fresh.length || pressA) padWords = true;
+  for (const d of fresh) act(d);
+  if (pressA) act('a');
+}
+function held(k: Dir) { return keys.has(k) || pad.dirs.has(k); }
+function cue(keyWords: string, padText: string) { return padWords ? padText : keyWords; }
 
 // ---------- operator keys (staff only, hidden) ----------
 // Shift+R twice within a second: back to the attract loop from any screen.
@@ -199,6 +222,7 @@ let speed = 1;   // test builds may run the clock faster
 let manual = false;   // film capture: the host steps the clock frame by frame
 function frame(now: number) {
   let dt = Math.min(0.1, (now - last) / 1000); last = now;
+  pollPad();
   if (!manual) { update(dt * speed); draw(); }
   requestAnimationFrame(frame);
 }
@@ -210,7 +234,7 @@ function update(dt: number) {
     acc += dt;
     while (acc >= 1 / FPS && !run.outcome) {
       acc -= 1 / FPS;
-      const dx = (keys.has('r') ? 1 : 0) - (keys.has('l') ? 1 : 0), dy = (keys.has('u') ? 1 : 0) - (keys.has('d') ? 1 : 0);
+      const dx = (held('r') ? 1 : 0) - (held('l') ? 1 : 0), dy = (held('u') ? 1 : 0) - (held('d') ? 1 : 0);
       run.step(dx, dy);
     }
     sfx.danger(nearestMargin(run), dt);
@@ -287,7 +311,7 @@ function drawAttract() {
   g.fillStyle = 'rgba(3,5,10,0.55)'; g.fillRect(0, 0, W, H);
   text(g, 'FOG RUNNER', W / 2, 330, 150, COL.text, 800, 'center');
   text(g, 'Real Cloud9 games. Ten real pros. Stay unseen.', W / 2, 410, 40, COL.dim, 600, 'center');
-  if (Math.floor(stateT * 1.6) % 2 === 0) text(g, 'PRESS ANY ARROW KEY', W / 2, 560, 46, COL.gold, 800, 'center');
+  if (Math.floor(stateT * 1.6) % 2 === 0) text(g, cue('PRESS ANY ARROW KEY', 'PRESS A OR ANY DIRECTION'), W / 2, 560, 46, COL.gold, 800, 'center');
   text(g, `Replaying: ${r.L.teams}, game ${r.L.game}, ${clockAt(r.L, r.t)}`, W / 2, 1040, 24, COL.faint, 500, 'center', FONT.mono);
   if (board.length) {
     panel(g, W - 420, 640, 380, 330);
@@ -298,7 +322,7 @@ function drawAttract() {
 function drawIntro() {
   const r = run!; const L = r.L;
   drawMap(g, cam);
-  drawWorld(g, cam, r, 0, { circles: stateT > 1.5 });
+  drawWorld(g, cam, r, 0, { circles: stateT > 1.5, runner: [r.x, r.y] });
   drawFan(g, cam, r, r.x, r.y, stateT);
   vignette(g, 0);
   g.fillStyle = `rgba(3,5,10,${Math.max(0, 0.75 - stateT * 0.12).toFixed(3)})`; g.fillRect(0, 0, W, H);
@@ -310,13 +334,13 @@ function drawIntro() {
   text(g, `${L.teams} · Game ${L.game} · ${L.date}`, W / 2, 280, 44, COL.text, 800, 'center');
   text(g, `You start where ${L.fan} stood at ${L.clock_start}.`, W / 2, 350, 36, COL.dim, 600, 'center');
   text(g, `Reach the ${goalLabel(L).toLowerCase()} in ${L.dur} s. Stay out of the red.`, W / 2, 400, 36, COL.dim, 600, 'center');
-  if (stateT > 0.6 && Math.floor(stateT * 2) % 2 === 0) text(g, 'ARROW KEY TO GO', W / 2, 980, 36, COL.gold, 800, 'center');
+  if (stateT > 0.6 && Math.floor(stateT * 2) % 2 === 0) text(g, cue('ARROW KEY TO GO', 'PRESS A TO GO'), W / 2, 980, 36, COL.gold, 800, 'center');
 }
 function drawPlay() {
   const r = run!; const L = r.L;
   const t = r.t + Math.min(acc, 1 / FPS);
   drawMap(g, cam);
-  drawWorld(g, cam, r, t);
+  drawWorld(g, cam, r, t, { runner: [r.x, r.y] });
   drawFan(g, cam, r, r.x, r.y, t);
   const m = nearestMargin(r);
   vignette(g, Math.max(0, Math.min(1, 1 - m / 900)));
@@ -358,7 +382,7 @@ function drawResult() {
   text(g, sub, 56, 146, 30, COL.text, 600);
   text(g, `+${session!.scores[session!.i]} points`, 56, 196, 30, COL.gold, 700, 'left', FONT.mono);
   text(g, 'Gold: your path   White dashes: the real one', 56, 236, 22, COL.dim, 500);
-  if (stateT > 2.2 && Math.floor(stateT * 2) % 2 === 0) text(g, 'ARROW KEY FOR NEXT', 56, 290, 26, COL.gold, 800);
+  if (stateT > 2.2 && Math.floor(stateT * 2) % 2 === 0) text(g, cue('ARROW KEY FOR NEXT', 'PRESS A FOR NEXT'), 56, 290, 26, COL.gold, 800);
   // what really happened, as it happened
   panel(g, W - 640, 26, 612, 60 + Math.max(1, shown.length) * 44, 0.86);
   text(g, 'WHAT REALLY HAPPENED', W - 612, 66, 24, COL.goal, 800);
@@ -387,7 +411,7 @@ function drawFinal() {
   text(g, 'YOUR RUN', W / 2, 220, 48, COL.goal, 800, 'center');
   text(g, String(total()), W / 2, 400, 180, COL.gold, 600, 'center', FONT.mono);
   session!.levels.forEach((L, i) => text(g, `${L.teams} · G${L.game} · ${L.clock_start}   ${session!.outcomes[i] === 'reached' ? 'MADE IT' : session!.outcomes[i] === 'caught' ? 'CAUGHT' : 'TIME'}   +${session!.scores[i]}`, W / 2, 520 + i * 56, 32, COL.text, 600, 'center'));
-  if (stateT > 1.2 && Math.floor(stateT * 2) % 2 === 0) text(g, 'ARROW KEY TO SIGN THE BOARD', W / 2, 900, 36, COL.gold, 800, 'center');
+  if (stateT > 1.2 && Math.floor(stateT * 2) % 2 === 0) text(g, cue('ARROW KEY TO SIGN THE BOARD', 'PRESS A TO SIGN THE BOARD'), W / 2, 900, 36, COL.gold, 800, 'center');
 }
 function drawInitials() {
   drawMap(g, { cx: 7500, cy: 7500, span: 15600 }, 0.4);

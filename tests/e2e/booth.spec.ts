@@ -137,3 +137,72 @@ test.describe('operator keys', () => {
     expect(writes).toEqual([]);                 // the server board is never cleared from the browser
   });
 });
+
+// a pad on the table instead of a keyboard: a fake standard-mapping pad the page polls every frame
+const PAD_A = 0, PAD_RIGHT = 15;
+async function setPad(page: Page, s: { axes?: number[]; buttons?: number[] }) {
+  await page.evaluate(s => {
+    const p = (window as any).__pad;
+    p.axes = s.axes ?? [0, 0, 0, 0];
+    p.buttons.forEach((b: any, i: number) => { b.pressed = !!s.buttons?.includes(i); b.value = b.pressed ? 1 : 0; });
+  }, s);
+}
+async function padTap(page: Page, button: number) {
+  await setPad(page, { buttons: [button] });
+  await page.waitForTimeout(150);
+  await setPad(page, {});
+  await page.waitForTimeout(150);
+}
+async function runnerAt(page: Page) {
+  return page.evaluate(() => { const r = (window as any).__fog.run(); return [r.x, r.y] as [number, number]; });
+}
+
+test.describe('gamepad', () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      const pad = {
+        id: 'Booth pad (fake)', index: 0, connected: true, mapping: 'standard', timestamp: 0, axes: [0, 0, 0, 0],
+        buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })),
+      };
+      (window as any).__pad = pad;
+      Object.defineProperty(navigator, 'getGamepads', { value: () => [pad, null, null, null], configurable: true });
+    });
+  });
+
+  test('a pad alone plays from attract into level 1', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+
+    await padTap(page, PAD_A);                  // A starts a session, like any arrow
+    await waitState(page, 'intro', 5000);
+    expect((await st(page)).level).toBe(0);
+
+    await page.waitForFunction(() => (window as any).__fog.state().stateT > 0.7);
+    await padTap(page, PAD_RIGHT);              // the d-pad is an arrow
+    await waitState(page, 'play', 2000);        // well before the intro's own start at 4.5 s
+    expect((await st(page)).level).toBe(0);
+
+    // a stick nudge inside the 0.4 dead zone does not move the light
+    const before = await runnerAt(page);
+    await setPad(page, { axes: [0.3, -0.3, 0, 0] });
+    await page.waitForTimeout(400);
+    expect(await runnerAt(page)).toEqual(before);
+
+    // a full push steers it; try each way in case the start is against a wall
+    let moved = false;
+    for (const axes of [[1, 0], [0, -1], [-1, 0], [0, 1]]) {
+      const from = await runnerAt(page);
+      await setPad(page, { axes: [...axes, 0, 0] });
+      await page.waitForTimeout(300);
+      await setPad(page, {});
+      const to = await runnerAt(page);
+      moved = Math.hypot(to[0] - from[0], to[1] - from[1]) > 20;
+      if (moved) break;
+    }
+    expect(moved).toBe(true);
+    expect(errors).toEqual([]);
+  });
+});

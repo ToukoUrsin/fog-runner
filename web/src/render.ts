@@ -42,7 +42,26 @@ function glowDot(g: CanvasRenderingContext2D, x: number, y: number, r: number, c
   g.fillStyle = '#ffffff'; g.beginPath(); g.arc(x, y, r * 0.42, 0, Math.PI * 2); g.fill();
 }
 
-export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: number, opts: { circles?: boolean; labels?: boolean; fan?: boolean; pulse?: number } = {}) {
+// Sight zones read by shape as well as colour: a thin dashed light ring on each red edge.
+// When the runner (screen px) is within 1.5x the radius, the arc facing them thickens.
+const SIGHT_DASH = [18, 12];
+function sightRing(g: CanvasRenderingContext2D, x: number, y: number, R: number, runner: [number, number] | null) {
+  g.strokeStyle = 'rgba(255,232,236,0.85)'; g.lineWidth = 2; g.setLineDash(SIGHT_DASH);
+  g.beginPath(); g.arc(x, y, R, 0, Math.PI * 2); g.stroke();
+  if (runner) nearEdge(g, x, y, R, runner[0], runner[1]);
+  g.setLineDash([]);
+}
+function nearEdge(g: CanvasRenderingContext2D, x: number, y: number, R: number, rx: number, ry: number) {
+  const near = nearness(Math.hypot(rx - x, ry - y), R);
+  if (near <= 0) return;
+  const a = Math.atan2(ry - y, rx - x);
+  g.lineWidth = 2 + 5 * near;
+  g.beginPath(); g.arc(x, y, R, a - 0.6, a + 0.6); g.stroke();
+}
+// 0 at 1.5x the radius or further, 1 at the edge
+function nearness(d: number, R: number) { return Math.max(0, Math.min(1, (1.5 * R - d) / (0.5 * R))); }
+
+export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: number, opts: { circles?: boolean; labels?: boolean; fan?: boolean; pulse?: number; runner?: [number, number] } = {}) {
   const s = H / c.span;
   const L = run.L;
   const circles = opts.circles !== false, labels = opts.labels !== false;
@@ -75,12 +94,18 @@ export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: numb
       g.fillStyle = gr; g.beginPath(); g.arc(x, y, RC * s, 0, Math.PI * 2); g.fill();
     }
     g.globalCompositeOperation = 'source-over';
-    g.strokeStyle = 'rgba(255,90,105,0.75)'; g.lineWidth = 2;
+    const runner = opts.runner ? toScreen(c, opts.runner[0], opts.runner[1]) : null;
+    for (const w of run.enemyTowersAt(t)) {
+      const [x, y] = toScreen(c, w.x, w.y);
+      sightRing(g, x, y, RT * s, runner);
+    }
     for (const e of run.enemies) {
       if (!e.tr.isAlive(t)) continue;
       const [ex, ey] = e.tr.at(t); if (Number.isNaN(ex)) continue;
       const [x, y] = toScreen(c, ex, ey);
+      g.strokeStyle = 'rgba(255,90,105,0.75)'; g.lineWidth = 2;
       g.beginPath(); g.arc(x, y, RC * s, 0, Math.PI * 2); g.stroke();
+      sightRing(g, x, y, RC * s, runner);
     }
   }
   for (const w of run.towers) {
