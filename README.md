@@ -32,7 +32,7 @@ The game ships 130 levels from 41 real series, each with its proven route: the f
 
 `npm run booth` builds the game and serves it on localhost, with today's board kept in `./booth-data` so it survives a restart. Open `/` on the booth screen and `/board` on the second monitor: the board updates live as runs are signed (server-sent events), highlights the newest entry, and shows today's best score to beat. With no network at all, the board still follows the game through a browser channel on the same laptop. On the hosted version a service worker keeps the game playable if the Wi-Fi drops, and runs signed offline are sent once it is back. The shared run configurations in `.run/` ("Booth (offline)", "Board monitor", "Unit tests", "Booth tests (Playwright)") open in WebStorm, PyCharm or IntelliJ IDEA.
 
-On a weak laptop the game keeps timing its own frames on the attract screen and in play: whenever the median frame of the last 2 s is slower than 40 ms, the stone table gives way to the flat view (remembered on that laptop), and a flat view that is still slow draws at a lower resolution, down to half a pixel per screen pixel.
+On a weak laptop the game keeps timing its own frames on the attract screen and in play: whenever the median frame of the last second is slower than 40 ms, the stone table gives way to the flat view (remembered on that laptop), and a flat view that is still slow draws at a lower resolution, down to half a pixel per screen pixel.
 
 The first load fetches only the index, the map, the attract level and today's three levels (at most 8 data files) and shows the attract screen as soon as its level is in; staff can fetch every level with Shift+L.
 

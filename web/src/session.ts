@@ -8,10 +8,14 @@ export const RESULT_PRESS_S = 3;  // a fan presses for the next level about 3 s 
 export const FINAL_S = 2;         // the final score, then the initials screen by itself
 export const INITIALS_S = 12;     // a fan picks three letters
 export const MAX_FRAME_S = 0.25;  // game time one frame may move: a level's seconds stay real seconds down to 4 fps
+// a test build's sped-up clock (speed > 1) moves at most this much game time a frame, so a screen that lasts 10 s
+// (TODAY'S BOARD, "Still playing?") still lasts several frames for a test to see and answer, even under software WebGL
+export const SPED_FRAME_S = 3;
 
-// the game time a frame of ms wall-clock milliseconds moves; the engine then takes as many fixed steps as fit
-export function frameSeconds(ms: number): number {
-  return Math.min(MAX_FRAME_S, Math.max(0, ms) / 1000);
+// the game time a frame of ms wall-clock milliseconds moves, at the test build's clock speed (1 in the booth, where
+// SPED_FRAME_S never binds); the engine then takes as many fixed steps as fit
+export function frameSeconds(ms: number, speed = 1): number {
+  return Math.min(SPED_FRAME_S, Math.min(MAX_FRAME_S, Math.max(0, ms) / 1000) * speed);
 }
 
 // one session: each level's intro, play (seconds until it ended, the wait before the first move included) and

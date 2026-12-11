@@ -127,12 +127,15 @@ function watchSpeed(ms: number) {
   if (slab) goFlat();
   else if (resStep < RES_STEPS.length - 1) { resStep++; fit(); }
 }
+// mid-session too: from this frame on every screen draws flat (each checks `slab`). The slab is dropped before its
+// GPU memory is freed, so a context that fails to close cannot leave the game half on a dead slab.
 function goFlat() {
   localStorage.setItem(VIEW_KEY, 'flat');
-  slab!.dispose();
+  const old = slab!;
   slab = null;
   slabCv.style.display = 'none';
   cv.style.background = '';
+  try { old.dispose(); } catch { /* the flat view has taken over; the canvas is hidden either way */ }
 }
 
 // ---------- leaderboard (server, with a local fallback so a booth works offline; see scores.ts) ----------
@@ -386,9 +389,9 @@ let busyMs = 0;       // test builds: a slow device, this many ms of busy work e
 function frame(now: number) {
   if (busyMs) spin(busyMs);
   const ms = now - last;
-  const dt = frameSeconds(ms); last = now;
+  last = now;
   actOnPresses();
-  if (!manual) { watchSpeed(ms); update(dt * speed); draw(); }
+  if (!manual) { watchSpeed(ms); update(frameSeconds(ms, speed)); draw(); }
   requestAnimationFrame(frame);
 }
 function spin(ms: number) { const end = performance.now() + ms; while (performance.now() < end); }

@@ -2,7 +2,7 @@
 // (web/src/session.ts), as scripts/runlength.mjs adds them up. A tiny hand-made level, so no level data is needed.
 import { describe, it, expect } from 'vitest';
 import { Walk, NWC, SPEED, GOALR, FPS, LevelData } from '../web/src/engine';
-import { sessionSeconds, runLine, frameSeconds, INTRO_S, RESULT_PRESS_S, FINAL_S, INITIALS_S, MAX_FRAME_S } from '../web/src/session';
+import { sessionSeconds, runLine, frameSeconds, INTRO_S, RESULT_PRESS_S, FINAL_S, INITIALS_S, MAX_FRAME_S, SPED_FRAME_S } from '../web/src/session';
 import { playLevel, random } from '../scripts/bots';
 
 const open = new Walk(new Uint8Array(NWC * NWC).fill(1));
@@ -55,6 +55,15 @@ describe('the frame clock', () => {
     expect(frameSeconds(250)).toBe(0.25);
     expect(frameSeconds(2000)).toBe(0.25);
     expect(frameSeconds(-5)).toBe(0);
+  });
+
+  // the soak at 30x under software WebGL: a 10 s screen must last several frames, never pass inside one
+  it('runs a sped-up test clock faster, but never more than SPED_FRAME_S a frame', () => {
+    expect(frameSeconds(16, 30)).toBeCloseTo(0.48, 9);
+    expect(frameSeconds(250, 30)).toBe(SPED_FRAME_S);
+    expect(frameSeconds(2000, 30)).toBe(SPED_FRAME_S);
+    expect(frameSeconds(2000, 1)).toBe(MAX_FRAME_S);
+    expect(10 / SPED_FRAME_S).toBeGreaterThanOrEqual(3);
   });
 
   // main.ts update(): the frame's seconds go into an accumulator, the engine takes fixed 1/FPS steps out of it

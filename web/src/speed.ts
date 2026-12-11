@@ -5,7 +5,9 @@
 // main.ts feeds it the wall-clock frame times.
 
 export type View = 'slab' | 'flat';
-export const GUARD_S = 2;          // seconds of frames judged
+// seconds of frames judged: one, so that on a device drawing a frame a second the flat view still takes over within
+// about 2 s (the window, then the frame that switches); the median keeps a few hitches from counting
+export const GUARD_S = 1;
 export const SLOW_MS = 40;         // a median frame slower than this is too slow for the slab
 export const VIEW_KEY = 'fog-view';
 
