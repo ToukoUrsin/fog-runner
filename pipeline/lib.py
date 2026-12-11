@@ -48,13 +48,13 @@ def ok(x, y):
 def move(P, H, W=None, st=SPEED / FPS):
     """One frame of movement for each row of P with unit heading H (or zero), as web/src/engine.ts slide() moves the light.
     W per row is the step across move() returned last frame for the same heading (zeros, or None, after a change), the
-    memory engine.ts Run keeps. Returns the new positions and the new W. The open straight step is taken for all rows
-    at once; the rows a wall blocks go through slide_one()."""
+    memory engine.ts Run keeps. Returns the new positions and the new W. The open straight step of rows not going
+    around is taken for all of them at once; the rest go through slide_one()."""
     P = np.asarray(P, float); H = np.asarray(H, float)
     W = np.zeros_like(P) if W is None else np.asarray(W, float).copy()
     still = (H[:, 0] == 0) & (H[:, 1] == 0)
     Q = P + H * st
-    free = ~still & walkable(Q)
+    free = ~still & walkable(Q) & (W == 0).all(1)
     out = np.where(free[:, None], Q, P)
     W[still | free] = 0
     for i in np.flatnonzero(~still & ~free):
@@ -66,25 +66,40 @@ def dot(u, v):
     return u[0] * v[0] + u[1] * v[1]
 
 def slide_one(x, y, h, was, st):
-    """engine.ts slide() for one blocked point: the turns and axis parts ahead (leaving out any that undo last frame's
-    step across), else walk around (around()), the axis parts of the more open turn first when they are not away from
-    the way around; else stay. Returns x, y and the step across."""
+    """engine.ts slide() for one point (move() has already taken the open straight step of rows not going around):
+    the straight step, then the turns and axis parts ahead (leaving out any that undo last frame's step across), each
+    only if it leads on while going around; else walk around (around()); else a step ahead that does not lead on; else
+    the axis parts of the more open turn; else stay. Returns x, y and the step across."""
+    going = was[0] != 0 or was[1] != 0; backing = dot(was, h) < 0
+    on = [h] if backing else [h, was]                       # backing out, the floor behind does not count
+    def leads(s):
+        return s is not None and (not going or passes(s[1][0], s[1][1], [s[0]] + on))
+    straight = first_step(x, y, [h], st)
+    # backing out of a dead end goes on until the straight step is out of it
+    if leads(straight) and not (backing and dead_end(straight[1][0], straight[1][1], h, st)):
+        return straight[1][0], straight[1][1], (0.0, 0.0)
     near, far, side = turns(x, y, h, st)
-    ahead = first_open(x, y, [u for u in (near, far, (h[0], 0.0), (0.0, h[1])) if dot(u, was) >= 0], st)
-    if ahead:
-        return ahead[0], ahead[1], was
+    ahead = first_step(x, y, [u for u in (near, far, (h[0], 0.0), (0.0, h[1])) if dot(u, was) >= 0], st)
+    if leads(ahead):
+        return ahead[1][0], ahead[1][1], was
     w = around(x, y, h, was, st)
-    d = w[1] if w else (0.0, 0.0)
-    parts = turn_parts(near, side, h, d) if not w or w[0] is h else []
-    p = first_open(x, y, parts + [d, (d[0], 0.0), (0.0, d[1])], st)
+    across = first_step(x, y, ([] if w[0] is h else [w[0]]) + [w[1], (w[1][0], 0.0), (0.0, w[1][1])], st) if w else None
+    if across:
+        return across[1][0], across[1][1], w[1]
+    if straight:
+        return straight[1][0], straight[1][1], (0.0, 0.0)
+    if ahead:
+        return ahead[1][0], ahead[1][1], was
+    p = first_step(x, y, turn_parts(near, side), st)
     if p:
-        return p[0], p[1], d if w else was
+        return p[1][0], p[1][1], was
     return x, y, was
 
-def first_open(x, y, tries, st):
-    for ux, uy in tries:
-        if (ux != 0 or uy != 0) and ok(x + ux * st, y + uy * st):
-            return x + ux * st, y + uy * st
+def first_step(x, y, tries, st):
+    """The first of the unit directions whose step lands on open floor, as (direction, (x, y)); None if none."""
+    for u in tries:
+        if (u[0] != 0 or u[1] != 0) and ok(x + u[0] * st, y + u[1] * st):
+            return u, (x + u[0] * st, y + u[1] * st)
     return None
 
 def turns(x, y, h, st):
@@ -97,17 +112,21 @@ def turns(x, y, h, st):
         return right, left, -1
     return left, right, 1 if gl > gr else 0
 
-def turn_parts(near, side, h, d):
-    """The axis parts of the more open turn, unless both sides are equally open or that side is away from step across d."""
-    if side == 0 or dot((-side * h[1], side * h[0]), d) < 0:
-        return []
-    return [(near[0], 0.0), (0.0, near[1])]
+def turn_parts(near, side):
+    """The axis parts of the more open turn, none when both sides are equally open."""
+    return [] if side == 0 else [(near[0], 0.0), (0.0, near[1])]
 
 def around(x, y, h, was, st):
     """The way around as (heading, step across, steps): the one going on across the way it went last frame, else the
-    heading's own, else (a diagonal blocked both ways) the nearer of its axis parts' (x first on a tie); None if none."""
-    heads = [h, (math.copysign(1.0, h[0]), 0.0), (0.0, math.copysign(1.0, h[1]))] if h[0] and h[1] else [h]
-    ways = [w for w in (way_around(x, y, a, was, st) for a in heads) if w]
+    heading's own, else the nearer of the other headings' (x first on a tie): a diagonal's axis parts (a concave pocket),
+    or for an axis heading in a dead end (or already backing out of one) the two headings across it; None if none."""
+    if h[0] and h[1]:
+        heads = [h, (math.copysign(1.0, h[0]), 0.0), (0.0, math.copysign(1.0, h[1]))]
+    elif dot(was, h) < 0 or dead_end(x, y, h, st):
+        heads = [h, (-h[1], h[0]), (h[1], -h[0])]
+    else:
+        heads = [h]
+    ways = [w for w in (way_around(x, y, h, a, was, st) for a in heads) if w]
     for w in ways:
         if dot(w[1], was) > 0.99:
             return w
@@ -119,31 +138,42 @@ def around(x, y, h, was, st):
             best = w
     return best
 
-def way_around(x, y, a, was, st):
-    """For heading a, the step across (left or right) whose way around is nearer: the first point straight across, over
-    open floor, from where the step along a is open, at most AROUND steps away; None if neither side has one; a tie
-    keeps last frame's side (left if none)."""
+def way_around(x, y, h, a, was, st):
+    """For heading a (the arrow h, or one tried in its place), the step across (left or right) whose way around is
+    nearer: the first point straight across, over open floor, from where the step along a is open, at most AROUND steps
+    away; None if neither side has one; a tie keeps last frame's side (left if none)."""
     l = (-a[1], a[0]); r = (a[1], -a[0])
-    kl, kr = steps_around(x, y, a, l, st), steps_around(x, y, a, r, st)
+    kl, kr = steps_around(x, y, h, a, l, st), steps_around(x, y, h, a, r, st)
     if kl > AROUND and kr > AROUND:
         return None
     if kr < kl or (kr == kl and dot(r, was) > 0):
         return a, r, kr
     return a, l, kl
 
-def steps_around(x, y, h, d, st):
+def steps_around(x, y, h, a, d, st):
+    """Steps along d (1..AROUND) to the first point from where the step along a is open and leads on (along a, or on
+    across along d unless d goes back against the arrow h); AROUND + 1 if none or d hits a wall first."""
+    on = [a, d] if dot(d, h) >= 0 else [a]
     for k in range(1, AROUND + 1):
         qx, qy = x + d[0] * st * k, y + d[1] * st * k
         if not ok(qx, qy):
             break
-        if ok(qx + h[0] * st, qy + h[1] * st):
+        if passes(qx + a[0] * st, qy + a[1] * st, on):
             return k
     return AROUND + 1
 
-def open_floor(x, y, d, st):
-    """How many steps in a row are walkable from (x, y) along unit direction d, up to LOOK."""
+def passes(x, y, dirs):
+    """(x, y) is open and leads on: a walk cell further along one of the directions is open too."""
+    return ok(x, y) and any(ok(x + d[0] * WC, y + d[1] * WC) for d in dirs)
+
+def dead_end(x, y, h, st):
+    """Walls close the floor across h on both sides, at most AROUND steps apart in all."""
+    return open_floor(x, y, (-h[1], h[0]), st, AROUND) + open_floor(x, y, (h[1], -h[0]), st, AROUND) < AROUND
+
+def open_floor(x, y, d, st, most=LOOK):
+    """How many steps in a row are walkable from (x, y) along unit direction d, up to most."""
     k = 0
-    while k < LOOK and ok(x + d[0] * st * (k + 1), y + d[1] * st * (k + 1)):
+    while k < most and ok(x + d[0] * st * (k + 1), y + d[1] * st * (k + 1)):
         k += 1
     return k
 

@@ -78,6 +78,7 @@ export type Vec = [number, number];
 export type Slid = [number, number, Vec];
 type Turns = { near: Vec; far: Vec; side: number };
 type Around = { a: Vec; d: Vec; k: number };
+type Step = { u: Vec; p: Vec };
 const C45 = Math.SQRT1_2;
 const ST = SPEED / FPS;
 const NONE: Vec = [0, 0];
@@ -87,35 +88,46 @@ const dot = (u: Vec, v: Vec) => u[0] * v[0] + u[1] * v[1];
 // last frame for the same arrows ([0, 0] after a change; Run keeps it). pipeline/lib.py move() is the same rule.
 // Ahead first: the straight step (which ends any going around); if a wall blocks it, the same step turned 45° toward
 // the side with more open floor, then the other turn, then the arrow's axis parts, leaving out any that would undo the
-// step across of last frame. Blocked ahead, the light walks around (around()): straight across to the nearer point,
-// up to 4 walk cells away, from where the arrow's step is open; a tie keeps last frame's side, so it never dithers.
-// A diagonal blocked both ways (a concave pocket) walks around for one of its axis parts instead, out along the open
-// axis. When one side is clearly more open and it is not away from the way around, the axis parts of the turn toward
-// it come first (so a single arrow climbs a 45° staircase of walk cells). A wall longer than that has no way around,
-// so a head-on push stays (or climbs along it by the open side as before). One step a frame at most, same speed,
-// never onto a blocked cell.
+// step across of last frame. While going around, a step ahead only counts if it leads on (passes()), so the light
+// does not turn into a dead-end notch on the way. Else the light walks around (around()): straight across, at full
+// speed, to the nearer point up to 4 walk cells away from where the arrow's step is open and leads on; a tie keeps
+// last frame's side, so it never dithers. A diagonal blocked both ways (a concave pocket) walks around for one of its
+// axis parts instead, out along the open axis; an arrow into a dead end up to 4 cells wide backs out of it the same way
+// and only turns ahead again once out. With no way around, a step ahead that does not lead on is still taken;
+// else the axis parts of the turn toward the clearly more open side (a wall longer than that: a head-on push climbs
+// along it by the open side, or stays). One step a frame at most, same speed, never onto a blocked cell.
 export function slide(walk: Walk, x: number, y: number, dx: number, dy: number, was: Vec = NONE): Slid {
   const n = Math.hypot(dx, dy);
   if (n === 0) return [x, y, NONE];
   const h: Vec = [dx / n, dy / n];
-  if (walk.ok(x + h[0] * ST, y + h[1] * ST)) return [x + h[0] * ST, y + h[1] * ST, NONE];
+  const going = was[0] !== 0 || was[1] !== 0, backing = dot(was, h) < 0;
+  const on: Vec[] = backing ? [h] : [h, was];   // backing out, the floor behind does not count
+  const leads = (s: Step | null): s is Step => s !== null && (!going || passes(walk, s.p[0], s.p[1], [s.u, ...on]));
+  const straight = firstStep(walk, x, y, [h]);
+  // backing out of a dead end goes on until the straight step is out of it
+  if (leads(straight) && !(backing && deadEnd(walk, straight.p[0], straight.p[1], h))) return [straight.p[0], straight.p[1], NONE];
   const t = turns(walk, x, y, h);
   const tries: Vec[] = [t.near, t.far, [h[0], 0], [0, h[1]]];
-  const ahead = firstOpen(walk, x, y, tries.filter(u => dot(u, was) >= 0));
-  if (ahead) return [ahead[0], ahead[1], was];
+  const ahead = firstStep(walk, x, y, tries.filter(u => dot(u, was) >= 0));
+  if (leads(ahead)) return [ahead.p[0], ahead.p[1], was];
   const w = around(walk, x, y, h, was);
-  const parts = !w || w.a === h ? turnParts(t, h, w?.d ?? NONE) : [];
-  const d = w?.d ?? NONE;
-  const p = firstOpen(walk, x, y, [...parts, d, [d[0], 0], [0, d[1]]]);
-  return p ? [p[0], p[1], w ? d : was] : [x, y, was];
+  const across = w ? firstOpen(walk, x, y, [...(w.a === h ? [] : [w.a]), w.d, [w.d[0], 0], [0, w.d[1]]]) : null;
+  if (w && across) return [across[0], across[1], w.d];
+  if (straight) return [straight.p[0], straight.p[1], NONE];
+  if (ahead) return [ahead.p[0], ahead.p[1], was];
+  const p = firstOpen(walk, x, y, turnParts(t));
+  return p ? [p[0], p[1], was] : [x, y, was];
 }
-// the first of the unit directions whose step lands on open floor
-function firstOpen(walk: Walk, x: number, y: number, tries: Vec[]): Vec | null {
-  for (const [ux, uy] of tries) {
-    if (ux === 0 && uy === 0) continue;
-    if (walk.ok(x + ux * ST, y + uy * ST)) return [x + ux * ST, y + uy * ST];
+// the first of the unit directions whose step lands on open floor: the direction and where it lands
+function firstStep(walk: Walk, x: number, y: number, tries: Vec[]): Step | null {
+  for (const u of tries) {
+    if (u[0] === 0 && u[1] === 0) continue;
+    if (walk.ok(x + u[0] * ST, y + u[1] * ST)) return { u, p: [x + u[0] * ST, y + u[1] * ST] };
   }
   return null;
+}
+function firstOpen(walk: Walk, x: number, y: number, tries: Vec[]): Vec | null {
+  return firstStep(walk, x, y, tries)?.p ?? null;
 }
 // the step turned 45° each way, the turn toward the side with more open floor first; side: that side (1 left, -1 right),
 // 0 when both sides are equally open (the left turn first)
@@ -126,45 +138,62 @@ function turns(walk: Walk, x: number, y: number, h: Vec): Turns {
   if (gr > gl) return { near: right, far: left, side: -1 };
   return { near: left, far: right, side: gl > gr ? 1 : 0 };
 }
-// the axis parts of the turn toward the more open side, unless both sides are equally open or that side is away from
-// the step across d
-function turnParts(t: Turns, h: Vec, d: Vec): Vec[] {
-  if (t.side === 0 || dot([-t.side * h[1], t.side * h[0]], d) < 0) return [];
-  return [[t.near[0], 0], [0, t.near[1]]];
+// the axis parts of the turn toward the more open side, none when both sides are equally open
+function turnParts(t: Turns): Vec[] {
+  return t.side === 0 ? [] : [[t.near[0], 0], [0, t.near[1]]];
 }
-// the way around: the one going on across the way it went last frame, else the arrow's own, else (a diagonal blocked
-// both ways) the nearer of its axis parts' (x first on a tie); null if none has one within reach
+// the way around: the one going on across the way it went last frame, else the arrow's own, else the nearer of the
+// other headings' (x first on a tie): a diagonal's axis parts (it is blocked both ways, a concave pocket), or for an
+// arrow up, down, left or right in a dead end (or already backing out of one) the two headings across it, so the light
+// backs out of the dead end; null if none has one within reach
 function around(walk: Walk, x: number, y: number, h: Vec, was: Vec): Around | null {
-  const heads: Vec[] = h[0] && h[1] ? [h, [Math.sign(h[0]), 0], [0, Math.sign(h[1])]] : [h];
-  const ways = heads.map(a => wayAround(walk, x, y, a, was)).filter(w => w !== null) as Around[];
+  const backOut = dot(was, h) < 0 || deadEnd(walk, x, y, h);
+  const heads: Vec[] = h[0] && h[1] ? [h, [Math.sign(h[0]), 0], [0, Math.sign(h[1])]]
+    : backOut ? [h, [-h[1], h[0]], [h[1], -h[0]]] : [h];
+  const ways = heads.map(a => wayAround(walk, x, y, h, a, was)).filter(w => w !== null) as Around[];
   const going = ways.find(w => dot(w.d, was) > 0.99);
   if (going) return going;
   if (ways[0]?.a === h) return ways[0];
   return ways.reduce<Around | null>((best, w) => (!best || w.k < best.k ? w : best), null);
 }
-// for heading a, the step across (left or right) whose way around is nearer: the first point straight across, over open
-// floor, from where the step along a is open, at most AROUND steps away; null if neither side has one; a tie keeps
-// last frame's side (left if none)
-function wayAround(walk: Walk, x: number, y: number, a: Vec, was: Vec): Around | null {
+// for heading a (the arrow h, or one tried in its place), the step across (left or right) whose way around is nearer:
+// the first point straight across, over open floor, from where the step along a is open, at most AROUND steps away;
+// null if neither side has one; a tie keeps last frame's side (left if none)
+function wayAround(walk: Walk, x: number, y: number, h: Vec, a: Vec, was: Vec): Around | null {
   const l: Vec = [-a[1], a[0]], r: Vec = [a[1], -a[0]];
-  const kl = stepsAround(walk, x, y, a, l), kr = stepsAround(walk, x, y, a, r);
+  const kl = stepsAround(walk, x, y, h, a, l), kr = stepsAround(walk, x, y, h, a, r);
   if (kl > AROUND && kr > AROUND) return null;
   if (kr < kl || (kr === kl && dot(r, was) > 0)) return { a, d: r, k: kr };
   return { a, d: l, k: kl };
 }
-// steps along d (1..AROUND) to the first point from where the step along h is open; AROUND + 1 if none or d hits a wall first
-function stepsAround(walk: Walk, x: number, y: number, h: Vec, d: Vec): number {
+// steps along d (1..AROUND) to the first point from where the step along a is open and leads on (along a, or on across
+// along d, the next step of a staircase, unless d goes back against the arrow h); AROUND + 1 if none or d hits a wall
+// first
+function stepsAround(walk: Walk, x: number, y: number, h: Vec, a: Vec, d: Vec): number {
+  const on: Vec[] = dot(d, h) >= 0 ? [a, d] : [a];
   for (let k = 1; k <= AROUND; k++) {
     const qx = x + d[0] * ST * k, qy = y + d[1] * ST * k;
     if (!walk.ok(qx, qy)) break;
-    if (walk.ok(qx + h[0] * ST, qy + h[1] * ST)) return k;
+    if (passes(walk, qx + a[0] * ST, qy + a[1] * ST, on)) return k;
   }
   return AROUND + 1;
 }
+// (x, y) is open and leads on: a walk cell further along one of the directions is open too (a dead-end notch one cell
+// wide has none)
+function passes(walk: Walk, x: number, y: number, dirs: Vec[]): boolean {
+  return walk.ok(x, y) && dirs.some(d => walk.ok(x + d[0] * WC, y + d[1] * WC));
+}
+// walls close the floor across h on both sides, at most AROUND steps apart in all (a dead end up to 4 walk cells wide)
+function deadEnd(walk: Walk, x: number, y: number, h: Vec): boolean {
+  return openFloorUpTo(walk, x, y, [-h[1], h[0]], AROUND) + openFloorUpTo(walk, x, y, [h[1], -h[0]], AROUND) < AROUND;
+}
 // how many steps in a row are walkable from (x, y) along unit direction d, up to LOOK
 function openFloor(walk: Walk, x: number, y: number, d: Vec): number {
+  return openFloorUpTo(walk, x, y, d, LOOK);
+}
+function openFloorUpTo(walk: Walk, x: number, y: number, d: Vec, most: number): number {
   let k = 0;
-  while (k < LOOK && walk.ok(x + d[0] * ST * (k + 1), y + d[1] * ST * (k + 1))) k++;
+  while (k < most && walk.ok(x + d[0] * ST * (k + 1), y + d[1] * ST * (k + 1))) k++;
   return k;
 }
 

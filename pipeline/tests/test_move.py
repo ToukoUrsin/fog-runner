@@ -45,8 +45,8 @@ def test_a_flat_wall_head_on_still_stops_the_light():
     assert p[0] == pytest.approx(6092.5) and p[1] == 3000
 
 def test_same_positions_as_the_browser_engine():
-    assert hold(room(SLANTED), (5000, 3000), (1, 0), 120) == pytest.approx([6192.631727983645, 3138.23937572197], abs=1e-6)
-    assert hold(room(SLANTED), (5000, 3000), (1, 0), 400) == pytest.approx([7594.475919754673, 4504.369676974358], abs=1e-6)
+    assert hold(room(SLANTED), (5000, 3000), (1, 0), 120) == pytest.approx([6192.631727983645, 3192.1317279836453], abs=1e-6)
+    assert hold(room(SLANTED), (5000, 3000), (1, 0), 400) == pytest.approx([7883.371103705607, 4802.371103705612], abs=1e-6)
 
 def test_standing_still_or_cornered_does_not_move():
     lib.set_walk(room())
@@ -101,6 +101,13 @@ POCKET = room(lambda i, j: ~(((j == 55) & (i >= 48) & (i <= 52)) | (((i == 48) |
 
 def test_diagonal_into_a_concave_pocket_slides_out_along_the_open_axis():
     assert 0 < frames_past(POCKET, (5150, 5450), 5300, 80, heading=(1.0, 1.0))
+
+U = room(lambda i, j: ~((((j == 48) | (j == 52)) & (i >= 48) & (i <= 52)) | ((i == 52) & (j >= 48) & (j <= 52))))
+# a U open to the west: inside x 4800..5200, y 4900..5200
+
+def test_right_into_a_3_cell_wide_dead_end_backs_out_and_goes_over_it():
+    assert 0 < frames_past(U, (5150, 5050), 5300, 150)
+    assert 0 < frames_past(U, (5150, 5150), 5300, 150)
 
 def test_diagonal_into_a_concave_corner_moves_along_the_open_axis():
     w = room(lambda i, j: ~((i == 50) & (j >= 40) & (j <= 60)) & ~((j == 40) & (i >= 30) & (i <= 50)))   # corner at (5000, 4100)

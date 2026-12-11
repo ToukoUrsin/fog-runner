@@ -104,9 +104,9 @@ describe('walls', () => {
     // reference positions printed by lib.move on the same room, start and arrow (pipeline/tests/test_move.py checks the same numbers)
     const r = new Run(level([5000, 3000], [7500, 7500], 60), slanted);
     hold(r, 1, 0, 120);
-    expect(r.x).toBeCloseTo(6192.631727983645, 6); expect(r.y).toBeCloseTo(3138.23937572197, 6);
+    expect(r.x).toBeCloseTo(6192.631727983645, 6); expect(r.y).toBeCloseTo(3192.1317279836453, 6);
     hold(r, 1, 0, 280);
-    expect(r.x).toBeCloseTo(7594.475919754673, 6); expect(r.y).toBeCloseTo(4504.369676974358, 6);
+    expect(r.x).toBeCloseTo(7883.371103705607, 6); expect(r.y).toBeCloseTo(4802.371103705612, 6);
   });
 
   it('a flat wall hit head on still stops the light', () => {
@@ -166,6 +166,13 @@ describe('small blobs and corners never stick', () => {
     // a pocket open to the south: inside x 4900..5200, y 5200..5500
     const pocket = room((i, j) => !((j === 55 && i >= 48 && i <= 52) || ((i === 48 || i === 52) && j >= 52 && j <= 55)));
     expect(framesPast(pocket, [5150, 5450], 5300, 80, [1, 1])).toBeGreaterThan(0);
+  });
+
+  it('right into a 3-cell-wide dead end backs out and goes over it, never dithering', () => {
+    // a U open to the west: inside x 4800..5200, y 4900..5200
+    const u = room((i, j) => !(((j === 48 || j === 52) && i >= 48 && i <= 52) || (i === 52 && j >= 48 && j <= 52)));
+    expect(framesPast(u, [5150, 5050], 5300, 150)).toBeGreaterThan(0);
+    expect(framesPast(u, [5150, 5150], 5300, 150)).toBeGreaterThan(0);
   });
 
   it('down+right into a concave corner moves along the open axis, then stops in the corner', () => {
