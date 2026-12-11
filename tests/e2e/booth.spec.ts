@@ -41,6 +41,8 @@ async function playLevels(page: Page, i: number) {
     }
     if (held) await page.keyboard.up(held);
     await waitState(page, 'result');
+    // the fan pressed to start the level, so one press moves on even when the light was seen before it moved
+    expect((await st(page)).asking, 'a fan who started the level is not asked whether still playing').toBe(false);
     await page.waitForFunction(() => (window as any).__fog.state().stateT > 2.3);
     await tap(page);
     if (lvl < 2) await waitState(page, 'intro');
@@ -327,6 +329,27 @@ test.describe('still playing?', () => {
     s = await st(page);
     expect(s.state).toBe('intro');
     expect(s.level).toBe(1);
+  });
+
+  test('a fan who presses to start the level and is seen before moving is not asked', async ({ page }) => {
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    await tap(page);
+    await waitState(page, 'intro');
+    await page.evaluate(() => { const f = (window as any).__fog; f.manual(true); f.tick(60); });
+    await tap(page);                              // GO, then not a single arrow in play
+    expect((await st(page)).state).toBe('play');
+    const s = await page.evaluate(() => {
+      const f = (window as any).__fog;
+      while (f.state().state === 'play') f.tick(30);
+      return f.state();
+    });
+    expect(s.state).toBe('result');
+    expect(s.asking).toBe(false);
+    await page.evaluate(() => (window as any).__fog.tick(60));
+    await tap(page);
+    await page.evaluate(() => (window as any).__fog.tick(1));
+    expect((await st(page)).state).toBe('intro');
   });
 });
 

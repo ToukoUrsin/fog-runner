@@ -46,7 +46,7 @@ let boardOffline = false;   // the server did not answer: the last board it gave
 let lastRank = 0;
 const keys = new Set<Dir>();
 let sessions = 0;
-let touched = false;   // any key, button or finger during the current level
+let touched = false;   // any key, button or finger during the current level, its intro included
 
 // ---------- data ----------
 async function loadLevel(id: string): Promise<LevelData> {
@@ -124,7 +124,7 @@ function act(k: Dir | 'a') {
   unlock();
   guardBackOnce();
   idleT = 0;
-  if (state === 'play') touched = true;
+  if (state === 'intro' || state === 'play') touched = true;   // a fan who presses to start a level is there
   if (state === 'attract') { sfx.blip(); newSession(); return; }
   if (state === 'intro' && stateT > 0.6) { go('play'); return; }
   if (state === 'result') { resultPress(); return; }
