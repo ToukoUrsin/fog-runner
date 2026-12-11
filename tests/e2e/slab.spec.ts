@@ -99,6 +99,59 @@ test("the slab view draws a dome's ground circle within one cell of the engine r
   for (const d of edges) expect(Math.abs(d - RC)).toBeLessThanOrEqual(WC);
 });
 
+// Only raised stone may look like a wall: every sampled floor cell is drawn clearly brighter than every sampled stone
+// top. Cells come from walk.bin: floor with open floor two cells all round (no stone in front of it from the tilted
+// camera), stone tops with stone two cells all round (off the lighter rim). Samples near a sight dome, a puck, the
+// runner's light or the goal ring are left out: those add light on purpose.
+const FLOOR_OVER_STONE = 25;   // luminance, 0-255
+test('the slab view draws every floor cell clearly brighter than every stone top', async ({ page }) => {
+  await playOnFilmClock(page);
+  const looks = await page.evaluate(() => {
+    const f = (window as any).__fog, r = f.run();
+    const N = 150, WC = 100, WALL_H = 220, RC = 1150, RT = 1100;
+    const m: Uint8Array = r.walk.m;
+    const same = (i: number, j: number, want: number) => {
+      for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) {
+        const p = i + a, q = j + b;
+        if ((p >= 0 && p < N && q >= 0 && q < N ? m[p * N + q] : 0) !== want) return false;
+      }
+      return true;
+    };
+    const lit: [number, number, number][] = [[r.x, r.y, 900], [r.L.goal[0], r.L.goal[1], 500]];
+    for (const e of r.enemies) if (e.tr.isAlive(r.t)) { const [x, y] = e.tr.at(r.t); lit.push([x, y, RC + 150]); }
+    for (const a of r.allies) if (a.tr.isAlive(r.t)) { const [x, y] = a.tr.at(r.t); lit.push([x, y, 250]); }
+    for (const w of r.enemyTowersAt(r.t)) lit.push([w.x, w.y, RT + 150]);
+    for (const w of r.towers) lit.push([w.x, w.y, 250]);
+    const dark = (x: number, y: number) => lit.every(([lx, ly, R]) => Math.hypot(x - lx, y - ly) > R);
+    f.view(7500, 7500, 7600);
+    const c = document.getElementById('slab') as HTMLCanvasElement;
+    const copy = document.createElement('canvas'); copy.width = c.width; copy.height = c.height;
+    const g = copy.getContext('2d')!; g.drawImage(c, 0, 0);
+    const k = c.width / 1920;
+    const lum = (x: number, y: number, z: number) => {
+      const [sx, sy] = f.project(x, y, z);
+      if (sx < 10 || sx > 1910 || sy < 10 || sy > 1070) return null;
+      const p = g.getImageData(Math.round(sx * k), Math.round(sy * k), 1, 1).data;
+      return 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
+    };
+    const floor: number[] = [], stone: number[] = [];
+    for (let i = 0; i < N; i += 2) for (let j = 0; j < N; j += 2) {
+      const x = (i + 0.5) * WC, y = (j + 0.5) * WC;
+      if (!dark(x, y)) continue;
+      const open = same(i, j, 1), walled = !open && same(i, j, 0);
+      const v = open ? lum(x, y, 0) : walled ? lum(x, y, WALL_H) : null;
+      if (v === null) continue;
+      (open ? floor : stone).push(v);
+    }
+    return { floor, stone };
+  });
+  await page.screenshot({ path: test.info().outputPath('slab-floor-stone.png') });
+  const { floor, stone } = looks;
+  expect(floor.length, 'floor cells sampled').toBeGreaterThan(50);
+  expect(stone.length, 'stone tops sampled').toBeGreaterThan(20);
+  expect(Math.min(...floor), `darkest floor vs brightest stone top ${Math.max(...stone)}`).toBeGreaterThan(Math.max(...stone) + FLOOR_OVER_STONE);
+});
+
 test('?view=flat keeps the 2D drawing in the slab view project', async ({ page }) => {
   await playOnFilmClock(page, '/?view=flat');
   expect(await page.evaluate(() => (window as any).__fog.slab())).toBe(false);

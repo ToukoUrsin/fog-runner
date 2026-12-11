@@ -1,5 +1,5 @@
 import { LevelData, EventData, Run, Walk, FPS, RC, MAPN } from './engine';
-import { W, H, COL, FONT, Cam, Box, Project, drawMap, drawWorld, drawFan, drawBump, drawSlabLabels, drawSlabYou, vignette, minimap, minimapBox, text, panel, setMap, setWalls, floorLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels } from './render';
+import { W, H, COL, FONT, Cam, Box, Project, drawMap, drawWorld, drawFan, drawBump, drawSlabLabels, drawSlabYou, drawGoalArrow, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels } from './render';
 import { hudScale, scaleBox, edgeMargin } from './hud';
 import { Slab, createSlab, PUCK_H } from './slab';
 import { sfx, unlock, startDrone, stopDrone } from './audio';
@@ -13,6 +13,8 @@ import { Route, replayRoute } from './route';
 import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard } from './scores';
 import { cacheForOffline } from './offline';
 import { lesson, clockAt } from './lesson';
+import { startView, guarded, verdict as speedVerdict, VIEW_KEY } from './speed';
+import { introCam, followCam, blendCam, edgeArrow, vignetteStrength } from './guide';
 
 type IndexEntry = { id: string; tier: number; title: string };
 type State = 'loading' | 'attract' | 'intro' | 'play' | 'result' | 'final' | 'initials' | 'unsigned' | 'board';
@@ -20,10 +22,14 @@ type State = 'loading' | 'attract' | 'intro' | 'play' | 'result' | 'final' | 'in
 const TEST = import.meta.env.VITE_TEST === '1';
 const cv = document.getElementById('c') as HTMLCanvasElement;
 const g = cv.getContext('2d')!;
-// The slab view (slab.ts) draws attract, intro, play and result in 3D under #c; ?view=flat (or no WebGL2) keeps the
-// 2D drawing. The test build also takes the flat view from localStorage, so the Playwright flat project needs no URL.
+// The slab view (slab.ts) draws attract, intro, play and result in 3D under #c; ?view=flat, a device the speed guard
+// found too slow (speed.ts, remembered in localStorage) or no WebGL2 keeps the 2D drawing. The Playwright flat project
+// sets the same localStorage key, so it needs no URL. The test build runs no guard: its software WebGL is slow on purpose.
 const slabCv = document.getElementById('slab') as HTMLCanvasElement;
-const FLAT = new URLSearchParams(location.search).get('view') === 'flat' || (TEST && localStorage.getItem('fog-view') === 'flat');
+const VIEW = new URLSearchParams(location.search).get('view');
+const FLAT = startView(VIEW, localStorage.getItem(VIEW_KEY)) === 'flat';
+const GUARD = !TEST && guarded(VIEW);
+let slabFrames: number[] | null = null;   // the slab's frame times (ms) until the guard's verdict
 const SLAB_TILT = Math.PI / 6;   // play and intro: 30 degrees from straight down
 const ORBIT = Math.PI * 2 / 150;  // attract: one slow turn every 150 s
 let slab: Slab | null = null;
@@ -89,13 +95,29 @@ async function boot() {
 
 function startSlab() {
   if (FLAT) return;
-  const layer = floorLayerCanvas();
+  const layer = slabLayerCanvas();
   if (!layer) return;
   slab = createSlab(slabCv, walk.m, layer, TEST);
   if (!slab) return;
   slabCv.style.display = 'block';
   cv.style.background = 'transparent';
+  if (GUARD) slabFrames = [];
   fit();
+}
+// the speed guard: the slab's frames in attract and play until a verdict; too slow, and the flat view takes over
+function watchSpeed(ms: number) {
+  if (!slab || !slabFrames || (state !== 'attract' && state !== 'play')) return;
+  slabFrames.push(ms);
+  const v = speedVerdict(slabFrames);
+  if (v) slabFrames = null;
+  if (v === 'slow') goFlat();
+}
+function goFlat() {
+  localStorage.setItem(VIEW_KEY, 'flat');
+  slab!.dispose();
+  slab = null;
+  slabCv.style.display = 'none';
+  cv.style.background = '';
 }
 
 // ---------- leaderboard (server, with a local fallback so a booth works offline; see scores.ts) ----------
@@ -114,11 +136,10 @@ function keepForOffline() { cacheForOffline(['data/index.json', ...pickLevels().
 // ---------- flow ----------
 function pickLevels(day = today()): string[] { return pickDaily(index, featured, day); }
 let starting = false;   // two presses in one frame on attract start one session, not two
-async function newSession() {
+async function newSession(ids = pickLevels()) {
   if (starting) return;
   starting = true;
   try {
-    const ids = pickLevels();
     session = { ids, levels: await Promise.all(ids.map(loadLevel)), i: 0, scores: [], outcomes: [], inputs: [] };
     sessions++;
     startLevel();
@@ -130,7 +151,7 @@ function startLevel() {
   touched = false;
   shownRoute = null;
   bump = null;
-  cam = { cx: run.x, cy: run.y, span: 15600 };
+  cam = introCam([run.x, run.y], run.L.goal, 0);
   acc = 0;
   go('intro');
 }
@@ -324,9 +345,10 @@ let last = performance.now();
 let speed = 1;   // test builds may run the clock faster
 let manual = false;   // film capture: the host steps the clock frame by frame
 function frame(now: number) {
-  let dt = Math.min(0.1, (now - last) / 1000); last = now;
+  const ms = now - last;
+  let dt = Math.min(0.1, ms / 1000); last = now;
   actOnPresses();
-  if (!manual) { update(dt * speed); draw(); }
+  if (!manual) { watchSpeed(ms); update(dt * speed); draw(); }
   requestAnimationFrame(frame);
 }
 function update(dt: number) {
@@ -362,15 +384,9 @@ function update(dt: number) {
   if ((state === 'intro' && idleT > IDLE_S * 2) || (state === 'result' && idleT > IDLE_S + 12) || (state === 'board' && stateT > IDLE_S)) {
     go('attract');
   }
-  // camera
-  if (state === 'play' || state === 'intro') {
-    const target: Cam = { cx: run!.x, cy: run!.y, span: state === 'intro' ? 15600 - Math.min(1, stateT / 3.5) * (15600 - 7600) : 7600 };
-    const k = state === 'intro' ? 1 : 1 - Math.pow(0.02, dt);
-    cam = { cx: cam.cx + (target.cx - cam.cx) * k, cy: cam.cy + (target.cy - cam.cy) * k, span: target.span };
-    const half = cam.span / 2 * (W / H);
-    cam.cx = Math.max(half * 0.55, Math.min(MAPN - half * 0.55, cam.cx));
-    cam.cy = Math.max(cam.span * 0.3, Math.min(MAPN - cam.span * 0.3, cam.cy));
-  }
+  // camera (guide.ts): the intro frames the runner and the goal, then eases into the follow camera play keeps
+  if (state === 'intro') cam = introCam([run!.x, run!.y], run!.L.goal, stateT);
+  if (state === 'play') cam = blendCam(cam, followCam(run!.x, run!.y), 1 - Math.pow(0.02, dt));
 }
 
 // ---------- the route that existed ----------
@@ -563,8 +579,8 @@ function drawIntro() {
     drawWorld(g, cam, r, 0, { circles: stateT > 1.5, runner: [r.x, r.y], avoid: [INTRO_BAND, INTRO_PROMPT] });
     drawFan(g, cam, r, r.x, r.y, stateT);
   }
-  vignette(g, 0);
-  g.fillStyle = `rgba(3,5,10,${Math.max(0, 0.75 - stateT * 0.12).toFixed(3)})`; g.fillRect(0, 0, W, H);
+  vignette(g, 0, vignetteStrength(0));
+  g.fillStyle = `rgba(3,5,10,${Math.max(0, 0.45 - stateT * 0.3).toFixed(3)})`; g.fillRect(0, 0, W, H);
   const band = g.createLinearGradient(0, 130, 0, 460);
   band.addColorStop(0, 'rgba(3,5,10,0)'); band.addColorStop(0.2, 'rgba(3,5,10,0.82)'); band.addColorStop(0.8, 'rgba(3,5,10,0.82)'); band.addColorStop(1, 'rgba(3,5,10,0)');
   g.fillStyle = band; g.fillRect(0, 130, W, 330);
@@ -610,7 +626,8 @@ function drawPlay() {
     drawBump(g, cam, bump, t);
   }
   const m = nearestMargin(r);
-  vignette(g, Math.max(0, Math.min(1, 1 - m / 900)));
+  vignette(g, Math.max(0, Math.min(1, 1 - m / 900)), vignetteStrength(r.t));
+  goalArrow(L);
   hudAt(0, 0, () => hudLevel(L, clockAt(L, r.t)));
   hudAt(W, 0, () => hudTime(L.dur - r.t, L.dur));
   hudAt(W / 2, H, () => text(g, `Reach the ${goalLabel(L)} unseen`, W / 2, 1052, 34, COL.goal, 800, 'center'));
@@ -642,6 +659,12 @@ function drawStick(f: { x0: number; y0: number; x: number; y: number }) {
 function canvasAt(px: number, py: number): [number, number] {
   const b = cv.getBoundingClientRect();
   return [(px - b.left) * W / b.width, (py - b.top) * H / b.height];
+}
+// the goal off the screen: a gold arrow at the edge pointing to it, with its name
+function goalArrow(L: LevelData) {
+  const at = slab ? onSlab(L.goal[0], L.goal[1], 0) : toScreen(cam, L.goal[0], L.goal[1]);
+  const a = edgeArrow(at);
+  if (a) drawGoalArrow(g, a.x, a.y, a.angle, goalLabel(L));
 }
 // frozen at the end of the level: every actor where it stood, the paths up to that moment
 function drawResult() {
@@ -785,6 +808,8 @@ if (TEST) {
     // the slab view: draw once with only the ground circle of the sight dome centred at (x, y) on the slab canvas
     ring: (x: number, y: number) => { slab?.probeRing([x, y]); draw(); slab?.probeRing(null); },
     levels: () => pickLevels(),
+    // start a session whose first level is this one (the day's others after it), as a fan pressing on the attract loop
+    playFirst: (id: string) => newSession([id, ...pickLevels().filter(x => x !== id)].slice(0, LEVELS_PER_RUN)),
     run: () => run,
     // the words drawn over the map in the last frame (YOU, the goal's name, name tags) and the play HUD's boxes
     labels: () => ({ words: drawnLabels(), hud: playHud() }),

@@ -63,14 +63,31 @@ function floorArt(w: CanvasRenderingContext2D, img: HTMLImageElement, side: numb
   w.globalCompositeOperation = 'source-over';
 }
 const mapArt = () => mapLayer ?? mapImg;
-// The slab view's board texture: the floor art alone, at the layer's size. The slab raises the walls as stone, so the
-// 2D wall fill, inner shadow and edge would show as a second outline beside every stone. Null until the art and the
-// mask are both in.
-export function floorLayerCanvas() {
-  if (!mapLayer || !mapImg) return null;
+// The slab view's board texture, at the layer's size: the stone tops (slabgeo.ts maps them onto it as the floor is) and
+// the floor between them. Only raised stone may look like a wall: the floor is SLAB_FLOOR with the worn paths added
+// faintly on top, so it is only ever lighter than that and well above the stone; the stone tops are STONE_TOP with a
+// lighter rim just inside their edge, so raised walls pop. Null until the art and the mask are both in.
+export const SLAB_FLOOR = '#2f4b58', STONE_TOP = '#0b1a21', STONE_RIM = '#1b3642';
+const PATHS_ALPHA = 0.25;               // the worn paths' share added over the slab floor
+const RIM_PX = WALL_PX * 0.35;          // the rim's width on the stone tops
+export function slabLayerCanvas() {
+  if (!mapImg || !walkMask) return null;
+  const side = NWC * WALL_PX;
   const c = document.createElement('canvas');
-  c.width = mapLayer.width; c.height = mapLayer.height;
-  floorArt(c.getContext('2d')!, mapImg, c.width);
+  c.width = c.height = side;
+  const w = c.getContext('2d')!;
+  w.fillStyle = SLAB_FLOOR; w.fillRect(0, 0, side, side);
+  w.globalCompositeOperation = 'lighter'; w.globalAlpha = PATHS_ALPHA;
+  w.drawImage(mapImg, 0, 0, side, side);
+  w.globalCompositeOperation = 'source-over'; w.globalAlpha = 1;
+  const floor = loopsPath(wallContours(walkMask, NWC), side);
+  const walls = new Path2D();
+  walls.rect(0, 0, side, side); walls.addPath(floor);
+  w.fillStyle = STONE_TOP; w.fill(walls, 'evenodd');
+  w.save();
+  w.clip(walls, 'evenodd');
+  w.strokeStyle = STONE_RIM; w.lineWidth = 2 * RIM_PX; w.lineJoin = 'round'; w.stroke(floor);
+  w.restore();
   return c;
 }
 // loops in walk cells (y up) to layer pixels (y down)
@@ -297,11 +314,33 @@ export function drawFan(g: CanvasRenderingContext2D, c: Cam, run: Run, x: number
   drawYou(g, sx, sy, s);
 }
 
-export function vignette(g: CanvasRenderingContext2D, danger: number) {
-  // danger 0..1: red edge glow when an enemy's sight is close
+export function vignette(g: CanvasRenderingContext2D, danger: number, strength = 1) {
+  // danger 0..1: red edge glow when an enemy's sight is close; strength 0..1 scales the whole edge (light at level start)
   const gr = g.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, H * 0.95);
-  gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, `rgba(${Math.round(40 + 200 * danger)},10,20,${(0.55 + 0.35 * danger).toFixed(3)})`);
+  gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, `rgba(${Math.round(40 + 200 * danger)},10,20,${((0.55 + 0.35 * danger) * strength).toFixed(3)})`);
   g.fillStyle = gr; g.fillRect(0, 0, W, H);
+}
+
+// the goal off the screen: a gold arrow at (x, y) pointing along angle, its name just inside it
+const ARROW_LEN = 46, ARROW_W = 30, ARROW_LABEL = 30;
+export function drawGoalArrow(g: CanvasRenderingContext2D, x: number, y: number, angle: number, label: string) {
+  const ux = Math.cos(angle), uy = Math.sin(angle);
+  g.beginPath();
+  g.moveTo(x + ux * ARROW_LEN / 2, y + uy * ARROW_LEN / 2);
+  g.lineTo(x - ux * ARROW_LEN / 2 - uy * ARROW_W / 2, y - uy * ARROW_LEN / 2 + ux * ARROW_W / 2);
+  g.lineTo(x - ux * ARROW_LEN / 4, y - uy * ARROW_LEN / 4);
+  g.lineTo(x - ux * ARROW_LEN / 2 + uy * ARROW_W / 2, y - uy * ARROW_LEN / 2 - ux * ARROW_W / 2);
+  g.closePath();
+  g.lineJoin = 'round'; g.lineWidth = 6; g.strokeStyle = 'rgba(3,6,12,0.85)'; g.stroke();
+  g.fillStyle = COL.gold; g.fill();
+  g.font = `800 ${ARROW_LABEL}px ${FONT.ui}`;
+  const w = g.measureText(label).width;
+  // inward from the arrow, far enough along the way back that the whole name clears it
+  const back = ARROW_LEN / 2 + 14 + Math.abs(ux) * w / 2 + Math.abs(uy) * ARROW_LABEL / 2;
+  const lx = x - ux * back, ly = y - uy * back + ARROW_LABEL / 3;
+  g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+  g.lineWidth = 5; g.strokeText(label, lx, ly);
+  g.fillText(label, lx, ly);
 }
 
 // the minimap's panel: the map, and under it the legend for the red
