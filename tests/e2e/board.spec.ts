@@ -31,8 +31,9 @@ async function playToInitials(page: Page) {
   await waitState(page, 'initials');
   await page.evaluate(() => (window as any).__fog.setSpeed(1));   // the 30 s signing window in real time
 }
-// A + 3 = D, A + 2 = C, A + 1 = B; the third right signs
+// A + 3 = D, A + 2 = C, A + 1 = B; the third right signs (after the screen's first 0.5 s, which ignores presses)
 async function sign(page: Page) {
+  await page.waitForFunction(() => (window as any).__fog.state().stateT > 0.55);
   for (let k = 0; k < 3; k++) {
     for (let u = 0; u < 3 - k; u++) await tap(page, 'ArrowUp');
     await tap(page, 'ArrowRight');

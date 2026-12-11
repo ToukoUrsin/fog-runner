@@ -15,7 +15,7 @@ import { cacheForOffline } from './offline';
 import { lesson, clockAt } from './lesson';
 import { startView, guarded, FrameWindow, backingScale, RES_STEPS, VIEW_KEY, GUARD_OFF_KEY } from './speed';
 import { introCam, followCam, blendCam, playSpan, edgeArrow, vignetteStrength } from './guide';
-import { INTRO_S, FINAL_S, runLine, frameSeconds } from './session';
+import { INTRO_S, INTRO_WAIT_S, INITIALS_DEAF_S, FINAL_S, runLine, frameSeconds } from './session';
 
 type IndexEntry = DailyEntry & { title: string };
 type State = 'loading' | 'attract' | 'intro' | 'play' | 'result' | 'final' | 'initials' | 'unsigned' | 'board';
@@ -72,6 +72,10 @@ let sessions = 0;
 let touched = false;
 const MOVE_GRACE_S = 1;
 let nudge: Dir | null = null;   // the arrow that cut the intro short: the light's first step goes that way
+// the intro's countdown began at this stateT; null while an intro after a result waits for a press (or INTRO_WAIT_S)
+let countFrom: number | null = 0;
+// arrows still held from the level before: they do not steer until released (or pressed again)
+const stale = new Set<Dir>();
 
 // ---------- data ----------
 const loading = new Map<string, Promise<LevelData>>();   // one request per level, however many ask for it
@@ -186,6 +190,9 @@ function startLevel() {
   shownRoute = null;
   bump = null;
   closeAt = -1;
+  countFrom = session!.i === 0 ? 0 : null;
+  stale.clear();
+  if (session!.i > 0) for (const k of ALL_DIRS) if (rawHeld(k)) stale.add(k);
   cam = introCam([run.x, run.y], run.L.goal, 0, playSpan(session!.i, 0));
   acc = 0;
   go('intro');
@@ -216,6 +223,7 @@ function press(code: string) {
 function queuePress(p: Press) {
   unlock();
   guardBackOnce();
+  if (p !== 'a') stale.delete(p);   // pressed again: it steers
   presses.push(p);
 }
 function actOnPresses() { for (const p of presses.take()) act(p); }
@@ -223,11 +231,11 @@ function actOnPresses() { for (const p of presses.take()) act(p); }
 function act(k: Press) {
   idleT = 0;
   if (state === 'attract') { sfx.blip(); newSession(); return; }
-  if (state === 'intro') { startNow(k); return; }
+  if (state === 'intro') { introPress(k); return; }
   if (state === 'result') { resultPress(); return; }
   if (state === 'final' && stateT > 1.2) { go('initials'); return; }
   if (state === 'initials') {
-    if (k === 'a') return;
+    if (k === 'a' || stateT < INITIALS_DEAF_S) return;   // a press meant for the screen before is not a letter
     const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';   // the server only accepts three letters
     if (k === 'u' || k === 'd') { const i = A.indexOf(initials[initPos]); initials[initPos] = A[(i + (k === 'u' ? 1 : A.length - 1)) % A.length]; initChanged = true; sfx.move(); }
     if (k === 'r') { if (initPos < 2) { initPos++; sfx.blip(); } else { sfx.reached(); finish(initials.join('')); } }
@@ -236,7 +244,12 @@ function act(k: Press) {
   }
   if (state === 'board' && stateT > 1.5) { go('attract'); }
 }
-// a press on the intro card starts the level at once; an arrow also moves the light, however short the tap
+// level 1: a press on the intro card starts the level at once; an arrow also moves the light, however short the tap.
+// After a result: a press starts the countdown, and presses during it do nothing (play starts when it ends).
+function introPress(k: Press) {
+  if (session!.i === 0) startNow(k);
+  else if (countFrom === null) { countFrom = stateT; sfx.blip(); }
+}
 function startNow(k: Press) {
   nudge = k === 'a' ? null : k;
   go('play');
@@ -311,7 +324,11 @@ cv.addEventListener('touchmove', touchMove, { passive: false });
 cv.addEventListener('touchend', touchFinish, { passive: false });
 cv.addEventListener('touchcancel', touchCancel);
 
-function held(k: Dir) { return keys.has(k) || pad.dirs.has(k) || fingerDirs.has(k); }
+const ALL_DIRS: Dir[] = ['u', 'd', 'l', 'r'];
+function rawHeld(k: Dir) { return keys.has(k) || pad.dirs.has(k) || fingerDirs.has(k); }
+function held(k: Dir) { return rawHeld(k) && !stale.has(k); }
+// a stale arrow, once released, steers again the next time it is held
+function dropReleased() { for (const k of stale) if (!rawHeld(k)) stale.delete(k); }
 function steer(k: Dir) { return held(k) || nudge === k; }
 function cue(keyWords: string, padText: string, touchText: string) { return words === 'touch' ? touchText : words === 'pad' ? padText : keyWords; }
 
@@ -403,8 +420,10 @@ function frame(now: number) {
 function spin(ms: number) { const end = performance.now() + ms; while (performance.now() < end); }
 function update(dt: number) {
   stateT += dt; idleT += dt;
+  dropReleased();
   if (state === 'attract' && attractRun) { attractRun.t = (attractRun.t + dt) % attractRun.L.dur; }
-  if (state === 'intro' && stateT > INTRO_S) go('play');
+  if (state === 'intro' && countFrom === null && stateT >= INTRO_WAIT_S) countFrom = stateT;
+  if (state === 'intro' && countFrom !== null && stateT - countFrom > INTRO_S) go('play');
   if (state === 'play' && run) {
     acc += dt;
     while (acc >= 1 / FPS && !run.outcome) {
@@ -659,8 +678,13 @@ function drawIntro() {
   text(g, `${L.teams} · Game ${L.game} · ${L.date}`, W / 2, 280, 44, COL.text, 800, 'center');
   const task = `Start where ${L.fan} stood at ${L.clock_start}. Reach the ${goalLabel(L).toLowerCase()} unseen.`;
   text(g, task, W / 2, 370, fitSize(g, task, W - 160, 40, 600), COL.text, 600, 'center');
-  const n = Math.max(1, Math.min(3, Math.ceil(INTRO_S - stateT)));
-  text(g, `GO IN ${n} · ${cue('or press an arrow key', 'or press A', 'or tap')}`, W / 2, 980, 40, COL.gold, 800, 'center');
+  text(g, introPrompt(), W / 2, 980, 40, COL.gold, 800, 'center');
+}
+// level 1 counts down and may be cut short; a later level waits for a press, then counts down to the end
+function introPrompt() {
+  if (countFrom === null) return cue('PRESS AN ARROW KEY TO START', 'PRESS A OR ANY DIRECTION TO START', 'TAP TO START');
+  const n = Math.max(1, Math.min(3, Math.ceil(INTRO_S - (stateT - countFrom))));
+  return session!.i === 0 ? `GO IN ${n} · ${cue('or press an arrow key', 'or press A', 'or tap')}` : `GO IN ${n}`;
 }
 // HUD panels, the minimap (with its legend on a tall screen), and the bottom lines, each with the screen corner or
 // edge it grows from on a short screen (hud.ts); words over the map stay off them. Grown, the goal line at the bottom
@@ -898,7 +922,8 @@ window.addEventListener('resize', fit); fit();
 // ---------- test hooks (only in the test build) ----------
 if (TEST) {
   (window as any).__fog = {
-    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText(), words, route: shownRoute?.label ?? '', asking, offline: boardOffline, initials: initials.join(''), hint: initialsHint() }),
+    // counting: the intro's countdown is on; stale: arrows held from the level before, not steering
+    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText(), words, route: shownRoute?.label ?? '', asking, offline: boardOffline, initials: initials.join(''), hint: initialsHint(), counting: countFrom !== null, stale: [...stale] }),
     // the result panel's box and lines, and the gold path on screen (1920x1080 canvas units)
     result: () => resultView && run?.outcome ? { box: resultView.box, lines: resultView.lines.map(l => l.s), gold: goldPath(run).map(([x, y]) => toScreen(cam, x, y)) } : null,
     // a key press from a test acts at once, as if a frame had passed
