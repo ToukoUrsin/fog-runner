@@ -12,6 +12,8 @@ FPS = 30
 MAPN = 15000.0
 WC = 100.0         # walk-mask cell
 NWC = int(MAPN // WC)
+LOOK = 8           # steps of open floor compared on each side when a wall turns the light
+C45 = math.sqrt(0.5)
 
 TOW = {'blue-turret-top-1': (981, 10441), 'blue-turret-top-2': (1512, 6699), 'blue-turret-top-3': (1169, 4287),
        'blue-turret-mid-1': (5846, 6396), 'blue-turret-mid-2': (5048, 4812), 'blue-turret-mid-3': (3651, 3696),
@@ -35,6 +37,37 @@ def walkable(p):
     j = np.clip((p[..., 1] // WC).astype(int), 0, NWC - 1)
     inb = (p[..., 0] >= 0) & (p[..., 0] < MAPN) & (p[..., 1] >= 0) & (p[..., 1] < MAPN)
     return WALK[i, j] & inb
+
+def open_floor(P, D, st):
+    """How many steps in a row are walkable from each row of P along unit direction D, up to LOOK."""
+    k = np.zeros(len(P), int); run = np.ones(len(P), bool)
+    for i in range(1, LOOK + 1):
+        run &= walkable(P + D * st * i)
+        k += run
+    return k
+
+def move(P, H, st=SPEED / FPS):
+    """One frame of movement for each row of P with unit heading H (or zero), as web/src/engine.ts slide() moves the light:
+    the straight step; if a wall blocks it, the same step turned 45 degrees toward the side with more open floor, then the
+    other turn; then the heading's axis parts; then, when one side is clearly more open, the axis parts of that turn;
+    else stay."""
+    P = np.asarray(P, float); H = np.asarray(H, float)
+    hx, hy = H[:, 0], H[:, 1]
+    a = np.stack([hx * C45 - hy * C45, hx * C45 + hy * C45], 1)
+    b = np.stack([hx * C45 + hy * C45, -hx * C45 + hy * C45], 1)
+    ga, gb = open_floor(P, np.stack([-hy, hx], 1), st), open_floor(P, np.stack([hy, -hx], 1), st)
+    pick_b = (gb > ga)[:, None]
+    t1, t2 = np.where(pick_b, b, a), np.where(pick_b, a, b)
+    zero = np.zeros(len(P))
+    side = ga != gb
+    tries = [(H, True), (t1, True), (t2, True), (np.stack([hx, zero], 1), True), (np.stack([zero, hy], 1), True),
+             (np.stack([t1[:, 0], zero], 1), side), (np.stack([zero, t1[:, 1]], 1), side)]
+    out = P.copy(); done = ~((hx != 0) | (hy != 0))
+    for U, allowed in tries:
+        Q = P + U * st
+        take = ~done & allowed & ((U[:, 0] != 0) | (U[:, 1] != 0)) & walkable(Q)
+        out[take] = Q[take]; done |= take
+    return out
 
 def load_games(d='/tmp/ex'):
     return [pickle.load(open(f, 'rb')) for f in sorted(glob.glob(d + '/*.pkl'))]
@@ -150,13 +183,7 @@ def sim(bot, lvl, N, seed, sigma=25.0, margin=300.0, L=1.0, react=0.25):
                 g = goal - P
                 ga = np.arctan2(g[:, 1], g[:, 0]) + np.deg2rad(rng.uniform(-100, 100, N))
                 heading = np.stack([np.cos(ga), np.sin(ga)], 1)
-        newP = P + heading * step
-        ok = walkable(newP)
-        if (~ok).any():
-            px = P + heading * [step, 0]; py = P + heading * [0, step]
-            okx = walkable(px); oky = walkable(py)
-            newP = np.where(ok[:, None], newP, np.where(okx[:, None], px, np.where(oky[:, None], py, P)))
-        P = np.where(act[:, None], newP, P)
+        P = np.where(act[:, None], move(P, heading, step), P)
         s = seen(P, E[f], A[f], Tw) & act
         alive &= ~s
         w = act & ~s & (np.linalg.norm(P - goal, axis=1) < GOALR)

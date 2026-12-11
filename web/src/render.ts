@@ -1,4 +1,4 @@
-import { LevelData, Run, RC, RT, MAPN, GOALR } from './engine';
+import { LevelData, Run, RC, RT, MAPN, GOALR, NWC } from './engine';
 
 export const W = 1920, H = 1080;
 export const COL = {
@@ -8,6 +8,7 @@ export const COL = {
 export const FONT = { ui: '"Inter", system-ui, sans-serif', mono: '"Plex Mono", ui-monospace, monospace' };
 
 export interface Cam { cx: number; cy: number; span: number }   // span = map units shown across the screen height
+export type Box = [number, number, number, number];             // screen x0, y0, x1, y1
 
 export function toScreen(c: Cam, x: number, y: number): [number, number] {
   const s = H / c.span;
@@ -22,6 +23,29 @@ export function goalLabel(L: LevelData) {
 let mapImg: HTMLImageElement | null = null;
 export function setMap(img: HTMLImageElement) { mapImg = img; }
 
+// Walls read at a glance: unwalkable cells darkened, a thin light edge where floor meets wall.
+// Built once from walk.bin (m[i * NWC + j], i = x cell, j = y cell, y up), drawn over the map like the map image.
+const WALL_PX = 10;   // layer pixels per walk cell
+let wallLayer: HTMLCanvasElement | null = null;
+export function setWalls(m: Uint8Array) {
+  const c = document.createElement('canvas');
+  c.width = c.height = NWC * WALL_PX;
+  const w = c.getContext('2d')!;
+  const open = (i: number, j: number) => i >= 0 && i < NWC && j >= 0 && j < NWC && m[i * NWC + j] === 1;
+  const top = (j: number) => (NWC - 1 - j) * WALL_PX;
+  w.fillStyle = 'rgba(2,4,9,0.62)';
+  for (let i = 0; i < NWC; i++) for (let j = 0; j < NWC; j++) if (!open(i, j)) w.fillRect(i * WALL_PX, top(j), WALL_PX, WALL_PX);
+  w.fillStyle = 'rgba(205,225,255,0.55)';
+  for (let i = 0; i < NWC; i++) for (let j = 0; j < NWC; j++) {
+    if (!open(i, j)) continue;
+    if (!open(i - 1, j)) w.fillRect(i * WALL_PX - 1, top(j), 2, WALL_PX);
+    if (!open(i + 1, j)) w.fillRect((i + 1) * WALL_PX - 1, top(j), 2, WALL_PX);
+    if (!open(i, j + 1)) w.fillRect(i * WALL_PX, top(j) - 1, WALL_PX, 2);
+    if (!open(i, j - 1)) w.fillRect(i * WALL_PX, top(j) + WALL_PX - 1, WALL_PX, 2);
+  }
+  wallLayer = c;
+}
+
 export function drawMap(g: CanvasRenderingContext2D, c: Cam, alpha = 1) {
   g.fillStyle = COL.bg; g.fillRect(0, 0, W, H);
   if (!mapImg) return;
@@ -30,6 +54,7 @@ export function drawMap(g: CanvasRenderingContext2D, c: Cam, alpha = 1) {
   g.globalAlpha = alpha;
   g.imageSmoothingEnabled = true;
   g.drawImage(mapImg, x0, y0, MAPN * s, MAPN * s);
+  if (wallLayer) g.drawImage(wallLayer, x0, y0, MAPN * s, MAPN * s);
   g.globalAlpha = 1;
 }
 
@@ -61,7 +86,8 @@ function nearEdge(g: CanvasRenderingContext2D, x: number, y: number, R: number, 
 // 0 at 1.5x the radius or further, 1 at the edge
 function nearness(d: number, R: number) { return Math.max(0, Math.min(1, (1.5 * R - d) / (0.5 * R))); }
 
-export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: number, opts: { circles?: boolean; labels?: boolean; fan?: boolean; pulse?: number; runner?: [number, number] } = {}) {
+// opts.avoid: screen boxes (HUD panels, minimap) that name tags must stay off
+export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: number, opts: { circles?: boolean; labels?: boolean; fan?: boolean; pulse?: number; runner?: [number, number]; avoid?: Box[] } = {}) {
   const s = H / c.span;
   const L = run.L;
   const circles = opts.circles !== false, labels = opts.labels !== false;
@@ -132,19 +158,20 @@ export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: numb
     glowDot(g, x, y, r, col, 2.2);
     if (labels) tags.push({ s: p.name + (p.fan ? ' (real)' : ''), x, y });
   }
-  if (labels) placeLabels(g, tags, r, fs);
+  if (labels) placeLabels(g, tags, r, fs, opts.avoid ?? []);
 }
 
-// name tags that never sit on top of each other: try above, below, right, left; drop the tag if all four collide
-function placeLabels(g: CanvasRenderingContext2D, tags: { s: string; x: number; y: number }[], r: number, fs: number) {
-  const boxes: [number, number, number, number][] = [];
-  const hit = (b: [number, number, number, number]) => boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
+// name tags that never sit on top of each other or on the boxes to avoid: try above, below, right, left;
+// drop the tag if all four collide
+function placeLabels(g: CanvasRenderingContext2D, tags: { s: string; x: number; y: number }[], r: number, fs: number, avoid: Box[]) {
+  const boxes: Box[] = [...avoid];
+  const hit = (b: Box) => boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
   g.lineJoin = 'round'; g.lineWidth = 4; g.strokeStyle = 'rgba(3,6,12,0.85)'; g.textAlign = 'left';
   for (const t of tags) {
     const w = g.measureText(t.s).width, h = fs;
     const spots: [number, number][] = [[t.x - w / 2, t.y - r - 10], [t.x - w / 2, t.y + r + 8 + h], [t.x + r + 8, t.y + h / 3], [t.x - r - 8 - w, t.y + h / 3]];
     for (const [lx, by] of spots) {
-      const b: [number, number, number, number] = [lx - 2, by - h, lx + w + 2, by + 4];
+      const b: Box = [lx - 2, by - h, lx + w + 2, by + 4];
       if (hit(b)) continue;
       boxes.push(b);
       g.strokeText(t.s, lx, by); g.fillStyle = 'rgba(240,246,255,0.92)'; g.fillText(t.s, lx, by);

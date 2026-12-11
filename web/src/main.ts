@@ -1,16 +1,21 @@
-import { LevelData, Run, Walk, FPS, RC, MAPN } from './engine';
-import { W, H, COL, FONT, Cam, drawMap, drawWorld, drawFan, vignette, minimap, text, panel, setMap, goalLabel, toScreen } from './render';
+import { LevelData, EventData, Run, Walk, FPS, RC, MAPN } from './engine';
+import { W, H, COL, FONT, Cam, Box, drawMap, drawWorld, drawFan, vignette, minimap, text, panel, setMap, setWalls, goalLabel, toScreen } from './render';
 import { sfx, unlock, startDrone, stopDrone } from './audio';
 import { Dir, PadInput, readPads } from './pad';
+import { touchDirs, touchEnd } from './touch';
 
 type IndexEntry = { id: string; tier: number; title: string };
-type State = 'loading' | 'attract' | 'intro' | 'play' | 'result' | 'final' | 'initials' | 'board';
+type State = 'loading' | 'attract' | 'intro' | 'play' | 'result' | 'final' | 'initials' | 'unsigned' | 'board';
 
 const TEST = import.meta.env.VITE_TEST === '1';
 const cv = document.getElementById('c') as HTMLCanvasElement;
 const g = cv.getContext('2d')!;
 const LEVELS_PER_RUN = 3;
 const IDLE_S = 10;
+const INTRO_S = 4.5;      // the intro counts down and starts the level by itself
+const FINAL_S = 3;        // the final score, then the initials screen by itself
+const SIGN_S = 30;        // the initials screen signs (or gives up) after this long without a press
+const UNSIGNED_S = 2;
 
 let state: State = 'loading';
 let stateT = 0;                  // seconds in this state (wall clock)
@@ -24,12 +29,13 @@ let run: Run | null = null;
 let attractRun: Run | null = null;
 let cam: Cam = { cx: 7500, cy: 7500, span: 15600 };
 let acc = 0;
-let initials = ['A', 'A', 'A']; let initPos = 0;
+let initials = ['A', 'A', 'A']; let initPos = 0; let initChanged = false;
+let resultCam: Cam = { cx: 7500, cy: 7500, span: 15600 };
 let board: { initials: string; score: number }[] = [];
 let lastRank = 0;
 const keys = new Set<Dir>();
 let sessions = 0;
-let touched = false;   // any key during the current level
+let touched = false;   // any key, button or finger during the current level
 
 // ---------- data ----------
 async function loadLevel(id: string): Promise<LevelData> {
@@ -43,6 +49,7 @@ async function boot() {
   index = ix.levels;
   featured = ix.featured ?? null;
   walk = new Walk(new Uint8Array(wb));
+  setWalls(walk.m);
   const img = new Image(); img.src = 'data/map.png';
   await img.decode(); setMap(img);
   await Promise.all([document.fonts.load('600 20px "Inter"'), document.fonts.load('700 20px "Inter"'), document.fonts.load('500 20px "Plex Mono"')]).catch(() => {});
@@ -110,20 +117,20 @@ function go(s: State) {
   if (s === 'play') { startDrone(); sfx.start(); }
   if (s === 'result') { stopDrone(); }
   if (s === 'attract') { session = null; run = null; keys.clear(); stopDrone(); fetchBoard(); }
-  if (s === 'initials') { initials = ['A', 'A', 'A']; initPos = 0; }
+  if (s === 'initials') { initials = ['A', 'A', 'A']; initPos = 0; initChanged = false; }
 }
 function total() { return session ? session.scores.reduce((a, b) => a + b, 0) : 0; }
 
-// ---------- input: arrow keys (WASD also works) or a gamepad ----------
+// ---------- input: arrow keys (WASD also works), a gamepad or a finger ----------
 const DIRK: Record<string, Dir> = { ArrowUp: 'u', ArrowDown: 'd', ArrowLeft: 'l', ArrowRight: 'r', KeyW: 'u', KeyS: 'd', KeyA: 'l', KeyD: 'r' };
 function press(code: string) {
   const k = DIRK[code];
   if (!k) return;
-  padWords = false;
+  words = 'keys';
   keys.add(k);
   act(k);
 }
-// one press from either device; 'a' is the pad's A button, which only counts where a screen just needs a press
+// one press from any device; 'a' is the pad's A button or a tap, which only counts where a screen just needs a press
 function act(k: Dir | 'a') {
   unlock();
   idleT = 0;
@@ -135,7 +142,7 @@ function act(k: Dir | 'a') {
   if (state === 'initials') {
     if (k === 'a') return;
     const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';   // the server only accepts three letters
-    if (k === 'u' || k === 'd') { const i = A.indexOf(initials[initPos]); initials[initPos] = A[(i + (k === 'u' ? 1 : A.length - 1)) % A.length]; sfx.move(); }
+    if (k === 'u' || k === 'd') { const i = A.indexOf(initials[initPos]); initials[initPos] = A[(i + (k === 'u' ? 1 : A.length - 1)) % A.length]; initChanged = true; sfx.move(); }
     if (k === 'r') { if (initPos < 2) { initPos++; sfx.blip(); } else { sfx.reached(); finish(initials.join('')); } }
     if (k === 'l' && initPos > 0) { initPos--; sfx.blip(); }
     return;
@@ -149,23 +156,63 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyR' && e.shiftKey) operatorR(performance.now()); else press(e.code);
 });
 window.addEventListener('keyup', e => { if (e.code === 'KeyR' || e.key === 'Shift') operatorRelease(); release(e.code); });
-window.addEventListener('blur', () => { keys.clear(); operatorRelease(); });
+window.addEventListener('blur', () => { keys.clear(); touchCancel(); operatorRelease(); });
 
 // the pad is polled once a frame; a new direction or A is a press, a held stick or d-pad steers like a held arrow
 let pad: PadInput = { dirs: new Set(), a: false, connected: false };
-let padWords = false;   // prompts name the pad once it is the device in hand
+let words: 'keys' | 'pad' | 'touch' = 'keys';   // prompts name the device in hand
 function pollPad() {
   const now = readPads(navigator.getGamepads?.() ?? []);
-  if (now.connected && !pad.connected) padWords = true;
+  if (now.connected && !pad.connected) words = 'pad';
   const fresh = [...now.dirs].filter(d => !pad.dirs.has(d));
   const pressA = now.a && !pad.a;
   pad = now;
-  if (fresh.length || pressA) padWords = true;
+  if (fresh.length || pressA) words = 'pad';
   for (const d of fresh) act(d);
   if (pressA) act('a');
 }
-function held(k: Dir) { return keys.has(k) || pad.dirs.has(k); }
-function cue(keyWords: string, padText: string) { return padWords ? padText : keyWords; }
+
+// a finger: held, it steers like held arrows toward where it moved from its first touch; lifted, a tap is a press
+// and a swipe is an arrow (the initials screen takes swipes)
+let finger: { id: number; x0: number; y0: number; farthest: number } | null = null;
+const fingerDirs = new Set<Dir>();
+function touchStart(e: TouchEvent) {
+  e.preventDefault();
+  words = 'touch';
+  if (finger) return;
+  const t = e.changedTouches[0];
+  finger = { id: t.identifier, x0: t.clientX, y0: t.clientY, farthest: 0 };
+  if (state === 'play') act('a');
+}
+function fingerOffset(e: TouchEvent): [number, number] | null {
+  const t = [...e.changedTouches].find(c => c.identifier === finger?.id);
+  return t && finger ? [t.clientX - finger.x0, t.clientY - finger.y0] : null;
+}
+function touchMove(e: TouchEvent) {
+  e.preventDefault();
+  const d = fingerOffset(e);
+  if (!d || !finger) return;
+  finger.farthest = Math.max(finger.farthest, Math.hypot(d[0], d[1]));
+  fingerDirs.clear();
+  for (const k of touchDirs(d[0], d[1])) fingerDirs.add(k);
+}
+function touchFinish(e: TouchEvent) {
+  e.preventDefault();
+  const d = fingerOffset(e);
+  if (!d || !finger) return;
+  const end = touchEnd(d[0], d[1], Math.max(finger.farthest, Math.hypot(d[0], d[1])));
+  finger = null; fingerDirs.clear();
+  if (state === 'play' || !end) return;
+  act(end === 'tap' ? 'a' : end);
+}
+function touchCancel() { finger = null; fingerDirs.clear(); }
+cv.addEventListener('touchstart', touchStart, { passive: false });
+cv.addEventListener('touchmove', touchMove, { passive: false });
+cv.addEventListener('touchend', touchFinish, { passive: false });
+cv.addEventListener('touchcancel', touchCancel);
+
+function held(k: Dir) { return keys.has(k) || pad.dirs.has(k) || fingerDirs.has(k); }
+function cue(keyWords: string, padText: string, touchText: string) { return words === 'touch' ? touchText : words === 'pad' ? padText : keyWords; }
 
 // ---------- operator keys (staff only, hidden) ----------
 // Shift+R twice within a second: back to the attract loop from any screen.
@@ -204,11 +251,18 @@ function clearLocalBoard() {
   showNotice("Today's board cleared on this device");
 }
 
+// leaves the initials screen at once, so a second press or the countdown can never sign twice
 async function finish(ini: string) {
   const sc = total();
+  lastRank = 0;
+  go('board');
   await submitScore(ini, sc);
   lastRank = board.findIndex(b => b.initials === ini && b.score === sc) + 1;
-  go('board');
+}
+// the countdown ran out: keep the run if the fan picked any letter, else let it go
+function signOrLetGo() {
+  if (initChanged) finish(initials.join(''));
+  else go('unsigned');
 }
 function next() {
   session!.i++;
@@ -229,7 +283,7 @@ function frame(now: number) {
 function update(dt: number) {
   stateT += dt; idleT += dt;
   if (state === 'attract' && attractRun) { attractRun.t = (attractRun.t + dt) % attractRun.L.dur; }
-  if (state === 'intro' && stateT > 4.5) go('play');
+  if (state === 'intro' && stateT > INTRO_S) go('play');
   if (state === 'play' && run) {
     acc += dt;
     while (acc >= 1 / FPS && !run.outcome) {
@@ -241,13 +295,17 @@ function update(dt: number) {
     if (run.outcome) {
       session!.scores.push(run.score()); session!.outcomes.push(run.outcome.kind);
       if (run.outcome.kind === 'caught') sfx.caught(); else if (run.outcome.kind === 'reached') sfx.reached(); else sfx.timeout();
+      resultCam = fitResult(run);
       go('result');
     }
   }
   if (state === 'result' && stateT > 12) next();
+  // a fan who walks off after the last level keeps the run: the final screen moves on, the initials screen signs
+  if (state === 'final' && stateT > FINAL_S) go('initials');
+  if (state === 'initials' && idleT > SIGN_S) signOrLetGo();
+  if (state === 'unsigned' && stateT > UNSIGNED_S) go('attract');
   // idle reset: a fan who walks away never blocks the next one
-  if ((state === 'intro' && idleT > IDLE_S * 2) || (state === 'result' && idleT > IDLE_S + 12) || (state === 'final' && idleT > IDLE_S) ||
-      (state === 'initials' && idleT > IDLE_S * 2) || (state === 'board' && stateT > IDLE_S)) {
+  if ((state === 'intro' && idleT > IDLE_S * 2) || (state === 'result' && idleT > IDLE_S + 12) || (state === 'board' && stateT > IDLE_S)) {
     go('attract');
   }
   // nobody touched the keys for a whole level: the fan has gone, free the booth
@@ -262,9 +320,32 @@ function update(dt: number) {
     cam.cy = Math.max(cam.span * 0.3, Math.min(MAPN - cam.span * 0.3, cam.cy));
   }
   if (state === 'result') {
-    const f = Math.min(1, stateT / 1.2), e = f * f * (3 - 2 * f);
-    cam = { cx: cam.cx + (7500 - cam.cx) * e * 0.15, cy: cam.cy + (7500 - cam.cy) * e * 0.15, span: cam.span + (15600 - cam.span) * e * 0.15 };
+    const k = 1 - Math.pow(0.05, dt);
+    cam = { cx: cam.cx + (resultCam.cx - cam.cx) * k, cy: cam.cy + (resultCam.cy - cam.cy) * k, span: cam.span + (resultCam.span - cam.span) * k };
   }
+}
+
+// ---------- result camera: both paths and the catch mark in the free area below the panels ----------
+const RESULT_LEFT: Box = [28, 26, 888, 316];
+const RESULT_LINES = 9;
+const RESULT_FOOT: Box = [W / 2 - 700, 1012, W / 2 + 700, 1062];
+function resultRight(lines: number): Box { return [W - 640, 26, W - 28, 26 + 60 + Math.max(1, lines) * 44]; }
+function resultFree(L: LevelData): Box {
+  const lines = Math.min(RESULT_LINES, L.events.filter(e => e.t <= L.dur + 45).length);
+  return [40, Math.max(RESULT_LEFT[3], resultRight(lines)[3]) + 24, W - 40, RESULT_FOOT[1] - 12];
+}
+function fitResult(r: Run): Cam {
+  const L = r.L, o = r.outcome!;
+  const pts: [number, number][] = [...r.path.map(p => [p[1], p[2]] as [number, number]), ...L.fan_path.filter(p => p[0] <= L.dur + 45).map(p => [p[1], p[2]] as [number, number])];
+  if (o.kind === 'caught') pts.push([o.x, o.y]);
+  const pad = 350, minSide = 2000;
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const mx = (Math.min(...xs) + Math.max(...xs)) / 2, my = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const bw = Math.max(minSide, Math.max(...xs) - Math.min(...xs) + 2 * pad), bh = Math.max(minSide, Math.max(...ys) - Math.min(...ys) + 2 * pad);
+  const [fx0, fy0, fx1, fy1] = resultFree(L);
+  const span = Math.max(bw * H / (fx1 - fx0), bh * H / (fy1 - fy0));
+  const s = H / span;
+  return { cx: mx - ((fx0 + fx1) / 2 - W / 2) / s, cy: my + ((fy0 + fy1) / 2 - H / 2) / s, span };
 }
 function nearestMargin(r: Run) {
   let m = 1e9;
@@ -274,7 +355,11 @@ function nearestMargin(r: Run) {
 
 // ---------- drawing ----------
 function draw() {
-  g.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);
+  const k = cv.width / W;   // one scale for both axes, so text is never squeezed
+  g.setTransform(k, 0, 0, k, 0, 0);
+  // lay text out as at 1920x1080 and scale it, instead of hinting it at the tiny device size of a phone,
+  // where whole-pixel glyph advances eat the spaces ("TODAY'S BEST" at 390 px wide)
+  g.textRendering = 'geometricPrecision';
   drawScreen();
   drawNotice();
 }
@@ -292,6 +377,7 @@ function drawScreen() {
   if (state === 'result') return drawResult();
   if (state === 'final') return drawFinal();
   if (state === 'initials') return drawInitials();
+  if (state === 'unsigned') return drawUnsigned();
   if (state === 'board') return drawBoard();
 }
 function hudLevel(L: LevelData, gameClock: string) {
@@ -311,7 +397,7 @@ function drawAttract() {
   g.fillStyle = 'rgba(3,5,10,0.55)'; g.fillRect(0, 0, W, H);
   text(g, 'FOG RUNNER', W / 2, 330, 150, COL.text, 800, 'center');
   text(g, 'Real Cloud9 games. Ten real pros. Stay unseen.', W / 2, 410, 40, COL.dim, 600, 'center');
-  if (Math.floor(stateT * 1.6) % 2 === 0) text(g, cue('PRESS ANY ARROW KEY', 'PRESS A OR ANY DIRECTION'), W / 2, 560, 46, COL.gold, 800, 'center');
+  if (Math.floor(stateT * 1.6) % 2 === 0) text(g, cue('PRESS ANY ARROW KEY', 'PRESS A OR ANY DIRECTION', 'TAP TO PLAY'), W / 2, 560, 46, COL.gold, 800, 'center');
   text(g, `Replaying: ${r.L.teams}, game ${r.L.game}, ${clockAt(r.L, r.t)}`, W / 2, 1040, 24, COL.faint, 500, 'center', FONT.mono);
   if (board.length) {
     panel(g, W - 420, 640, 380, 330);
@@ -319,10 +405,12 @@ function drawAttract() {
     board.slice(0, 5).forEach((b, i) => { text(g, `${i + 1}. ${b.initials}`, W - 392, 735 + i * 46, 30, COL.text, 700, 'left', FONT.mono); text(g, String(b.score), W - 70, 735 + i * 46, 30, COL.gold, 700, 'right', FONT.mono); });
   }
 }
+const INTRO_BAND: Box = [0, 130, W, 460];
+const INTRO_PROMPT: Box = [W / 2 - 560, 930, W / 2 + 560, 1000];
 function drawIntro() {
   const r = run!; const L = r.L;
   drawMap(g, cam);
-  drawWorld(g, cam, r, 0, { circles: stateT > 1.5, runner: [r.x, r.y] });
+  drawWorld(g, cam, r, 0, { circles: stateT > 1.5, runner: [r.x, r.y], avoid: [INTRO_BAND, INTRO_PROMPT] });
   drawFan(g, cam, r, r.x, r.y, stateT);
   vignette(g, 0);
   g.fillStyle = `rgba(3,5,10,${Math.max(0, 0.75 - stateT * 0.12).toFixed(3)})`; g.fillRect(0, 0, W, H);
@@ -334,13 +422,20 @@ function drawIntro() {
   text(g, `${L.teams} · Game ${L.game} · ${L.date}`, W / 2, 280, 44, COL.text, 800, 'center');
   text(g, `You start where ${L.fan} stood at ${L.clock_start}.`, W / 2, 350, 36, COL.dim, 600, 'center');
   text(g, `Reach the ${goalLabel(L).toLowerCase()} in ${L.dur} s. Stay out of the red.`, W / 2, 400, 36, COL.dim, 600, 'center');
-  if (stateT > 0.6 && Math.floor(stateT * 2) % 2 === 0) text(g, cue('ARROW KEY TO GO', 'PRESS A TO GO'), W / 2, 980, 36, COL.gold, 800, 'center');
+  const n = Math.max(1, Math.min(3, Math.ceil(INTRO_S - stateT)));
+  text(g, `GO IN ${n} · ${cue('or press an arrow key', 'or press A', 'or tap')}`, W / 2, 980, 40, COL.gold, 800, 'center');
 }
+// HUD panels, the minimap and its legend, and the bottom lines: name tags stay off them
+const PLAY_HUD: Box[] = [
+  [28, 26, 668, 176], [W - 330, 26, W - 28, 184],
+  [34, H - 306, 266, H - 74], [40, H - 340, 520, H - 310],
+  [W / 2 - 380, 1014, W / 2 + 380, 1064], [W - 600, 1020, W - 30, 1062],
+];
 function drawPlay() {
   const r = run!; const L = r.L;
   const t = r.t + Math.min(acc, 1 / FPS);
   drawMap(g, cam);
-  drawWorld(g, cam, r, t, { runner: [r.x, r.y] });
+  drawWorld(g, cam, r, t, { runner: [r.x, r.y], avoid: PLAY_HUD });
   drawFan(g, cam, r, r.x, r.y, t);
   const m = nearestMargin(r);
   vignette(g, Math.max(0, Math.min(1, 1 - m / 900)));
@@ -359,8 +454,10 @@ function drawPlay() {
 function drawResult() {
   const r = run!; const L = r.L; const o = r.outcome!;
   const tEnd = Math.min(L.dur + 45, o.t + stateT * 6);   // the real game plays on at 6x
+  const shown = L.events.filter(e => e.t <= tEnd);
+  const lines = Math.min(RESULT_LINES, shown.length);
   drawMap(g, cam);
-  drawWorld(g, cam, r, Math.min(tEnd, L.dur + 3), { circles: false, labels: true });
+  drawWorld(g, cam, r, Math.min(tEnd, L.dur + 3), { circles: false, labels: true, avoid: [RESULT_LEFT, resultRight(lines), RESULT_FOOT] });
   // the fan's path (gold) and the real pro's path (white)
   const s = H / cam.span;
   g.lineWidth = 5; g.strokeStyle = 'rgba(255,214,102,0.95)'; g.beginPath();
@@ -368,26 +465,38 @@ function drawResult() {
   g.lineWidth = 4; g.strokeStyle = 'rgba(255,255,255,0.85)'; g.setLineDash([10, 8]); g.beginPath();
   L.fan_path.filter(p => p[0] <= tEnd).forEach((p, i) => { const [x, y] = toScreen(cam, p[1], p[2]); if (i) g.lineTo(x, y); else g.moveTo(x, y); }); g.stroke(); g.setLineDash([]);
   if (o.kind === 'caught') { const [x, y] = toScreen(cam, o.x, o.y); cross(x, y, COL.gold); }
-  const shown = L.events.filter(e => e.t <= tEnd);
   for (const e of shown) if (e.kind === 'death' && e.x != null) { const [x, y] = toScreen(cam, e.x, e.y!); cross(x, y, COL.enemy); }
   vignette(g, 0);
   // verdict
   panel(g, 28, 26, 860, 290, 0.86);
   const fanDeath = L.events.find(e => e.kind === 'death' && e.text.startsWith(L.fan + ' '));
   let head = '', sub = '';
-  if (o.kind === 'reached') { head = 'YOU MADE IT'; sub = fanDeath ? `${L.fan} didn't: caught at ${fanDeath.clock}.` : `Reached in ${o.t.toFixed(1)} s.`; }
-  else if (o.kind === 'caught') { head = `SEEN BY ${o.by.toUpperCase()}`; sub = fanDeath ? `at ${clockAt(L, o.t)}. The real ${L.fan} was caught at ${fanDeath.clock}.` : `at ${clockAt(L, o.t)}.`; }
-  else { head = "TIME'S UP"; sub = fanDeath ? `The real ${L.fan} was caught at ${fanDeath.clock}.` : 'So close.'; }
+  if (o.kind === 'reached') { head = 'YOU MADE IT'; sub = fanDeath ? `${L.fan} didn't make it: caught at ${fanDeath.clock}.` : `You got there in ${o.t.toFixed(1)} s.`; }
+  else if (o.kind === 'caught') { head = `SEEN BY ${o.by.toUpperCase()}`; sub = `You were seen at ${clockAt(L, o.t)}.` + (fanDeath ? ` The real ${L.fan} was caught at ${fanDeath.clock}.` : ''); }
+  else { head = "TIME'S UP"; sub = fanDeath ? `The real ${L.fan} was caught at ${fanDeath.clock}.` : 'The clock ran out before you got there.'; }
   text(g, head, 56, 96, 60, o.kind === 'reached' ? COL.goal : COL.gold, 800);
   text(g, sub, 56, 146, 30, COL.text, 600);
   text(g, `+${session!.scores[session!.i]} points`, 56, 196, 30, COL.gold, 700, 'left', FONT.mono);
   text(g, 'Gold: your path   White dashes: the real one', 56, 236, 22, COL.dim, 500);
-  if (stateT > 2.2 && Math.floor(stateT * 2) % 2 === 0) text(g, cue('ARROW KEY FOR NEXT', 'PRESS A FOR NEXT'), 56, 290, 26, COL.gold, 800);
+  if (stateT > 2.2 && Math.floor(stateT * 2) % 2 === 0) text(g, cue('ARROW KEY FOR NEXT', 'PRESS A FOR NEXT', 'TAP FOR NEXT'), 56, 290, 26, COL.gold, 800);
   // what really happened, as it happened
-  panel(g, W - 640, 26, 612, 60 + Math.max(1, shown.length) * 44, 0.86);
+  const [px0, py0, px1, py1] = resultRight(lines);
+  panel(g, px0, py0, px1 - px0, py1 - py0, 0.86);
   text(g, 'WHAT REALLY HAPPENED', W - 612, 66, 24, COL.goal, 800);
-  shown.slice(-9).forEach((e, i) => text(g, fitText(`${e.clock}  ${short(e.text)}`, 560, 24, 600), W - 612, 110 + i * 44, 24, e.kind === 'death' ? '#ff9aa5' : e.kind === 'objective' ? COL.gold : COL.text, 600, 'left'));
+  shown.slice(-RESULT_LINES).forEach((e, i) => text(g, fitText(`${e.clock}  ${short(eventText(e))}`, 560, 24, 600), W - 612, 110 + i * 44, 24, e.kind === 'death' ? '#ff9aa5' : e.kind === 'objective' ? COL.gold : COL.text, 600, 'left'));
   if (tEnd >= L.dur + 45) text(g, `${L.winner} won the game at ${L.game_end}.`, W / 2, 1050, 30, COL.text, 700, 'center');
+}
+// Level files written before the pipeline used original names still carry the official objective names.
+const OLD_WORDS: [RegExp, string][] = [
+  [/\bthe Elder Dragon\b/g, 'the elder beast'], [/\bElder\b/g, 'elder beast'],
+  [/\ba (dragon|drake)\b/gi, 'a south beast'], [/\b(dragon|drake)s?\b/gi, 'south beast'],
+  [/\bRift Herald\b/g, 'river herald'], [/\bvoid grubs\b/gi, 'the river grubs'],
+  [/\bBaron\b/g, 'the north boss'], [/\bAtakhan\b/g, 'the river titan'],
+  [/\ban (inhibitor|fortifier)\b/gi, 'a base gate'], [/\b(inhibitor|fortifier)\b/gi, 'base gate'],
+  [/\bthe Nexus\b/gi, 'the core'], [/\bnexus\b/gi, 'core'],
+];
+function eventText(e: EventData) {
+  return e.kind === 'objective' ? OLD_WORDS.reduce((s, [re, w]) => s.replace(re, w), e.text) : e.text;
 }
 // "Loki caught by Quid, River, FBI, Eyla" -> "Loki caught by Quid and 3 more": one line at booth distance
 function short(s: string) {
@@ -411,7 +520,7 @@ function drawFinal() {
   text(g, 'YOUR RUN', W / 2, 220, 48, COL.goal, 800, 'center');
   text(g, String(total()), W / 2, 400, 180, COL.gold, 600, 'center', FONT.mono);
   session!.levels.forEach((L, i) => text(g, `${L.teams} · G${L.game} · ${L.clock_start}   ${session!.outcomes[i] === 'reached' ? 'MADE IT' : session!.outcomes[i] === 'caught' ? 'CAUGHT' : 'TIME'}   +${session!.scores[i]}`, W / 2, 520 + i * 56, 32, COL.text, 600, 'center'));
-  if (stateT > 1.2 && Math.floor(stateT * 2) % 2 === 0) text(g, cue('ARROW KEY TO SIGN THE BOARD', 'PRESS A TO SIGN THE BOARD'), W / 2, 900, 36, COL.gold, 800, 'center');
+  if (stateT > 1.2 && Math.floor(stateT * 2) % 2 === 0) text(g, cue('ARROW KEY TO SIGN THE BOARD', 'PRESS A TO SIGN THE BOARD', 'TAP TO SIGN THE BOARD'), W / 2, 900, 36, COL.gold, 800, 'center');
 }
 function drawInitials() {
   drawMap(g, { cx: 7500, cy: 7500, span: 15600 }, 0.4);
@@ -422,8 +531,15 @@ function drawInitials() {
     if (i === initPos) { g.fillStyle = 'rgba(255,214,102,0.15)'; g.fillRect(x - 70, 360, 140, 200); }
     text(g, ch, x, 520, 150, i === initPos ? COL.gold : COL.text, 600, 'center', FONT.mono);
   });
-  text(g, '↑ ↓ letter    → next    ← back', W / 2, 680, 34, COL.dim, 600, 'center');
+  text(g, cue('↑ ↓ letter    → next    ← back', '↑ ↓ letter    → next    ← back', 'SWIPE ↑ ↓ letter    → next    ← back'), W / 2, 680, 34, COL.dim, 600, 'center');
   text(g, String(total()), W / 2, 820, 64, COL.gold, 600, 'center', FONT.mono);
+  const left = Math.max(0, Math.ceil(SIGN_S - idleT));
+  text(g, `${initChanged ? 'Signs itself' : 'Gives up'} in ${left} s`, W / 2, 940, 36, left <= 10 ? COL.enemy : COL.dim, 700, 'center', FONT.mono);
+}
+function drawUnsigned() {
+  drawMap(g, { cx: 7500, cy: 7500, span: 15600 }, 0.4);
+  g.fillStyle = 'rgba(3,5,10,0.7)'; g.fillRect(0, 0, W, H);
+  text(g, 'Not signed', W / 2, H / 2, 72, COL.dim, 800, 'center');
 }
 function drawBoard() {
   drawMap(g, { cx: 7500, cy: 7500, span: 15600 }, 0.4);
@@ -438,12 +554,14 @@ function drawBoard() {
 }
 
 // ---------- size ----------
+// at most 3840 backing pixels across (a 1920 booth screen at 2x); a small phone gets its full pixel ratio
+const MAX_BACKING = 3840;
 function fit() {
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
   const sw = window.innerWidth, sh = window.innerHeight;
   const sc = Math.min(sw / W, sh / H);
+  const dpr = Math.min(window.devicePixelRatio || 1, MAX_BACKING / (W * sc));
   cv.style.width = `${W * sc}px`; cv.style.height = `${H * sc}px`;
-  cv.width = Math.round(W * sc * dpr); cv.height = Math.round(H * sc * dpr);
+  cv.width = Math.round(W * sc * dpr); cv.height = Math.round(cv.width * H / W);
 }
 window.addEventListener('resize', fit); fit();
 

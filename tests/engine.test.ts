@@ -1,17 +1,20 @@
 // Every shipped level is winnable in the real game engine: the oracle's winning moves, found offline by
 // pipeline/lib.py, are replayed here as arrow-key presses through web/src/engine.ts.
+// The wall and scoring rules are checked on tiny made-up rooms, so they run without level data.
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Run, Walk, Track, RC, LevelData } from '../web/src/engine';
+import { Run, Walk, Track, RC, NWC, LevelData } from '../web/src/engine';
 
 const DATA = path.join(__dirname, '..', 'web', 'public', 'data');
-const index = JSON.parse(fs.readFileSync(path.join(DATA, 'index.json'), 'utf8'));
-const walk = new Walk(new Uint8Array(fs.readFileSync(path.join(DATA, 'walk.bin'))));
+const hasData = fs.existsSync(path.join(DATA, 'index.json')) && fs.existsSync(path.join(DATA, 'walk.bin'));
+const index = hasData ? JSON.parse(fs.readFileSync(path.join(DATA, 'index.json'), 'utf8')) : { levels: [] };
+const walk = hasData ? new Walk(new Uint8Array(fs.readFileSync(path.join(DATA, 'walk.bin')))) : new Walk(new Uint8Array(NWC * NWC));
 const load = (id: string): LevelData => JSON.parse(fs.readFileSync(path.join(DATA, 'levels', id + '.json'), 'utf8'));
 
 describe('levels', () => {
-  it('ships at least one level per tier', () => {
+  if (!hasData) it.skip('needs the GRID-derived level data in web/public/data (pipeline/run_data.sh)', () => {});
+  it.skipIf(!hasData)('ships at least one level per tier', () => {
     for (const t of [1, 2, 3]) expect(index.levels.filter((l: any) => l.tier === t).length).toBeGreaterThan(0);
   });
   const all = [...index.levels, ...(index.featured ? [{ id: index.featured, tier: 0 }] : [])];
@@ -38,7 +41,7 @@ describe('levels', () => {
 });
 
 describe('engine rules', () => {
-  const L = load(index.levels[0].id);
+  const L = hasData ? load(index.levels[0].id) : null;
   it('a too-fast jump in the data blinks instead of gliding', () => {
     const tr = new Track({ name: 'x', team: 'enemy', fan: false, samples: [[0, 0, 0], [1, 5000, 0]], alive: [] });
     const [x] = tr.at(0.5);
@@ -49,17 +52,99 @@ describe('engine rules', () => {
     const tr = new Track({ name: 'x', team: 'enemy', fan: false, samples: [[0, 0, 0], [2, 600, 0]], alive: [] });
     expect(tr.at(1)[0]).toBeCloseTo(300);
   });
-  it('an enemy sees the light inside its sight radius only', () => {
-    const r = new Run(L, walk);
+  it.skipIf(!hasData)('an enemy sees the light inside its sight radius only', () => {
+    const r = new Run(L!, walk);
     const e = r.enemies.find(e => e.tr.isAlive(0) && !Number.isNaN(e.tr.at(0)[0]))!;
     const [ex, ey] = e.tr.at(0);
     expect(r.seenBy(ex + RC - 5, ey, 0)).not.toBeNull();
     const far = r.seenBy(ex + RC + 5, ey, 0);
     if (far) expect(far).not.toBe(e.name);
   });
-  it('the light cannot leave the walkable map', () => {
-    const r = new Run(L, walk);
+  it.skipIf(!hasData)('the light cannot leave the walkable map', () => {
+    const r = new Run(L!, walk);
     for (let i = 0; i < 30 * 60 && !r.outcome; i++) r.step(-1, -1);
     expect(walk.ok(r.x, r.y)).toBe(true);
+  });
+});
+
+// a room of walk cells x, y 2000..8000 (cell i, j = 20..79), cut by `open`
+function room(open: (i: number, j: number) => boolean = () => true): Walk {
+  const m = new Uint8Array(NWC * NWC);
+  for (let i = 20; i < 80; i++) for (let j = 20; j < 80; j++) if (open(i, j)) m[i * NWC + j] = 1;
+  return new Walk(m);
+}
+function level(start: [number, number], goal: [number, number], dur: number): LevelData {
+  return { id: 'test', start, goal, dur, players: [], towers: [], events: [], fan_path: [], oracle_path: null, stats: {} } as unknown as LevelData;
+}
+function hold(r: Run, dx: number, dy: number, frames: number) { for (let i = 0; i < frames && !r.outcome; i++) r.step(dx, dy); }
+
+describe('walls', () => {
+  const slanted = room((i, j) => j >= i - 30);       // the floor ends along a 45° staircase: y = x - 3000
+  const flat = room(i => i < 61);                    // a straight wall at x = 6100
+
+  it('one arrow into a 45° wall slides along it instead of stopping dead', () => {
+    const r = new Run(level([5000, 3000], [7500, 7500], 60), slanted);
+    hold(r, 1, 0, 120);                             // the wall is reached after about 96 frames
+    expect(r.x).toBeGreaterThan(6100);
+    expect(r.y).toBeGreaterThan(3100);              // turned up along the wall, the side with open floor
+    expect(slanted.ok(r.x, r.y)).toBe(true);
+    const at = [r.x, r.y];
+    hold(r, 1, 0, 30);
+    expect(Math.hypot(r.x - at[0], r.y - at[1])).toBeGreaterThan(150);   // and keeps going
+  });
+
+  it('turns toward the open side when the wall slants the other way', () => {
+    const r = new Run(level([5000, 3000], [7500, 7500], 60), room((i, j) => i + j <= 90));
+    hold(r, 1, 0, 120);
+    expect(r.x).toBeGreaterThan(6100);
+    expect(r.y).toBeLessThan(2950);                 // turned down this time
+  });
+
+  it('moves exactly as pipeline/lib.py move() does (same rule for the bots and the oracle)', () => {
+    // reference positions printed by lib.move on the same room, start and arrow (pipeline/tests/test_move.py checks the same numbers)
+    const r = new Run(level([5000, 3000], [7500, 7500], 60), slanted);
+    hold(r, 1, 0, 120);
+    expect(r.x).toBeCloseTo(6192.631727983645, 6); expect(r.y).toBeCloseTo(3138.23937572197, 6);
+    hold(r, 1, 0, 280);
+    expect(r.x).toBeCloseTo(7594.475919754673, 6); expect(r.y).toBeCloseTo(4504.369676974358, 6);
+  });
+
+  it('a flat wall hit head on still stops the light', () => {
+    const r = new Run(level([5000, 3000], [7500, 7500], 60), flat);
+    hold(r, 1, 0, 200);
+    expect(r.x).toBeCloseTo(6092.5, 6);
+    expect(r.y).toBe(3000);
+  });
+});
+
+describe('scoring', () => {
+  const open = room();
+
+  it('a level where the player never moved scores 0', () => {
+    const still = new Run(level([3000, 5000], [7000, 5000], 4), open);
+    hold(still, 0, 0, 1000);
+    expect(still.outcome?.kind).toBe('time');
+    expect(still.score()).toBe(0);
+    const cornered = new Run(level([2005, 2005], [7000, 5000], 4), open);   // pressing into the corner moves nothing
+    hold(cornered, -1, -1, 1000);
+    expect([cornered.x, cornered.y]).toEqual([2005, 2005]);
+    expect(cornered.score()).toBe(0);
+  });
+
+  it('time running out never scores more than the closest the player got', () => {
+    const goal: [number, number] = [7000, 5000], d0 = 4000;
+    const r = new Run(level([3000, 5000], goal, 6), open);
+    let closest = d0;
+    const track = () => { closest = Math.min(closest, Math.hypot(r.x - goal[0], r.y - goal[1])); };
+    for (let i = 0; i < 90; i++) { r.step(1, 0); track(); }        // halfway in
+    while (!r.outcome) { r.step(-1, 0); track(); }                  // then back out until the time is up
+    expect(r.outcome.kind).toBe('time');
+    expect(r.score()).toBeGreaterThan(0);
+    expect(r.score()).toBeLessThanOrEqual(Math.round(600 * (1 - closest / d0)));
+    // walking away again earns nothing more than stopping at the closest point
+    const stay = new Run(level([3000, 5000], goal, 6), open);
+    hold(stay, 1, 0, 90); hold(stay, 0, 0, 1000);
+    expect(r.score()).toBeLessThanOrEqual(stay.score());
+    expect(stay.score()).toBeLessThan(1000);
   });
 });

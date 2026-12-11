@@ -21,7 +21,8 @@ async function operatorCombo(page: Page, holdMs = 0) {
   await page.keyboard.up('Shift');
 }
 
-async function playSession(page: Page, i: number) {
+// attract -> three levels, played with the keys, up to the final screen
+async function playLevels(page: Page, i: number) {
   await waitState(page, 'attract');
   await tap(page);
   await waitState(page, 'intro');
@@ -45,9 +46,11 @@ async function playSession(page: Page, i: number) {
     if (lvl < 2) await waitState(page, 'intro');
   }
   await waitState(page, 'final');
-  await page.waitForFunction(() => (window as any).__fog.state().stateT > 1.3);
-  await tap(page);
-  await waitState(page, 'initials');
+}
+
+async function playSession(page: Page, i: number) {
+  await playLevels(page, i);
+  await waitState(page, 'initials');           // the final screen moves on by itself
   for (let k = 0; k < 3; k++) { await tap(page, 'ArrowUp'); await tap(page, 'ArrowRight'); }
   await waitState(page, 'board');
 }
@@ -88,6 +91,38 @@ test('a fan who walks away: the booth returns to attract by itself', async ({ pa
   await waitState(page, 'play', 30000);       // the intro starts the level by itself
   await waitState(page, 'result', 60000);     // the level ends on time or on sight
   await waitState(page, 'attract', 60000);    // nobody presses anything
+});
+
+test.describe('signing', () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+  const todaysBoard = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('fog-board-' + new Date().toISOString().slice(0, 10)) || '[]'));
+
+  test('a fan who walks off after picking a letter keeps the run: it signs itself', async ({ page }) => {
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    await page.evaluate(() => (window as any).__fog.setSpeed(20));
+    await playLevels(page, 0);
+    await page.evaluate(() => (window as any).__fog.setSpeed(5));
+    await waitState(page, 'initials', 5000);    // the final screen moves on by itself
+    await tap(page, 'ArrowUp');                  // B, then walks off
+    await waitState(page, 'board', 10000);      // 30 s at 5x
+    expect((await todaysBoard(page)).map((b: any) => b.initials)).toContain('BAA');
+    await waitState(page, 'attract', 5000);
+    expect((await st(page)).score).toBe(0);     // the next fan starts clean
+  });
+
+  test('a fan who walks off without picking a letter: not signed, back to attract', async ({ page }) => {
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    await page.evaluate(() => (window as any).__fog.setSpeed(20));
+    await playLevels(page, 1);
+    await page.evaluate(() => (window as any).__fog.setSpeed(5));
+    await waitState(page, 'initials', 5000);
+    await waitState(page, 'unsigned', 10000);
+    await waitState(page, 'attract', 5000);
+    expect(await todaysBoard(page)).toEqual([]);
+    expect((await st(page)).score).toBe(0);
+  });
 });
 
 test.describe('operator keys', () => {
@@ -204,5 +239,50 @@ test.describe('gamepad', () => {
     }
     expect(moved).toBe(true);
     expect(errors).toEqual([]);
+  });
+});
+
+// a phone held sideways: no keyboard, one finger
+test.describe('touch', () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+  test.use({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+
+  test('taps start the game and a held finger steers the light', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    await expect(page.locator('#turn')).toBeHidden();
+    await page.touchscreen.tap(420, 200);
+    await waitState(page, 'intro', 5000);
+    await page.waitForFunction(() => (window as any).__fog.state().stateT > 0.7);
+    await page.touchscreen.tap(420, 200);
+    await waitState(page, 'play', 2000);
+
+    const cdp = await page.context().newCDPSession(page);
+    const finger = (type: string, x: number, y: number) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] } as any);
+    let moved = false;
+    for (const [dx, dy] of [[100, 0], [0, -100], [-100, 0], [0, 100]]) {   // in case the start is against a wall
+      const from = await runnerAt(page);
+      await finger('touchStart', 420, 200);
+      await finger('touchMove', 420 + dx, 200 + dy);
+      await page.waitForTimeout(300);
+      await finger('touchEnd', 420 + dx, 200 + dy);
+      const to = await runnerAt(page);
+      moved = Math.hypot(to[0] - from[0], to[1] - from[1]) > 20;
+      if (moved) break;
+    }
+    expect(moved).toBe(true);
+    expect(errors).toEqual([]);
+  });
+});
+
+test.describe('portrait phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  test('asks to turn the phone sideways', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('#turn')).toBeVisible();
+    await expect(page.locator('#turn')).toHaveText('Turn your phone sideways');
   });
 });

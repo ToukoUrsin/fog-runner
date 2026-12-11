@@ -41,9 +41,11 @@ def meta():
         Gm[r['game_id']] = r
     return S, Gm
 
-OBJW = [('slayBaron', 'Baron'), ('slayElder', 'the Elder Dragon'), ('slayDragon', 'a dragon'), ('Drake', 'a dragon'),
-        ('slayRiftHerald', 'the Rift Herald'), ('slayVoidGrub', 'void grubs'), ('slayThornboundAtakhan', 'Atakhan'),
-        ('destroyTower', 'a tower'), ('destroyFortifier', 'an inhibitor'), ('destroyInhibitor', 'an inhibitor'), ('destroyNexus', 'the Nexus')]
+# the game shows original names only, never the official objective names in the data
+OBJW = [('slayBaron', 'the north boss'), ('slayElder', 'the elder beast'), ('slayDragon', 'a south beast'), ('Drake', 'a south beast'),
+        ('slayRiftHerald', 'the river herald'), ('slayVoidGrub', 'the river grubs'), ('slayThornboundAtakhan', 'the river titan'),
+        ('destroyTower', 'a tower'), ('destroyFortifier', 'a base gate'), ('destroyInhibitor', 'a base gate'), ('destroyNexus', 'the core')]
+NORTH_PIT_TAKES = ('slayBaron', 'slayThornboundAtakhan')
 def objword(t):
     for k, w in OBJW:
         if k in t:
@@ -86,11 +88,8 @@ def moments(G):
 def goals_for(G, m, fan_side):
     gs = []
     if m['kind'] == 'take':
-        w = objword(m['obj']['type'])
-        pit = PITS['Baron pit'] if w in ('Baron', 'Atakhan') else PITS['Dragon pit']
-        if w == 'Atakhan':
-            pit = PITS['Baron pit']
-        gs.append(('pit', pit))
+        north = any(k in m['obj']['type'] for k in NORTH_PIT_TAKES)
+        gs.append(('pit', PITS['Baron pit'] if north else PITS['Dragon pit']))
     else:
         sx, sy = m['spot'] if m['spot'][0] is not None else (None, None)
         if sx is None:

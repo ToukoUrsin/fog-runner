@@ -10,6 +10,7 @@ export const FPS = 30;
 export const MAPN = 15000;
 export const WC = 100;         // walk-mask cell
 export const NWC = 150;
+export const LOOK = 8;         // steps of open floor compared on each side when a wall turns the light
 
 export interface Sample { t: number; x: number; y: number }
 export interface PlayerData { name: string; team: 'ally' | 'enemy'; fan: boolean; samples: [number, number, number][]; alive: [number, boolean][] }
@@ -68,6 +69,36 @@ export class Walk {
   }
 }
 
+type Vec = [number, number];
+const C45 = Math.SQRT1_2;
+
+// Where one frame of movement takes the light from (x, y) with arrows (dx, dy). pipeline/lib.py move() is the same rule.
+// The straight step; if a wall blocks it, the same step turned 45° toward the side with more open floor, then the other turn;
+// then the arrow's axis parts; then, when one side is clearly more open, the axis parts of that turn (so a single arrow
+// climbs a 45° staircase of walk cells); else the light stays.
+export function slide(walk: Walk, x: number, y: number, dx: number, dy: number): Vec {
+  const n = Math.hypot(dx, dy);
+  if (n === 0) return [x, y];
+  const st = SPEED / FPS, hx = dx / n, hy = dy / n;
+  const a: Vec = [hx * C45 - hy * C45, hx * C45 + hy * C45], b: Vec = [hx * C45 + hy * C45, -hx * C45 + hy * C45];
+  const ga = openFloor(walk, x, y, [-hy, hx]), gb = openFloor(walk, x, y, [hy, -hx]);
+  const [t1, t2] = gb > ga ? [b, a] : [a, b];
+  const tries: Vec[] = [[hx, hy], t1, t2, [hx, 0], [0, hy]];
+  if (ga !== gb) tries.push([t1[0], 0], [0, t1[1]]);
+  for (const [ux, uy] of tries) {
+    if (ux === 0 && uy === 0) continue;
+    if (walk.ok(x + ux * st, y + uy * st)) return [x + ux * st, y + uy * st];
+  }
+  return [x, y];
+}
+// how many steps in a row are walkable from (x, y) along unit direction d, up to LOOK
+function openFloor(walk: Walk, x: number, y: number, d: Vec): number {
+  const st = SPEED / FPS;
+  let k = 0;
+  while (k < LOOK && walk.ok(x + d[0] * st * (k + 1), y + d[1] * st * (k + 1))) k++;
+  return k;
+}
+
 export type Outcome = { kind: 'reached'; t: number } | { kind: 'caught'; t: number; by: string; x: number; y: number } | { kind: 'time'; t: number };
 
 export class Run {
@@ -81,6 +112,7 @@ export class Run {
   towers: TowerData[];
   path: [number, number, number][] = [];
   best: number;        // closest distance to the goal so far
+  moved = false;       // the light ever left its start
   constructor(public L: LevelData, public walk: Walk) {
     this.x = L.start[0]; this.y = L.start[1];
     this.tracks = L.players.map(p => new Track(p));
@@ -109,16 +141,8 @@ export class Run {
   // one fixed step of 1/FPS s; dx, dy in {-1,0,1} (arrow keys)
   step(dx: number, dy: number) {
     if (this.outcome) return;
-    const st = SPEED / FPS;
-    let hx = dx, hy = dy;
-    const n = Math.hypot(hx, hy);
-    if (n > 0) { hx /= n; hy /= n; }
-    let nx = this.x + hx * st, ny = this.y + hy * st;
-    if (!this.walk.ok(nx, ny)) {
-      if (this.walk.ok(this.x + hx * st, this.y)) { nx = this.x + hx * st; ny = this.y; }
-      else if (this.walk.ok(this.x, this.y + hy * st)) { nx = this.x; ny = this.y + hy * st; }
-      else { nx = this.x; ny = this.y; }
-    }
+    const [nx, ny] = slide(this.walk, this.x, this.y, dx, dy);
+    if (nx !== this.x || ny !== this.y) this.moved = true;
     this.x = nx; this.y = ny;
     this.frame++;
     this.t = this.frame / FPS;
@@ -134,9 +158,10 @@ export class Run {
     const d0 = Math.hypot(this.L.start[0] - this.L.goal[0], this.L.start[1] - this.L.goal[1]);
     return Math.max(0, Math.min(1, 1 - this.best / d0));
   }
+  // a light that never left its start scores nothing; caught or out of time pays for the closest it got
   score(): number {
     const o = this.outcome;
-    if (!o) return 0;
+    if (!o || !this.moved) return 0;
     if (o.kind === 'reached') return 1000 + Math.round((this.L.dur - o.t) * 20);
     return Math.round(600 * this.progress());
   }

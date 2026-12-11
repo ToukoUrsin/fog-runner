@@ -62,6 +62,17 @@ def test_reports_no_route_when_every_gap_is_watched():
 def test_route_never_steps_on_an_unwalkable_cell(route):
     assert lib.walkable(route).all()
 
+def test_route_moves_the_same_under_the_game_wall_rule(found, route):
+    # the shipped route never leans on a wall, so the game's slide rule (lib.move) leaves it exactly as planned
+    P = np.array([START], float); out = [P[0]]
+    for dx, dy in found['path']:
+        H = np.array([[dx, dy]], float); n = np.hypot(dx, dy)
+        if n:
+            H /= n
+        for _ in range(found['step_frames']):
+            P = lib.move(P, H); out.append(P[0])
+    assert np.array_equal(np.array(out), route)
+
 def test_route_replayed_frame_by_frame_is_never_seen(route, open_level):
     assert len(route) <= len(TIMES)
     for f in range(len(route)):
@@ -77,6 +88,17 @@ def test_arrival_is_the_first_frame_inside_the_goal_ring():
 def test_arrival_is_none_when_the_path_never_gets_there():
     assert lib.path_arrival([1000, 1000], [1400, 1000], [[0, 1]]) is None
     assert lib.path_arrival([1000, 1000], [1400, 1000], []) is None
+
+@pytest.mark.parametrize('kind, word', [('slayBaron', 'the north boss'), ('slayDragon', 'a south beast'), ('slayElder', 'the elder beast'),
+                                        ('slayThornboundAtakhan', 'the river titan'), ('destroyInhibitor', 'a base gate'),
+                                        ('destroyFortifier', 'a base gate'), ('destroyNexus', 'the core')])
+def test_event_lines_use_original_names(kind, word):
+    assert levels.objword(kind) == word
+
+def test_no_official_objective_name_is_ever_written():
+    official = ('baron', 'dragon', 'drake', 'elder dragon', 'atakhan', 'inhibitor', 'fortifier', 'nexus', 'rift', 'void')
+    for _, word in levels.OBJW:
+        assert not any(o in word.lower() for o in official), word
 
 def test_the_game_counts_arrival_no_later_than_the_search(found):
     # the search stops on a lattice step inside a tighter ring; the game's 300 ring can be entered a little earlier
