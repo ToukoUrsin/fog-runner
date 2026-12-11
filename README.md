@@ -2,7 +2,7 @@
 
 **Could you have made it?** Fog Runner drops you into a real Cloud9 Kia game at the second it went wrong. One small light on a dark map, ten real pros moving exactly as they did, replayed from GRID position data. Red is what the enemy can see. Reach the goal before you are seen.
 
-Three levels a run, under three minutes, then your initials on today's board. Arrow keys, a gamepad or a touch screen. Made for a fan booth: readable from two metres, every screen leads back to the attract loop on its own, and a second monitor shows today's board live, with or without Wi-Fi.
+Three short levels a run, then your initials on today's board. Arrow keys, a gamepad or a touch screen. Made for a fan booth: readable from two metres, every screen leads back to the attract loop on its own, and a second monitor shows today's board live, with or without Wi-Fi.
 
 ## The featured level
 
@@ -13,13 +13,13 @@ Three levels a run, under three minutes, then your initials on today's board. Ar
 1. **Data.** 745 League of Legends series from GRID (1,741 games, 9,299,735 player position samples).
 2. **Moments.** In 142 Cloud9 Kia games the pipeline finds the deaths that started a collapse (two more Cloud9 deaths within 45 s, or an enemy dragon, Baron, Elder or inhibitor within 60 s) and Cloud9's own Baron, Elder and Atakhan takes. Each becomes a level: start where that Cloud9 player stood, reach a pit or home before you are seen. 2,458 moments considered, 2,121 simulated, 173 finalists.
 3. **Proof.** Each finalist is searched with full knowledge of the future (every enemy's real path) for a route that reaches the goal unseen. A level ships only if such a route exists; the featured level's route starts exactly at the pro's position. When you are caught, the result screen draws that route in green: it existed.
-4. **Difficulty.** Casual, sharp and random bots play every level hundreds of times; their win rates set the tier.
+4. **Difficulty.** Casual, sharp and random bots play every level hundreds of times; their win rates set the tier. The casual bot steers toward the goal around the sight it can see, with heading noise and a quarter-second reaction delay; the sharp bot is the same with no noise or delay; the random bot wanders toward the goal. None of them knows where the enemies will walk next, so none is an upper bound, and the sharp bot is not always better (on the featured level it made 25% against the casual bot's 28%: without noise it walks into the same trap every time). The upper bound is the proven route, found with every enemy's real path known.
 
-The game ships 129 levels from 41 real series (tier 1: 40, tier 2: 40, tier 3: 49), each with its proven route. Every number here comes from `scripts/measure.py` (output: `numbers.json`).
+The game ships 130 levels from 41 real series, each with its proven route: the featured real moment, which is always level 3, and a daily pool of 129 (tier 1: 40, tier 2: 40, tier 3: 49). Every number here comes from `scripts/measure.py` (output: `numbers.json`).
 
 ## Proof that it works
 
-- `tests/parity.test.ts` replays every shipped level's proven route inside the game engine and checks it reaches the goal within one frame of the pipeline's arrival time (130 levels).
+- `tests/parity.test.ts` replays every shipped level's proven route inside the game engine and checks it reaches the goal within one frame of the pipeline's arrival time (all 130 levels).
 - `pipeline/tests` (pytest): the route search, unseen routes, goal radius, tiers and the featured pick, on synthetic data.
 - The server never trusts a client's score: the game sends the input of every frame, and the server replays the run through the same engine file and stores the score it computes (`tests/server.test.ts`, 91 tests, including a tampered run).
 - Engine, input, touch, recording and scoreboard unit tests (vitest), and Playwright booth tests: a soak run, walk-away back to attract, the signing window, operator keys, gamepad-only and touch-only runs, and a run signed in the game appearing on the second-monitor board within 2 s.

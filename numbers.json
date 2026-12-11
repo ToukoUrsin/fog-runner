@@ -1,5 +1,5 @@
 {
- "commit": "2913258",
+ "commit": "b93ba1d",
  "grid": {
   "lol_series": 745,
   "lol_games": 1741,
@@ -12,6 +12,7 @@
  "levels": {
   "shipped": 129,
   "featured": "2825047-g5-2831-loki-pit",
+  "playable": 130,
   "by_tier": {
    "2": 40,
    "1": 40,
@@ -19,7 +20,7 @@
   },
   "series": 41,
   "with_oracle_route": 130,
-  "oracle_exact_start": 129,
+  "oracle_exact_start": 130,
   "casual_bot_win_rate_median": 0.395,
   "random_bot_win_rate_median": 0.098,
   "players_per_level": 10,
