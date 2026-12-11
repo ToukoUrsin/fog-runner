@@ -1,0 +1,26 @@
+  ✓  39 [slab] › tests/e2e/slab.spec.ts:72:1 › the slab view draws a dome's ground circle within one cell of the engine radius (9.9s)
+  ✓  40 [slab] › tests/e2e/slab.spec.ts:122:1 › the slab view draws every floor cell clearly brighter than every stone top (9.6s)
+  ✓  41 [slab] › tests/e2e/slab.spec.ts:170:1 › ?view=flat keeps the 2D drawing in the slab view project (626ms)
+  ✘  37 [slab] › tests/e2e/booth.spec.ts:71:1 › booth loop: clean reset across sessions, no leaks (2.1m)
+
+
+  1) [slab] › tests/e2e/booth.spec.ts:71:1 › booth loop: clean reset across sessions, no leaks ─────
+
+    TimeoutError: page.waitForFunction: Timeout 120000ms exceeded.
+
+      10 | async function st(page: Page) { return page.evaluate(() => (window as any).__fog.state()); }
+      11 | async function waitState(page: Page, s: string, ms = 120000) {
+    > 12 |   await page.waitForFunction(x => (window as any).__fog?.state().state === x, s, { timeout: ms });
+         |              ^
+      13 | }
+      14 | async function tap(page: Page, key = 'ArrowRight') { await page.keyboard.down(key); await page.keyboard.up(key); }
+      15 | // the game answers presses on its next frame: wait two frames so every key already sent has been acted on
+        at waitState (/home/daytona/w/tests/e2e/booth.spec.ts:12:14)
+        at playLevels (/home/daytona/w/tests/e2e/booth.spec.ts:39:9)
+        at playSession (/home/daytona/w/tests/e2e/booth.spec.ts:59:3)
+        at /home/daytona/w/tests/e2e/booth.spec.ts:84:5
+
+    Error Context: test-results/booth-booth-loop-clean-reset-across-sessions-no-leaks-slab/error-context.md
+
+  1 failed
+    [slab] › tests/e2e/booth.spec.ts:71:1 › booth loop: clean reset across sessions, no leaks ──────

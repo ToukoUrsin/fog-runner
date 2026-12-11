@@ -1,0 +1,71 @@
+  ✓  33 [flat] › tests/e2e/booth.spec.ts:746:3 › the runner on the screen › the flat view draws the runner at least 28 px across (1.5s)
+  ✓  34 [flat] › tests/e2e/booth.spec.ts:762:3 › initials hint › "Pick a letter to keep your score" until a letter is picked (9.3s)
+  ✓  35 [flat] › tests/e2e/booth.spec.ts:773:3 › portrait phone › asks to turn the phone sideways (364ms)
+
+
+  1) [flat] › tests/e2e/booth.spec.ts:408:3 › still playing? after a tap that only started the level › asked, then back to attract, never the next level 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      423 |     });
+      424 |     expect(s.atResult.state).toBe('result');
+    > 425 |     expect(s.atResult.asking).toBe(true);
+          |                               ^
+      426 |     expect(s.seen).not.toContain('intro');
+      427 |     expect(s.end.state).toBe('attract');
+      428 |   });
+        at /home/daytona/w/tests/e2e/booth.spec.ts:425:31
+
+    Error Context: test-results/booth-still-playing-after--30c4f-ttract-never-the-next-level-flat/error-context.md
+
+  2) [flat] › tests/e2e/booth.spec.ts:697:5 › labels in the first seconds at 1920x1080 › no two labels intersect, and none sits on the HUD, on all three daily levels 
+
+    Error: 3000378-g3-3654-blaber-home intro 0.0 s: YOU drawn
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      724 |         for (const s of frames) {
+      725 |           const at = `${id} ${s.state} ${s.t.toFixed(1)} s`;
+    > 726 |           expect(s.words.some((w: any) => w.s === 'YOU'), `${at}: YOU drawn`).toBe(true);
+          |                                                                               ^
+      727 |           s.words.forEach((a: any, i: number) => s.words.forEach((b: any, j: number) => {
+      728 |             if (i < j) expect(overlap(a.box, b.box), `${at}: "${a.s}" and "${b.s}" overlap`).toBe(false);
+      729 |           }));
+        at /home/daytona/w/tests/e2e/booth.spec.ts:726:79
+
+    Error Context: test-results/booth-labels-in-the-first--151d2-D-on-all-three-daily-levels-flat/error-context.md
+
+  3) [flat] › tests/e2e/booth.spec.ts:697:5 › labels in the first seconds at 844x390 › no two labels intersect, and none sits on the HUD, on all three daily levels 
+
+    Error: 3000378-g3-3654-blaber-home intro 0.0 s: YOU drawn
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      724 |         for (const s of frames) {
+      725 |           const at = `${id} ${s.state} ${s.t.toFixed(1)} s`;
+    > 726 |           expect(s.words.some((w: any) => w.s === 'YOU'), `${at}: YOU drawn`).toBe(true);
+          |                                                                               ^
+      727 |           s.words.forEach((a: any, i: number) => s.words.forEach((b: any, j: number) => {
+      728 |             if (i < j) expect(overlap(a.box, b.box), `${at}: "${a.s}" and "${b.s}" overlap`).toBe(false);
+      729 |           }));
+        at /home/daytona/w/tests/e2e/booth.spec.ts:726:79
+
+    Error Context: test-results/booth-labels-in-the-first--bd904-D-on-all-three-daily-levels-flat/error-context.md
+
+  3 failed
+    [flat] › tests/e2e/booth.spec.ts:408:3 › still playing? after a tap that only started the level › asked, then back to attract, never the next level 
+    [flat] › tests/e2e/booth.spec.ts:697:5 › labels in the first seconds at 1920x1080 › no two labels intersect, and none sits on the HUD, on all three daily levels 
+    [flat] › tests/e2e/booth.spec.ts:697:5 › labels in the first seconds at 844x390 › no two labels intersect, and none sits on the HUD, on all three daily levels 
+  1 skipped
+  6 did not run
+  31 passed (2.4m)
+drun: exit 1

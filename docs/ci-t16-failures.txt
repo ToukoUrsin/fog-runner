@@ -1,0 +1,26 @@
+ ✓ tests/speed.test.ts (8 tests) 7ms
+ ✓ tests/server.test.ts (91 tests) 4252ms
+   ✓ persistence > writes DATA_DIR/scores-YYYY-MM-DD.json and survives a restart 451ms
+ ✓ tests/text.test.ts (7 tests) 8ms
+ ✓ tests/parity.test.ts (130 tests) 231ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/labels.test.ts > YOU and the name tags > YOU stays inside the screen when the light is at an edge, and is not drawn off the screen
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/labels.test.ts:60:67
+     58| 
+     59|   it('YOU stays inside the screen when the light is at an edge, and is…
+     60|     expect(insideScreen(placeYou(5, 1070, 1110, 60, H, SC)!.box)).toBe…
+       |                                                                   ^
+     61|     expect(placeYou(-50, 500, 560, 60, H, SC)).toBeNull();
+     62|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
