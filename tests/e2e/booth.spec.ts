@@ -706,6 +706,7 @@ for (const [width, height] of [[1920, 1080], [844, 390]]) {
           const f = (window as any).__fog;
           f.manual(true);
           await f.playFirst(id);
+          f.tick(0);   // draw the intro's first frame: labels() reads the last drawn one, and the frozen clock drew none
         }, id);
         const frames = await page.evaluate(() => {
           const f = (window as any).__fog, out: any[] = [];

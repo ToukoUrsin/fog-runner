@@ -63,7 +63,7 @@ let boardOffline = false;   // the server did not answer: the last board it gave
 let lastRank = 0;
 const keys = new Set<Dir>();
 let sessions = 0;
-let touched = false;   // any key, button or finger during the current level, its intro included
+let touched = false;   // any key, button or finger during play, or an arrow that moved the light
 let nudge: Dir | null = null;   // the arrow that cut the intro short: the light's first step goes that way
 
 // ---------- data ----------
@@ -238,15 +238,17 @@ setInterval(pollPad, PAD_POLL_MS);
 
 // a finger: held, it steers like held arrows toward where it moved from its first touch; lifted, a tap is a press
 // and a swipe is an arrow (the initials screen takes swipes)
-let finger: { id: number; x0: number; y0: number; x: number; y: number; farthest: number } | null = null;
+// pressed: the finger down was already the press (intro, play), so lifting it is not a second one
+let finger: { id: number; x0: number; y0: number; x: number; y: number; farthest: number; pressed: boolean } | null = null;
 const fingerDirs = new Set<Dir>();
 function touchStart(e: TouchEvent) {
   e.preventDefault();
   words = 'touch';
   if (finger) return;
   const t = e.changedTouches[0];
-  finger = { id: t.identifier, x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY, farthest: 0 };
-  if (state === 'intro' || state === 'play') queuePress('a');   // a finger down starts the level and steers at once
+  const pressed = state === 'intro' || state === 'play';
+  finger = { id: t.identifier, x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY, farthest: 0, pressed };
+  if (pressed) queuePress('a');   // a finger down starts the level and steers at once
 }
 function fingerOffset(e: TouchEvent): [number, number] | null {
   const t = [...e.changedTouches].find(c => c.identifier === finger?.id);
@@ -266,8 +268,9 @@ function touchFinish(e: TouchEvent) {
   const d = fingerOffset(e);
   if (!d || !finger) return;
   const end = touchEnd(d[0], d[1], Math.max(finger.farthest, Math.hypot(d[0], d[1])));
+  const pressed = finger.pressed;
   finger = null; fingerDirs.clear();
-  if (state === 'play' || !end) return;
+  if (pressed || state === 'play' || !end) return;
   queuePress(end === 'tap' ? 'a' : end);
 }
 function touchCancel() { finger = null; fingerDirs.clear(); }
