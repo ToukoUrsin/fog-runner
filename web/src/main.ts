@@ -1,5 +1,5 @@
 import { LevelData, EventData, Run, Walk, FPS, RC, MAPN } from './engine';
-import { W, H, COL, FONT, Cam, Box, drawMap, drawWorld, drawFan, vignette, minimap, text, panel, setMap, setWalls, goalLabel, toScreen } from './render';
+import { W, H, COL, FONT, Cam, Box, drawMap, drawWorld, drawFan, vignette, minimap, minimapBox, text, panel, setMap, setWalls, goalLabel, toScreen } from './render';
 import { sfx, unlock, startDrone, stopDrone } from './audio';
 import { Dir, PadInput, readPads } from './pad';
 import { touchDirs, touchEnd } from './touch';
@@ -139,7 +139,8 @@ window.addEventListener('blur', () => { keys.clear(); touchCancel(); operatorRel
 
 // the pad is polled once a frame; a new direction or A is a press, a held stick or d-pad steers like a held arrow
 let pad: PadInput = { dirs: new Set(), a: false, connected: false };
-let words: 'keys' | 'pad' | 'touch' = 'keys';   // prompts name the device in hand
+// prompts name the device in hand; a touch-first device (phone, tablet) says TAP / SWIPE from the first screen
+let words: 'keys' | 'pad' | 'touch' = window.matchMedia('(pointer: coarse)').matches ? 'touch' : 'keys';
 function pollPad() {
   const now = readPads(navigator.getGamepads?.() ?? []);
   if (now.connected && !pad.connected) words = 'pad';
@@ -405,10 +406,11 @@ function drawIntro() {
   const n = Math.max(1, Math.min(3, Math.ceil(INTRO_S - stateT)));
   text(g, `GO IN ${n} · ${cue('or press an arrow key', 'or press A', 'or tap')}`, W / 2, 980, 40, COL.gold, 800, 'center');
 }
-// HUD panels, the minimap and its legend, and the bottom lines: name tags stay off them
+// HUD panels, the minimap with its legend, and the bottom lines: name tags stay off them
+const MINI = { x: 40, y: H - 400, size: 220 };
 const PLAY_HUD: Box[] = [
   [28, 26, 668, 176], [W - 330, 26, W - 28, 184],
-  [34, H - 306, 266, H - 74], [40, H - 340, 520, H - 310],
+  minimapBox(MINI.x, MINI.y, MINI.size),
   [W / 2 - 380, 1014, W / 2 + 380, 1064], [W - 600, 1020, W - 30, 1062],
 ];
 function drawPlay() {
@@ -428,8 +430,7 @@ function drawPlay() {
   g.fillStyle = left < 10 ? COL.enemy : COL.goal; g.fillRect(W - 330, 176, 302 * left / L.dur, 8);
   text(g, `Reach the ${goalLabel(L)} unseen`, W / 2, 1052, 34, COL.goal, 800, 'center');
   text(g, `LEVEL ${session!.i + 1}/${LEVELS_PER_RUN}   SCORE ${total()}`, W - 40, 1052, 26, COL.dim, 700, 'right', FONT.mono);
-  minimap(g, r, t, r.x, r.y, 40, H - 300, 220);
-  text(g, 'Red = in sight (1,150 units: the data has no wards)', 40, H - 318, 18, COL.faint, 500);
+  minimap(g, r, t, r.x, r.y, MINI.x, MINI.y, MINI.size);
 }
 function drawResult() {
   const r = run!; const L = r.L; const o = r.outcome!;
@@ -548,7 +549,7 @@ window.addEventListener('resize', fit); fit();
 // ---------- test hooks (only in the test build) ----------
 if (TEST) {
   (window as any).__fog = {
-    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText() }),
+    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText(), words }),
     press: (code: string) => press(code), release: (code: string) => release(code),
     setSpeed: (s: number) => { speed = s; },
     // film capture: freeze the wall clock, then advance n frames of 1/fps seconds and draw once

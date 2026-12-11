@@ -247,6 +247,13 @@ test.describe('touch', () => {
   test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
   test.use({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
 
+  test('a touch-first device says TAP / SWIPE from the first screen, before any touch', async ({ page }) => {
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
+    expect((await st(page)).words).toBe('touch');
+  });
+
   test('taps start the game and a held finger steers the light', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(String(e)));
@@ -275,6 +282,15 @@ test.describe('touch', () => {
     }
     expect(moved).toBe(true);
     expect(errors).toEqual([]);
+  });
+});
+
+test.describe('keyboard booth', () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+  test('a desk with a mouse and keys says ARROW KEY, not TAP', async ({ page }) => {
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    expect((await st(page)).words).toBe('keys');
   });
 });
 

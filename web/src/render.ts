@@ -1,4 +1,5 @@
 import { LevelData, Run, RC, RT, MAPN, GOALR, NWC } from './engine';
+import { wallContours, Loop } from './walls';
 
 export const W = 1920, H = 1080;
 export const COL = {
@@ -23,27 +24,40 @@ export function goalLabel(L: LevelData) {
 let mapImg: HTMLImageElement | null = null;
 export function setMap(img: HTMLImageElement) { mapImg = img; }
 
-// Walls read at a glance: unwalkable cells darkened, a thin light edge where floor meets wall.
-// Built once from walk.bin (m[i * NWC + j], i = x cell, j = y cell, y up), drawn over the map like the map image.
-const WALL_PX = 10;   // layer pixels per walk cell
+// Walls look drawn: a smooth outline of walk.bin (walls.ts, within half a cell of the mask that really blocks the light),
+// filled darker than the floor, a soft inner shadow along the edge and a thin faint light line.
+// Built once (m[i * NWC + j], i = x cell, j = y cell, y up), drawn over the map like the map image and on the minimap.
+const WALL_PX = 12;   // layer pixels per walk cell
 let wallLayer: HTMLCanvasElement | null = null;
 export function setWalls(m: Uint8Array) {
+  const side = NWC * WALL_PX;
   const c = document.createElement('canvas');
-  c.width = c.height = NWC * WALL_PX;
+  c.width = c.height = side;
   const w = c.getContext('2d')!;
-  const open = (i: number, j: number) => i >= 0 && i < NWC && j >= 0 && j < NWC && m[i * NWC + j] === 1;
-  const top = (j: number) => (NWC - 1 - j) * WALL_PX;
-  w.fillStyle = 'rgba(2,4,9,0.62)';
-  for (let i = 0; i < NWC; i++) for (let j = 0; j < NWC; j++) if (!open(i, j)) w.fillRect(i * WALL_PX, top(j), WALL_PX, WALL_PX);
-  w.fillStyle = 'rgba(205,225,255,0.55)';
-  for (let i = 0; i < NWC; i++) for (let j = 0; j < NWC; j++) {
-    if (!open(i, j)) continue;
-    if (!open(i - 1, j)) w.fillRect(i * WALL_PX - 1, top(j), 2, WALL_PX);
-    if (!open(i + 1, j)) w.fillRect((i + 1) * WALL_PX - 1, top(j), 2, WALL_PX);
-    if (!open(i, j + 1)) w.fillRect(i * WALL_PX, top(j) - 1, WALL_PX, 2);
-    if (!open(i, j - 1)) w.fillRect(i * WALL_PX, top(j) + WALL_PX - 1, WALL_PX, 2);
-  }
+  const floor = loopsPath(wallContours(m, NWC), side);
+  const walls = new Path2D();
+  walls.rect(0, 0, side, side); walls.addPath(floor);
+  w.fillStyle = 'rgba(2,4,9,0.55)'; w.fill(walls, 'evenodd');
+  innerShadow(w, walls, floor);
+  w.strokeStyle = 'rgba(205,225,255,0.3)'; w.lineWidth = 1.5; w.lineJoin = 'round'; w.stroke(floor);
   wallLayer = c;
+}
+// loops in walk cells (y up) to layer pixels (y down)
+function loopsPath(loops: Loop[], side: number) {
+  const p = new Path2D();
+  for (const l of loops) {
+    l.forEach(([x, y], i) => { if (i) p.lineTo(x * WALL_PX, side - y * WALL_PX); else p.moveTo(x * WALL_PX, side - y * WALL_PX); });
+    p.closePath();
+  }
+  return p;
+}
+// darker just inside the wall's edge: the floor's blurred shadow, clipped to the walls (the floor itself is clipped away)
+function innerShadow(w: CanvasRenderingContext2D, walls: Path2D, floor: Path2D) {
+  w.save();
+  w.clip(walls, 'evenodd');
+  w.shadowColor = 'rgba(0,0,0,0.7)'; w.shadowBlur = WALL_PX * 1.5;
+  w.fillStyle = '#000'; w.fill(floor, 'evenodd');
+  w.restore();
 }
 
 export function drawMap(g: CanvasRenderingContext2D, c: Cam, alpha = 1) {
@@ -211,16 +225,31 @@ export function vignette(g: CanvasRenderingContext2D, danger: number) {
   g.fillStyle = gr; g.fillRect(0, 0, W, H);
 }
 
+// the minimap's panel: the map, and under it the legend for the red
+const LEGEND_H = 104;
+export function minimapBox(x0: number, y0: number, size: number): Box { return [x0 - 6, y0 - 6, x0 + size + 6, y0 + size + LEGEND_H]; }
 export function minimap(g: CanvasRenderingContext2D, run: Run, t: number, fx: number, fy: number, x0: number, y0: number, size: number) {
-  g.fillStyle = 'rgba(3,6,12,0.82)'; g.fillRect(x0 - 6, y0 - 6, size + 12, size + 12);
-  g.strokeStyle = 'rgba(160,190,255,0.35)'; g.lineWidth = 1.5; g.strokeRect(x0 - 6, y0 - 6, size + 12, size + 12);
+  const [bx0, by0, bx1, by1] = minimapBox(x0, y0, size);
+  g.fillStyle = 'rgba(3,6,12,0.86)'; g.fillRect(bx0, by0, bx1 - bx0, by1 - by0);
+  g.strokeStyle = 'rgba(160,190,255,0.35)'; g.lineWidth = 1.5; g.strokeRect(bx0, by0, bx1 - bx0, by1 - by0);
   if (mapImg) { g.globalAlpha = 0.85; g.drawImage(mapImg, x0, y0, size, size); g.globalAlpha = 1; }
+  if (wallLayer) g.drawImage(wallLayer, x0, y0, size, size);
+  legend(g, x0, y0 + size, size);
   const m = (x: number, y: number): [number, number] => [x0 + x / MAPN * size, y0 + (1 - y / MAPN) * size];
   const [gx, gy] = m(run.L.goal[0], run.L.goal[1]);
   g.strokeStyle = COL.goal; g.lineWidth = 3; g.beginPath(); g.arc(gx, gy, 9, 0, Math.PI * 2); g.stroke();
   for (const e of run.enemies) { if (!e.tr.isAlive(t)) continue; const [a, b] = e.tr.at(t); if (Number.isNaN(a)) continue; const [x, y] = m(a, b); g.fillStyle = COL.enemy; g.beginPath(); g.arc(x, y, 5, 0, Math.PI * 2); g.fill(); }
   for (const e of run.allies) { if (!e.tr.isAlive(t)) continue; const [a, b] = e.tr.at(t); if (Number.isNaN(a)) continue; const [x, y] = m(a, b); g.fillStyle = COL.ally; g.beginPath(); g.arc(x, y, 4, 0, Math.PI * 2); g.fill(); }
   const [x, y] = m(fx, fy); g.fillStyle = COL.gold; g.beginPath(); g.arc(x, y, 6, 0, Math.PI * 2); g.fill();
+}
+// what the red means, large and bright enough to read from two metres; long lines squeeze to the panel width
+function legend(g: CanvasRenderingContext2D, x: number, y: number, w: number) {
+  g.fillStyle = COL.enemy; g.beginPath(); g.arc(x + 10, y + 28, 9, 0, Math.PI * 2); g.fill();
+  g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  g.font = `800 24px ${FONT.ui}`; g.fillStyle = COL.text; g.fillText('Red = in sight', x + 28, y + 37, w - 28);
+  g.font = `600 20px ${FONT.ui}`; g.fillStyle = 'rgba(225,235,255,0.82)';
+  g.fillText(`Sight: ${RC.toLocaleString('en-US')} units`, x, y + 68, w);
+  g.fillText('The data has no wards', x, y + 94, w);
 }
 
 export function text(g: CanvasRenderingContext2D, s: string, x: number, y: number, size: number, color = COL.text, weight = 700, align: CanvasTextAlign = 'left', font = FONT.ui) {
