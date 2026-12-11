@@ -47,8 +47,24 @@ describe('lesson after a catch', () => {
   });
 
   it('says when the route got there if it had arrived before the catch', () => {
-    const s = lesson(r, route([[3000, 5000], [3000, 4990]], 1.2));
-    expect(s).toBe("Quid's sight covered the west jungle at 28:41; the route got there by 28:41.");
+    const s = lesson(r, route([[3000, 5000], [3000, 4990]], 0.5));
+    expect(s).toBe("Quid's sight covered the west jungle at 28:41; the route got there by 28:40.");
+  });
+
+  // Task 21.5: "covered ... at 28:41; the route got there by 28:41" said the same time twice
+  it('when the route arrived in the same second as the catch, says what the route did instead', () => {
+    // a 1 s wait at the start (30 still frames), then on: the route waited first
+    const waited: [number, number][] = [...Array.from({ length: 31 }, () => [3000, 5000] as [number, number]),
+      ...Array.from({ length: 10 }, (_, k) => [3000, 4990 - 10 * k] as [number, number])];
+    const s = lesson(r, route(waited, 1.2));
+    expect(s).toBe("Quid's sight covered the west jungle at 28:41; the route waited 1.0 s at 28:40 first.");
+    expect(words(s, ['Quid'])).toBeLessThanOrEqual(12);
+    // no wait of 0.5 s or more: how far the route kept from the sight that caught you (412 units at the start)
+    expect(lesson(r, route([[3000, 5000], [3000, 4990]], 1.2))).toBe("Quid's sight covered the west jungle at 28:41; the route kept 410 units from it.");
+    for (const pts of [waited, [[3000, 5000], [3000, 4990]] as [number, number][]]) {
+      const clocks = lesson(r, route(pts, 1.2)).match(/\d+:\d\d/g)!;
+      expect(new Set(clocks).size, 'no clock said twice').toBe(clocks.length);
+    }
   });
 
   it('stops after the place when the level has no route', () => {

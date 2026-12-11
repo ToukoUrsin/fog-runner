@@ -256,6 +256,36 @@ describe('a long wall slides toward the goal', () => {
   });
 });
 
+// Task 21: a diagonal held into a small block slides along it the way a single arrow does, by the axis part that gains
+// more along the diagonal (pipeline/lib.py parts_by_gain is the same rule)
+describe('diagonals slide', () => {
+  it('down+left onto the corner of a block 2 cells wide goes over its short end, not down its long side', () => {
+    const w = room((i, j) => !(i >= 51 && i <= 52 && j >= 40 && j <= 60));   // x 5100..5300, y 4000..6100
+    const r = new Run(level([5305, 6105], [2500, 2500], 60), w);
+    for (let f = 0; f < 60; f++) {
+      const [px, py] = [r.x, r.y];
+      r.step(-1, -1);
+      expect(w.ok(r.x, r.y)).toBe(true);
+      expect(Math.hypot(r.x - px, r.y - py)).toBeLessThanOrEqual(345 / 30 + 1e-9);
+    }
+    expect(r.x).toBeLessThan(5100);                  // past the block's west side
+    expect(r.y).toBeLessThan(6000);                  // and on down the diagonal
+  });
+
+  it.skipIf(!hasData)('the reported case: Thanatos at 26:04, Down+Left held from the start moves at least 300 units in 3 s', () => {
+    const l = index.levels.find((l: any) => /thanatos/.test(l.id) && / 26:04$/.test(l.title));
+    expect(l, 'the Thanatos 26:04 level in the index').toBeTruthy();
+    const r = new Run(load(l.id), walk);
+    let moved = 0;
+    for (let f = 0; f < 90 && !r.outcome; f++) {
+      const [px, py] = [r.x, r.y];
+      r.step(-1, -1);
+      moved += Math.hypot(r.x - px, r.y - py);
+    }
+    expect(moved).toBeGreaterThanOrEqual(300);
+  });
+});
+
 describe('the walking distance to the goal', () => {
   it('is 10 a cell straight and 14 diagonally from the goal ring, 0 in it, Infinity in walls (pipeline/tests checks the same values)', () => {
     const w = room(), f = goalField(w, [5050, 5050]);

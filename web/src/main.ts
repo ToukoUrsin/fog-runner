@@ -1,5 +1,5 @@
-import { LevelData, EventData, Run, Walk, FPS, RC, MAPN, UNSEEN_BONUS, NEAR_POINTS, downhill, wayPath } from './engine';
-import { W, H, COL, FONT, Cam, Box, Project, EdgeArrow, drawMap, drawWorld, drawBump, drawClose, drawSlabOverlay, drawGoalArrow, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnTagSize } from './render';
+import { LevelData, EventData, Run, Walk, FPS, RC, MAPN, UNSEEN_BONUS, NEAR_POINTS, downhill, wayPath, danger, alertLevel } from './engine';
+import { W, H, COL, FONT, Cam, Box, Project, EdgeArrow, Warning, drawMap, drawWorld, drawBump, drawClose, drawSlabOverlay, drawGoalArrow, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnTagSize } from './render';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, HUD_SMALLEST } from './hud';
 import { Slab, createSlab, PUCK_H } from './slab';
 import { fairTilt, lookAhead, sightCircles, FAIR_TILT_MIN } from './slabgeo';
@@ -16,7 +16,7 @@ import { cacheForOffline } from './offline';
 import { lesson, clockAt } from './lesson';
 import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
 import { introCam, followCam, blendCam, playSpan, edgeArrow, vignetteStrength } from './guide';
-import { INTRO_S, FINAL_S, runLine, frameSeconds } from './session';
+import { INTRO_S, INTRO_WAIT_S, INITIALS_DEAF_S, FINAL_S, runLine, frameSeconds } from './session';
 
 type IndexEntry = DailyEntry & { title: string };
 type State = 'loading' | 'attract' | 'intro' | 'play' | 'result' | 'final' | 'initials' | 'unsigned' | 'board';
@@ -80,8 +80,21 @@ let sessions = 0;
 let touched = false;
 const MOVE_GRACE_S = 1;
 let nudge: Dir | null = null;   // the arrow that cut the intro short: the light's first step goes that way
+// the intro's countdown began at this stateT; null while an intro after a result waits for a press (or INTRO_WAIT_S)
+let countFrom: number | null = 0;
+// arrows still held from the level before: they do not steer until released (or pressed again)
+const stale = new Set<Dir>();
 
 // ---------- data ----------
+// the level data: data/ (GRID-derived, never in git), else on a clone without it the hand-made sample level in
+// sample/ (scripts/sample.mjs), marked on screen
+let dataDir = 'data/';
+const SAMPLE_NOTE = 'Sample level, not real match data';
+// a folder's index.json, or null when it is missing (a dev server answers a missing file with the page: not JSON)
+async function indexIn(dir: string) {
+  const r = await fetch(`${dir}index.json`).catch(() => null);
+  return r?.ok ? r.json().catch(() => null) : null;
+}
 const loading = new Map<string, Promise<LevelData>>();   // one request per level, however many ask for it
 function loadLevel(id: string): Promise<LevelData> {
   if (!loading.has(id)) loading.set(id, fetchLevel(id));
@@ -90,7 +103,7 @@ function loadLevel(id: string): Promise<LevelData> {
 // ahead of need: a failed fetch is tried again when the level is needed
 function prefetch(id: string) { loadLevel(id).catch(() => {}); }
 async function fetchLevel(id: string): Promise<LevelData> {
-  const r = await fetch(`data/levels/${id}.json`);
+  const r = await fetch(`${dataDir}levels/${id}.json`);
   const L = r.ok ? await r.json().catch(() => null) : null;
   if (!L) { loading.delete(id); throw new Error(`level ${id}: ${r.status}`); }
   cache.set(id, L);
@@ -99,8 +112,10 @@ async function fetchLevel(id: string): Promise<LevelData> {
 // first load: the index, the walk grid, the map, the attract level and today's three, nothing more; the attract screen
 // shows as soon as its level is in (the board follows from go('attract')). The other levels load only on a staff key.
 async function boot() {
-  const img = new Image(); img.src = 'data/map.png';
-  const [ix, wb] = await Promise.all([fetch('data/index.json').then(r => r.json()), fetch('data/walk.bin').then(r => r.arrayBuffer()), img.decode()]);
+  const ix = (await indexIn('data/')) ?? (await indexIn('sample/'));
+  if (ix.sample) dataDir = 'sample/';
+  const img = new Image(); img.src = `${dataDir}map.png`;
+  const [wb] = await Promise.all([fetch(`${dataDir}walk.bin`).then(r => r.arrayBuffer()), img.decode()]);
   index = ix.levels;
   featured = ix.featured ?? null;
   walk = new Walk(new Uint8Array(wb));
@@ -171,7 +186,7 @@ function showBoard(list: Entry[], row: Entry) {
 }
 
 // the service worker keeps the game and today's level files; the test build starts it only when a test asks (offline)
-function keepForOffline() { cacheForOffline(['data/index.json', ...pickLevels().map(id => `data/levels/${id}.json`)]); }
+function keepForOffline() { cacheForOffline([`${dataDir}index.json`, ...pickLevels().map(id => `${dataDir}levels/${id}.json`)]); }
 
 // ---------- flow ----------
 function pickLevels(day = today()): string[] { return pickDaily(index, featured, day); }
@@ -193,6 +208,9 @@ function startLevel() {
   shownRoute = null;
   bump = null;
   closeAt = -1;
+  countFrom = session!.i === 0 ? 0 : null;
+  stale.clear();
+  if (session!.i > 0) for (const k of ALL_DIRS) if (rawHeld(k)) stale.add(k);
   cam = introCam([run.x, run.y], run.L.goal, 0, playSpan(session!.i, 0));
   slabTilt = FAIR_TILT_MIN; slabLook = 0;
   acc = 0;
@@ -224,6 +242,7 @@ function press(code: string) {
 function queuePress(p: Press) {
   unlock();
   guardBackOnce();
+  if (p !== 'a') stale.delete(p);   // pressed again: it steers
   presses.push(p);
 }
 function actOnPresses() { for (const p of presses.take()) act(p); }
@@ -231,11 +250,11 @@ function actOnPresses() { for (const p of presses.take()) act(p); }
 function act(k: Press) {
   idleT = 0;
   if (state === 'attract') { sfx.blip(); newSession(); return; }
-  if (state === 'intro') { startNow(k); return; }
+  if (state === 'intro') { introPress(k); return; }
   if (state === 'result') { resultPress(); return; }
   if (state === 'final' && stateT > 1.2) { go('initials'); return; }
   if (state === 'initials') {
-    if (k === 'a') return;
+    if (k === 'a' || stateT < INITIALS_DEAF_S) return;   // a press meant for the screen before is not a letter
     const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';   // the server only accepts three letters
     if (k === 'u' || k === 'd') { const i = A.indexOf(initials[initPos]); initials[initPos] = A[(i + (k === 'u' ? 1 : A.length - 1)) % A.length]; initChanged = true; sfx.move(); }
     if (k === 'r') { if (initPos < 2) { initPos++; sfx.blip(); } else { sfx.reached(); finish(initials.join('')); } }
@@ -244,7 +263,12 @@ function act(k: Press) {
   }
   if (state === 'board' && stateT > 1.5) { go('attract'); }
 }
-// a press on the intro card starts the level at once; an arrow also moves the light, however short the tap
+// level 1: a press on the intro card starts the level at once; an arrow also moves the light, however short the tap.
+// After a result: a press starts the countdown, and presses during it do nothing (play starts when it ends).
+function introPress(k: Press) {
+  if (session!.i === 0) startNow(k);
+  else if (countFrom === null) { countFrom = stateT; sfx.blip(); }
+}
 function startNow(k: Press) {
   nudge = k === 'a' ? null : k;
   go('play');
@@ -319,7 +343,11 @@ cv.addEventListener('touchmove', touchMove, { passive: false });
 cv.addEventListener('touchend', touchFinish, { passive: false });
 cv.addEventListener('touchcancel', touchCancel);
 
-function held(k: Dir) { return keys.has(k) || pad.dirs.has(k) || fingerDirs.has(k); }
+const ALL_DIRS: Dir[] = ['u', 'd', 'l', 'r'];
+function rawHeld(k: Dir) { return keys.has(k) || pad.dirs.has(k) || fingerDirs.has(k); }
+function held(k: Dir) { return rawHeld(k) && !stale.has(k); }
+// a stale arrow, once released, steers again the next time it is held
+function dropReleased() { for (const k of stale) if (!rawHeld(k)) stale.delete(k); }
 function steer(k: Dir) { return held(k) || nudge === k; }
 function cue(keyWords: string, padText: string, touchText: string) { return words === 'touch' ? touchText : words === 'pad' ? padText : keyWords; }
 
@@ -346,6 +374,9 @@ function operatorR(now: number) {
     opHold = window.setTimeout(clearLocalBoard, OP_HOLD_MS);
     return;
   }
+  // the combo's own Shift may have answered "Still playing?": a press still queued for the screen it left would
+  // start a session from the attract loop, or cut the next intro short
+  presses.take();
   go('attract');
   showNotice('Back to attract');
 }
@@ -411,8 +442,10 @@ function frame(now: number) {
 function spin(ms: number) { const end = performance.now() + ms; while (performance.now() < end); }
 function update(dt: number) {
   stateT += dt; idleT += dt;
+  dropReleased();
   if (state === 'attract' && attractRun) { attractRun.t = (attractRun.t + dt) % attractRun.L.dur; }
-  if (state === 'intro' && stateT > INTRO_S) go('play');
+  if (state === 'intro' && countFrom === null && stateT >= INTRO_WAIT_S) countFrom = stateT;
+  if (state === 'intro' && countFrom !== null && stateT - countFrom > INTRO_S) go('play');
   if (state === 'play' && run) {
     acc += dt;
     while (acc >= 1 / FPS && !run.outcome) {
@@ -428,6 +461,7 @@ function update(dt: number) {
       if (b) { bump = b; sfx.bump(); }
     }
     sfx.danger(nearestMargin(run), dt);
+    sfx.tick(!run.outcome && warningAt(run).alert === 2, dt);
     if (run.outcome) {
       session!.scores.push(run.score()); session!.outcomes.push(run.outcome.kind); session!.inputs.push(recorder.text());
       if (run.outcome.kind === 'caught') sfx.caught(); else if (run.outcome.kind === 'reached') sfx.reached(); else sfx.timeout();
@@ -581,6 +615,11 @@ function fitResult(r: Run, box: Box): Cam {
   const s = H / span;
   return { cx: (x0 + x1) / 2 - ((fx0 + fx1) / 2 - W / 2) / s, cy: (y0 + y1) / 2 + ((fy0 + fy1) / 2 - H / 2) / s, span };
 }
+// the danger warning (engine.ts danger()) for where the light is now
+function warningAt(r: Run): Warning {
+  const threats = danger(r.L, r.t, r.x, r.y);
+  return { threats, alert: alertLevel(threats) };
+}
 function nearestMargin(r: Run) {
   let m = 1e9;
   for (const e of r.enemies) { if (!e.tr.isAlive(r.t)) continue; const [x, y] = e.tr.at(r.t); m = Math.min(m, Math.hypot(r.x - x, r.y - y) - RC); }
@@ -637,7 +676,7 @@ function drawAttract() {
   vignette(g, 0);
   g.fillStyle = 'rgba(3,5,10,0.55)'; g.fillRect(0, 0, W, H);
   text(g, 'FOG RUNNER', W / 2, 330, 150, COL.text, 800, 'center');
-  text(g, 'Real Cloud9 games. Ten real pros. Stay unseen.', W / 2, 410, 40, COL.dim, 600, 'center');
+  text(g, dataDir === 'sample/' ? SAMPLE_NOTE : 'Real Cloud9 games. Ten real pros. Stay unseen.', W / 2, 410, 40, dataDir === 'sample/' ? COL.gold : COL.dim, 600, 'center');
   if (RUN_LINE) text(g, RUN_LINE, W / 2, 470, 32, COL.goal, 700, 'center');
   g.globalAlpha = 0.75 + 0.25 * Math.sin(stateT * 5);   // always shown: it breathes, it never blinks off
   text(g, cue('PRESS ANY ARROW KEY', 'PRESS A OR ANY DIRECTION', 'TAP TO PLAY'), W / 2, 560, 46, COL.gold, 800, 'center');
@@ -671,8 +710,13 @@ function drawIntro() {
   text(g, `${L.teams} · Game ${L.game} · ${L.date}`, W / 2, 280, 44, COL.text, 800, 'center');
   const task = `Start where ${L.fan} stood at ${L.clock_start}. Reach the ${goalLabel(L).toLowerCase()} unseen.`;
   text(g, task, W / 2, 370, fitSize(g, task, W - 160, 40, 600), COL.text, 600, 'center');
-  const n = Math.max(1, Math.min(3, Math.ceil(INTRO_S - stateT)));
-  text(g, `GO IN ${n} · ${cue('or press an arrow key', 'or press A', 'or tap')}`, W / 2, 980, 40, COL.gold, 800, 'center');
+  text(g, introPrompt(), W / 2, 980, 40, COL.gold, 800, 'center');
+}
+// level 1 counts down and may be cut short; a later level waits for a press, then counts down to the end
+function introPrompt() {
+  if (countFrom === null) return cue('PRESS AN ARROW KEY TO START', 'PRESS A OR ANY DIRECTION TO START', 'TAP TO START');
+  const n = Math.max(1, Math.min(3, Math.ceil(INTRO_S - (stateT - countFrom))));
+  return session!.i === 0 ? `GO IN ${n} · ${cue('or press an arrow key', 'or press A', 'or tap')}` : `GO IN ${n}`;
 }
 // HUD panels, the minimap (with its legend on a tall screen), and the bottom lines, each with the screen corner or
 // edge it grows from on a short screen (hud.ts); words over the map stay off them. Grown, the goal line at the bottom
@@ -707,13 +751,14 @@ function drawPlay() {
   const t = r.t + Math.min(acc, 1 / FPS);
   const hud = playHud();
   const arrow = goalArrow(r);
+  const warning = warningAt(r);
   if (slab) {
     drawSlab(slabCam(), slabTilt, 0, r, t, true, [r.x, r.y], t);
-    drawSlabOverlay(g, onSlab, H / cam.span, r, t, PUCK_H, hud, [r.x, r.y], t, arrow);
+    drawSlabOverlay(g, onSlab, H / cam.span, r, t, PUCK_H, hud, [r.x, r.y], t, arrow, warning);
     drawBump(g, cam, bump, t, onSlab);
   } else {
     drawMap(g, cam);
-    drawWorld(g, cam, r, t, { runner: [r.x, r.y], avoid: hud, arrow });
+    drawWorld(g, cam, r, t, { runner: [r.x, r.y], avoid: hud, arrow, warning });
     drawBump(g, cam, bump, t);
   }
   const m = nearestMargin(r);
@@ -909,7 +954,9 @@ window.addEventListener('resize', fit); fit();
 // ---------- test hooks (only in the test build) ----------
 if (TEST) {
   (window as any).__fog = {
-    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText(), words, route: shownRoute?.label ?? '', asking, offline: boardOffline, initials: initials.join(''), hint: initialsHint() }),
+    // counting: the intro's countdown is on; stale: arrows held from the level before, not steering; data: the level
+    // data folder (sample/ without GRID data)
+    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText(), words, route: shownRoute?.label ?? '', asking, offline: boardOffline, initials: initials.join(''), hint: initialsHint(), counting: countFrom !== null, stale: [...stale], data: dataDir }),
     // the result panel's box and lines, and the gold path on screen (1920x1080 canvas units)
     result: () => resultView && run?.outcome ? { box: resultView.box, lines: resultView.lines.map(l => l.s), gold: goldPath(run).map(([x, y]) => toScreen(cam, x, y)) } : null,
     // a key press from a test acts at once, as if a frame had passed

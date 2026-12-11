@@ -2,8 +2,12 @@
 // adds them to the play time of headless bot sessions. scripts/runlength.mjs imports this file as it is (Node type
 // stripping): types only, no TypeScript-only syntax and no imports.
 
-export const INTRO_S = 3;         // the intro counts down and starts the level by itself; a press starts it at once
-                                  // (a bot never presses: it waits the whole intro)
+export const INTRO_S = 3;         // the intro counts down and starts the level by itself; on level 1 a press starts it
+                                  // at once (a bot never presses: it waits the whole intro)
+export const INTRO_WAIT_S = 6;    // after a result, the next level's intro waits for a press, or this long, before its
+                                  // countdown, which no press cuts short: a press meant for the result never moves the light
+export const INTRO_PRESS_S = 1;   // a fan presses about 1 s into such a waiting intro
+export const INITIALS_DEAF_S = 0.5;   // the initials screen ignores presses this long after it opens
 export const RESULT_PRESS_S = 3;  // a fan presses for the next level about 3 s into the result screen
 export const FINAL_S = 2;         // the final score, then the initials screen by itself
 export const INITIALS_S = 12;     // a fan picks three letters
@@ -18,12 +22,13 @@ export function frameSeconds(ms: number, speed = 1): number {
   return Math.min(SPED_FRAME_S, Math.min(MAX_FRAME_S, Math.max(0, ms) / 1000) * speed);
 }
 
-// one session: each level's intro, play (seconds until it ended, the wait before the first move included) and
-// result screen, then the final screen and the initials
+// one session: each level's intro (after a result: the wait for the fan's press, then the countdown), play (seconds
+// until it ended, the wait before the first move included) and result screen, then the final screen and the initials
 export function sessionSeconds(playSeconds: number[]): number {
-  const levels = playSeconds.reduce((sum, t) => sum + INTRO_S + t + RESULT_PRESS_S, 0);
+  const levels = playSeconds.reduce((sum, t, i) => sum + introSeconds(i) + t + RESULT_PRESS_S, 0);
   return levels + FINAL_S + INITIALS_S;
 }
+export function introSeconds(level: number): number { return level === 0 ? INTRO_S : INTRO_PRESS_S + INTRO_S; }
 
 const COUNT = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five'];
 

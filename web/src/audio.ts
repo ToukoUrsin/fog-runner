@@ -2,7 +2,8 @@
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 let drone: { stop: () => void } | null = null;
-let beatTimer = 0;
+let beatTimer = 0, tickTimer = 0;
+const TICK_S = 0.3;   // seconds between ticks while a sight edge is under engine.ts WARN_CLOSE
 
 export function unlock() {
   if (!ctx) {
@@ -65,6 +66,12 @@ export const sfx = {
     const rate = 0.25 + 1.0 * Math.max(0, margin) / 900;   // seconds between beats
     beatTimer -= dt;
     if (beatTimer <= 0) { tone(70, 0.12, 'sine', 0.35); tone(55, 0.14, 'sine', 0.25, 0.11); beatTimer = rate; }
+  },
+  // the warning's soft tick: called every frame, ticks every TICK_S while close (engine.ts alertLevel() 2)
+  tick(close: boolean, dt: number) {
+    if (!close) { tickTimer = 0; return; }
+    tickTimer -= dt;
+    if (tickTimer <= 0) { tone(1900, 0.03, 'sine', 0.05); tickTimer = TICK_S; }
   },
 };
 

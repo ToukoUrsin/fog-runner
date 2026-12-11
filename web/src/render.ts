@@ -1,4 +1,4 @@
-import { LevelData, Run, RC, RT, MAPN, GOALR, NWC } from './engine';
+import { LevelData, Run, RC, RT, MAPN, GOALR, NWC, Threat, Alert, warns } from './engine';
 import { wallContours, Loop } from './walls';
 import { Bump, bumpAge } from './bump';
 import { Box, Placed, Screen, Tag, placeYou, placeGoal, placeArrowLabel, placeTags, byPriority } from './labels';
@@ -145,9 +145,33 @@ function nearEdge(g: CanvasRenderingContext2D, x: number, y: number, R: number, 
 // 0 at 1.5x the radius or further, 1 at the edge
 function nearness(d: number, R: number) { return Math.max(0, Math.min(1, (1.5 * R - d) / (0.5 * R))); }
 
+// The warning (engine.ts danger()): a thin amber ring, pulsing, where each warning sight circle will be WARN_AHEAD s
+// from now, faster when an edge is under WARN_CLOSE; and the runner's halo turns amber. Both views draw it.
+export interface Warning { threats: Threat[]; alert: Alert }
+const AMBER = 'rgba(255,150,40,', HALO_GOLD = 'rgba(255,158,56,', HALO_WARNED = 'rgba(255,96,24,';   // the film's warm orange halo turns a deeper red-orange while warned
+const WARN_PULSE = [0, 6, 14];   // radians per second, by alert
+function drawWarning(g: CanvasRenderingContext2D, w: Warning | null, t: number, project: Project) {
+  if (!w || w.alert === 0) return;
+  const a = 0.55 + 0.4 * Math.sin(t * WARN_PULSE[w.alert]);
+  g.strokeStyle = AMBER + a.toFixed(3) + ')'; g.lineWidth = 3; g.setLineDash([]);
+  for (const th of w.threats.filter(warns)) ringAt(g, project, th.ahead[0], th.ahead[1], th.r);
+}
+// a circle on the ground through project (an ellipse on the slab)
+function ringAt(g: CanvasRenderingContext2D, project: Project, x: number, y: number, r: number) {
+  g.beginPath();
+  for (let i = 0; i <= 64; i++) {
+    const k = i / 64 * Math.PI * 2;
+    const [sx, sy] = project(x + r * Math.cos(k), y + r * Math.sin(k), 0);
+    if (i) g.lineTo(sx, sy); else g.moveTo(sx, sy);
+  }
+  g.stroke();
+}
+const warned = (w: Warning | null | undefined) => !!w && w.alert > 0;
+
 // opts.runner: the fan's light (map units), drawn with "YOU"; opts.avoid: screen boxes (HUD panels, the minimap, the
-// intro card's text) that words must stay off; opts.arrow: the goal's edge arrow, when the goal is off the screen
-export interface WorldOpts { circles?: boolean; labels?: boolean; fan?: boolean; pulse?: number; runner?: [number, number]; avoid?: Box[]; arrow?: EdgeArrow | null }
+// intro card's text) that words must stay off; opts.arrow: the goal's edge arrow, when the goal is off the screen;
+// opts.warning: the danger warning (drawWarning)
+export interface WorldOpts { circles?: boolean; labels?: boolean; fan?: boolean; pulse?: number; runner?: [number, number]; avoid?: Box[]; arrow?: EdgeArrow | null; warning?: Warning | null }
 export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: number, opts: WorldOpts = {}) {
   const s = H / c.span;
   const L = run.L;
@@ -192,6 +216,7 @@ export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: numb
       g.beginPath(); g.arc(x, y, RC * s, 0, Math.PI * 2); g.stroke();
       sightRing(g, x, y, RC * s, runner);
     }
+    drawWarning(g, opts.warning ?? null, opts.pulse ?? t, (x, y) => toScreen(c, x, y));
   }
   for (const w of run.towers) {
     if (w.falls !== null && w.falls <= t) continue;
@@ -216,7 +241,7 @@ export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: numb
     if (labels) tags.push({ s: p.name + (p.fan ? ' (real)' : ''), x, y, enemy: p.team === 'enemy' });
   }
   const light = opts.runner ? toScreen(c, opts.runner[0], opts.runner[1]) : null;
-  if (opts.runner) drawFan(g, c, run, opts.runner[0], opts.runner[1], opts.pulse ?? t);
+  if (opts.runner) drawFan(g, c, run, opts.runner[0], opts.runner[1], opts.pulse ?? t, warned(opts.warning));
   if (!labels && !light) { drawnWords = []; arrowWord = null; return; }
   const goal = { x: gx, y: gy, top: gy - GOALR * s, bottom: gy + GOALR * s };
   drawLabels(g, s, L, goal, light, labels ? tags : [], opts.avoid ?? [], opts.arrow ?? null);
@@ -224,9 +249,10 @@ export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: numb
 
 // The slab view's overlay on the 2D canvas over it: the runner's core with "YOU", the goal's name and the name tags,
 // each at its point on the slab (project: map point and height to 1920x1080 screen; s: screen pixels per map unit at
-// the camera's target). runner: the light (map units), or null when there is none; arrow: as in drawWorld.
+// the camera's target). runner: the light (map units), or null when there is none; arrow, warning: as in drawWorld.
 export type Project = (x: number, y: number, z?: number) => [number, number];
-export function drawSlabOverlay(g: CanvasRenderingContext2D, project: Project, s: number, run: Run, t: number, tagZ: number, avoid: Box[], runner: [number, number] | null, pulse: number, arrow: EdgeArrow | null = null) {
+export function drawSlabOverlay(g: CanvasRenderingContext2D, project: Project, s: number, run: Run, t: number, tagZ: number, avoid: Box[], runner: [number, number] | null, pulse: number, arrow: EdgeArrow | null = null, warning: Warning | null = null) {
+  drawWarning(g, warning, pulse, project);
   const L = run.L;
   const [gx, gy] = project(L.goal[0], L.goal[1]);
   const goal = { x: gx, y: gy, top: project(L.goal[0], L.goal[1] + GOALR)[1], bottom: project(L.goal[0], L.goal[1] - GOALR)[1] };
@@ -238,7 +264,7 @@ export function drawSlabOverlay(g: CanvasRenderingContext2D, project: Project, s
     tags.push({ s: p.name + (p.fan ? ' (real)' : ''), x, y, enemy: p.enemy });
   }
   const light = runner ? project(runner[0], runner[1], RUNNER_Z) : null;
-  if (light) runnerCore(g, light[0], light[1], flicker(pulse));
+  if (light) runnerCore(g, light[0], light[1], flicker(pulse), warned(warning));
   drawLabels(g, s, L, goal, light, tags, avoid, arrow);
 }
 
@@ -283,15 +309,16 @@ function nameTag(g: CanvasRenderingContext2D, p: Placed) {
 }
 
 // The runner reads from two metres in both views: a bright gold core of radius RUNNER_R on the 1080p screen whatever
-// the zoom, white at its heart, in the film's warm orange halo, and "YOU" in bold above it.
+// the zoom, white at its heart, in the film's warm orange halo (a deeper, denser red-orange while warned), and "YOU" in bold above it.
 const RUNNER_R = 17;          // 34 px across at 1080p
 const RUNNER_Z = 60;          // the slab's runner stands this high (slab.ts)
 const YOU_FONT = 36;
 const flicker = (t: number) => 1 + 0.08 * Math.sin(t * 23) + 0.05 * Math.sin(t * 37);
-function runnerCore(g: CanvasRenderingContext2D, x: number, y: number, flick: number) {
+function runnerCore(g: CanvasRenderingContext2D, x: number, y: number, flick: number, amber = false) {
   const R = RUNNER_R * 2.8 * flick;
+  const col = amber ? HALO_WARNED : HALO_GOLD;
   const halo = g.createRadialGradient(x, y, RUNNER_R * 0.8, x, y, R);
-  halo.addColorStop(0, 'rgba(255,158,56,0.6)'); halo.addColorStop(1, 'rgba(255,158,56,0)');
+  halo.addColorStop(0, col + (amber ? '0.85)' : '0.6)')); halo.addColorStop(1, col + '0)');
   g.fillStyle = halo; g.beginPath(); g.arc(x, y, R, 0, Math.PI * 2); g.fill();
   g.fillStyle = COL.gold; g.beginPath(); g.arc(x, y, RUNNER_R, 0, Math.PI * 2); g.fill();
   g.fillStyle = '#fffbea'; g.beginPath(); g.arc(x, y, RUNNER_R * 0.55, 0, Math.PI * 2); g.fill();
@@ -336,7 +363,7 @@ export function drawClose(g: CanvasRenderingContext2D, sx: number, sy: number, a
   g.globalAlpha = 1; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
 }
 
-function drawFan(g: CanvasRenderingContext2D, c: Cam, run: Run, x: number, y: number, t: number) {
+function drawFan(g: CanvasRenderingContext2D, c: Cam, run: Run, x: number, y: number, t: number, amber: boolean) {
   const s = H / c.span;
   // trail
   const P = run.path; const n = P.length;
@@ -351,10 +378,10 @@ function drawFan(g: CanvasRenderingContext2D, c: Cam, run: Run, x: number, y: nu
   const flick = flicker(t);
   g.globalCompositeOperation = 'lighter';
   const gr = g.createRadialGradient(sx, sy, 0, sx, sy, rr * 4.5 * flick);
-  gr.addColorStop(0, 'rgba(255,230,200,0.95)'); gr.addColorStop(0.18, 'rgba(255,158,56,0.55)'); gr.addColorStop(1, 'rgba(255,120,30,0)');
+  gr.addColorStop(0, 'rgba(255,230,200,0.95)'); gr.addColorStop(0.18, (amber ? HALO_WARNED : HALO_GOLD) + '0.55)'); gr.addColorStop(1, 'rgba(255,120,30,0)');
   g.fillStyle = gr; g.beginPath(); g.arc(sx, sy, rr * 4.5 * flick, 0, Math.PI * 2); g.fill();
   g.globalCompositeOperation = 'source-over';
-  runnerCore(g, sx, sy, flick);
+  runnerCore(g, sx, sy, flick, amber);
 }
 
 export function vignette(g: CanvasRenderingContext2D, danger: number, strength = 1) {

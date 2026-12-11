@@ -1,0 +1,15 @@
+{
+ "sample": true,
+ "featured": null,
+ "attract": "sample",
+ "levels": [
+  {
+   "id": "sample",
+   "tier": 1,
+   "title": "Sample level, not real match data",
+   "kind": "catch",
+   "series": "sample",
+   "arrival": 17.6
+  }
+ ]
+}

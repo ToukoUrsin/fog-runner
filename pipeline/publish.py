@@ -2,8 +2,9 @@
 Light numpy/PIL work; run it with the out/ folder.
 usage: cd pipeline && python3 publish.py [DATA]            (DATA = ../web/public/data by default)
        cd pipeline && python3 publish.py --index [DATA]    (only refresh the index's daily fields from DATA's level files)"""
-import json, os, sys
+import json, math, os, sys
 import numpy as np
+import lib
 
 OUT = 'out'
 # the opening level is the real moment the film is about: 100 Thieves vs Cloud9 Kia, game 5, Blaber at 26:04
@@ -55,7 +56,37 @@ def choose_levels(levels):
 
 def daily_fields(L):
     """What the game's daily pick (web/src/daily.ts) reads to open each day on a quick level."""
-    return dict(casual=L['stats']['casual']['rate'], arrival=round(L['stats']['oracle']['arrival_s'], 3))
+    return dict(casual=L['stats']['casual']['rate'], arrival=round(L['stats']['oracle']['arrival_s'], 3),
+                route_min_gap_8s=route_min_gap(L))
+
+def route_min_gap(L, secs=8.0):
+    """The smallest gap, in map units, between the proven route (oracle_path replayed) and any enemy's or standing enemy
+    tower's sight edge in the route's first secs seconds; None without a route."""
+    if not L.get('oracle_path'):
+        return None
+    P = lib.replay(L['start'], L['oracle_path'])[:int(round(secs * lib.FPS)) + 1]
+    t = np.arange(len(P)) / lib.FPS
+    gaps = [np.inf]
+    for p in L['players']:
+        tr = lib.track(p['samples']) if p['team'] == 'enemy' else None
+        if tr is None:
+            continue
+        E = np.stack([np.interp(t, tr[0], tr[1]), np.interp(t, tr[0], tr[2])], 1)
+        d = np.linalg.norm(P - E, axis=1) - lib.RC
+        gaps.append(d[alive_at(p['alive'], t)].min(initial=np.inf))
+    for w in L['towers']:
+        if w['team'] == 'enemy':
+            d = np.hypot(P[:, 0] - w['x'], P[:, 1] - w['y']) - lib.RT
+            gaps.append(d[t < w['falls']].min(initial=np.inf) if w['falls'] is not None else d.min())
+    g = min(gaps)
+    return None if math.isinf(g) else round(float(g))
+
+def alive_at(changes, t):
+    """Alive at each time in t from [(time, alive)] changes (alive before the first)."""
+    out = np.ones(len(t), bool)
+    for (s, v) in changes:
+        out[t >= s] = bool(v)
+    return out
 
 def refresh_index(web):
     """Rewrite DATA/index.json in place with each shipped level's daily fields from its level file (the bots' current

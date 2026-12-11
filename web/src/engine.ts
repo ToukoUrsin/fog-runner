@@ -180,7 +180,9 @@ const dot = (u: Vec, v: Vec) => u[0] * v[0] + u[1] * v[1];
 // last frame for the same arrows ([0, 0] after a change; Run keeps it). pipeline/lib.py move() is the same rule.
 // Ahead first: the straight step (which ends any going around); if a wall blocks it, the same step turned 45° toward
 // the side with more open floor, then the other turn, then the arrow's axis parts, leaving out any that would undo the
-// step across of last frame. While going around, a step ahead only counts if it leads on (passes()), so the light
+// step across of last frame (for a diagonal the two turns are its axis parts, and the one that gains more along the
+// diagonal goes first, partsByGain(), so a diagonal held into a small block slides along it as a single arrow does).
+// While going around, a step ahead only counts if it leads on (passes()), so the light
 // does not turn into a dead-end notch on the way. Else the light walks around (around()): straight across, at full
 // speed, to the nearer point up to 4 walk cells away from where the arrow's step is open and leads on; a tie keeps
 // last frame's side, so it never dithers. A diagonal blocked both ways (a concave pocket) walks around for one of its
@@ -201,7 +203,7 @@ export function slide(walk: Walk, x: number, y: number, dx: number, dy: number, 
   // backing out of a dead end goes on until the straight step is out of it
   if (straight && leads(straight) && !(backing && deadEnd(walk, straight.p[0], straight.p[1], h))) return [straight.p[0], straight.p[1], NONE];
   const t = turns(walk, x, y, h);
-  const tries: Vec[] = [t.near, t.far, [h[0], 0], [0, h[1]]];
+  const tries: Vec[] = [...(h[0] && h[1] ? partsByGain(walk, x, y, h, t) : [t.near, t.far]), [h[0], 0], [0, h[1]]];
   const ahead = firstStep(walk, x, y, tries.filter(u => dot(u, was) >= 0));
   if (ahead && leads(ahead)) return [ahead.p[0], ahead.p[1], was];
   const w = around(walk, x, y, h, was);
@@ -245,6 +247,25 @@ function turns(walk: Walk, x: number, y: number, h: Vec): Turns {
   const gl = openFloor(walk, x, y, [-hy, hx]), gr = openFloor(walk, x, y, [hy, -hx]);
   if (gr > gl) return { near: right, far: left, side: -1 };
   return { near: left, far: right, side: gl > gr ? 1 : 0 };
+}
+// a diagonal h blocked ahead: its two axis parts (unit steps), the one that gains more along h first (a tie keeps the
+// order of the turns, t)
+function partsByGain(walk: Walk, x: number, y: number, h: Vec, t: Turns): Vec[] {
+  const px: Vec = [Math.sign(h[0]), 0], py: Vec = [0, Math.sign(h[1])];
+  const gx = gain(walk, x, y, h, px), gy = gain(walk, x, y, h, py);
+  if (gx === gy) return [t.near, t.far];
+  return gx > gy ? [px, py] : [py, px];
+}
+// how far along h (in steps) the light gets in AROUND frames by walking along the axis part p, then on along h from the
+// best point on the way: the part that leads past a small block gains more than the one along its long side
+function gain(walk: Walk, x: number, y: number, h: Vec, p: Vec): number {
+  let best = 0;
+  for (let k = 1; k <= AROUND; k++) {
+    const qx = x + p[0] * ST * k, qy = y + p[1] * ST * k;
+    if (!walk.ok(qx, qy)) break;
+    best = Math.max(best, k * dot(p, h) + openFloorUpTo(walk, qx, qy, h, AROUND - k));
+  }
+  return best;
 }
 // the axis parts of the turn toward the more open side, none when both sides are equally open
 function turnParts(t: Turns): Vec[] {
@@ -303,6 +324,53 @@ function openFloorUpTo(walk: Walk, x: number, y: number, d: Vec, most: number): 
   let k = 0;
   while (k < most && walk.ok(x + d[0] * ST * (k + 1), y + d[1] * ST * (k + 1))) k++;
   return k;
+}
+
+// The warning a stranger can read (display and sound only: the rules and scores never use it). Per enemy player and
+// standing enemy tower: gap, the distance from (x, y) to its sight edge now (negative inside); reachIn, the seconds
+// until its sight reaches (x, y) within WARN_AHEAD s along its recorded path, the light standing still (0 when it
+// already does; a tower never moves, so only 0 or null), else null; ahead, the centre of its sight circle WARN_AHEAD s
+// from now. Towers warn as enemy players do: they end the run the same way.
+export const WARN_GAP = 250;     // a sight edge this close warns
+export const WARN_CLOSE = 100;   // this close the warning pulses faster and ticks
+export const WARN_AHEAD = 1.0;   // seconds looked ahead along the recorded paths
+export interface Threat { kind: 'enemy' | 'tower'; name: string; r: number; gap: number; reachIn: number | null; ahead: [number, number] }
+export type Alert = 0 | 1 | 2;   // none, warned, close
+const enemyTrackCache = new WeakMap<LevelData, { tr: Track; name: string }[]>();
+function enemyTracks(L: LevelData) {
+  let e = enemyTrackCache.get(L);
+  if (!e) { e = L.players.filter(p => p.team === 'enemy').map(p => ({ tr: new Track(p), name: p.name })); enemyTrackCache.set(L, e); }
+  return e;
+}
+export function danger(L: LevelData, t: number, x: number, y: number): Threat[] {
+  const out: Threat[] = [];
+  for (const e of enemyTracks(L)) {
+    if (!e.tr.isAlive(t)) continue;
+    const [ex, ey] = e.tr.at(t);
+    if (Number.isNaN(ex)) continue;
+    out.push({ kind: 'enemy', name: e.name, r: RC, gap: Math.hypot(x - ex, y - ey) - RC, reachIn: reachIn(e.tr, t, x, y), ahead: e.tr.at(t + WARN_AHEAD) });
+  }
+  for (const w of L.towers) {
+    if (w.team !== 'enemy' || (w.falls !== null && w.falls <= t)) continue;
+    const gap = Math.hypot(x - w.x, y - w.y) - RT;
+    out.push({ kind: 'tower', name: 'tower', r: RT, gap, reachIn: gap < 0 ? 0 : null, ahead: [w.x, w.y] });
+  }
+  return out;
+}
+// the first engine frame within WARN_AHEAD s at which the enemy, alive, sees (x, y), in seconds from t
+function reachIn(tr: Track, t: number, x: number, y: number): number | null {
+  for (let k = 0; k <= Math.round(WARN_AHEAD * FPS); k++) {
+    const s = t + k / FPS;
+    if (!tr.isAlive(s)) continue;
+    const [ex, ey] = tr.at(s);
+    if (Math.hypot(x - ex, y - ey) < RC) return k / FPS;
+  }
+  return null;
+}
+export const warns = (th: Threat) => th.gap <= WARN_GAP || th.reachIn !== null;
+export function alertLevel(threats: Threat[]): Alert {
+  if (threats.some(th => th.gap < WARN_CLOSE)) return 2;
+  return threats.some(warns) ? 1 : 0;
 }
 
 export type Outcome = { kind: 'reached'; t: number } | { kind: 'caught'; t: number; by: string; x: number; y: number } | { kind: 'time'; t: number };

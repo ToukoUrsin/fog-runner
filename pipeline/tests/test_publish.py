@@ -36,8 +36,26 @@ def test_index_refresh_adds_the_daily_fields_and_keeps_the_rest(tmp_path):
     (tmp_path / 'index.json').write_text(json.dumps(old))
     publish.refresh_index(str(tmp_path))
     index = json.loads((tmp_path / 'index.json').read_text())
-    assert index['levels'] == [dict(id='easy', tier=1, title='t', casual=0.62, arrival=10.0)]
+    assert index['levels'] == [dict(id='easy', tier=1, title='t', casual=0.62, arrival=10.0, route_min_gap_8s=None)]
     assert (index['featured'], index['attract']) == ('g5', 'g5')
+
+def route_level(players, towers=()):
+    """A made-up level: the route walks right from (5000, 5000) for 7 s (30 oracle moves of 7 frames)."""
+    return dict(start=[5000, 5000], oracle_path=[[1, 0]] * 30, players=players, towers=list(towers))
+
+def standing(x, y, team='enemy', alive=()):
+    return dict(name='p', team=team, fan=False, samples=[[-1.0, x, y], [20.0, x, y]], alive=list(alive))
+
+def test_route_min_gap_is_the_closest_sight_edge_in_the_first_8_s():
+    # the route passes x = 6000 at 2.9 s, 1400 units from the enemy: 250 outside its 1150 sight
+    assert publish.route_min_gap(route_level([standing(6000, 6400)])) == 250
+    # an ally, a dead enemy and a tower that fell before the start do not count; an enemy tower does
+    assert publish.route_min_gap(route_level([standing(6000, 5100, team='fan'), standing(6000, 5100, alive=[[0.0, False]])],
+                                             [dict(x=6000, y=5100, team='enemy', falls=-1.0)])) is None
+    assert publish.route_min_gap(route_level([], [dict(x=6000, y=6400, team='enemy', falls=None)])) == 300
+    # only the first 8 s count: the route is at x 7415 by then, far from an enemy at x 12000
+    assert publish.route_min_gap(route_level([standing(12000, 5000)])) == round(12000 - 7415 - 1150)
+    assert publish.route_min_gap(dict(start=[0, 0], oracle_path=None, players=[], towers=[])) is None
 
 def test_a_level_without_an_exact_start_oracle_win_is_never_chosen():
     assert publish.choose_levels([summary('lucky', 0.4, exact=False)]) == []

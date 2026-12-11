@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { pickLevels, isQuick, QUICK_ARRIVAL_S, QUICK_CASUAL, DailyEntry } from '../web/src/daily';
+import { pickLevels, isQuick, isOpener, QUICK_ARRIVAL_S, QUICK_CASUAL, NEAR_GAP, DailyEntry } from '../web/src/daily';
 
 const DATA = path.join(__dirname, '..', 'web', 'public', 'data');
 const hasIndex = fs.existsSync(path.join(DATA, 'index.json'));
@@ -84,11 +84,48 @@ describe('the daily pick on a hand-made index', () => {
   });
 });
 
+// Task 21: level 1 also has a near miss by design, its proven route within NEAR_GAP of a sight edge in its first 8 s
+describe('the first level has a near miss', () => {
+  const levels: DailyEntry[] = [
+    { id: 'near-a', tier: 1, casual: 0.8, arrival: 9, route_min_gap_8s: 301 },
+    { id: 'near-b', tier: 1, casual: 0.6, arrival: 12, route_min_gap_8s: NEAR_GAP },
+    { id: 'far', tier: 1, casual: 0.7, arrival: 10, route_min_gap_8s: NEAR_GAP + 1 },
+    { id: 'no-gap', tier: 1, casual: 0.7, arrival: 10, route_min_gap_8s: null },
+    { id: 'near-slow', tier: 1, casual: 0.7, arrival: 20, route_min_gap_8s: 100 },
+    { id: 'pro', tier: 2, casual: 0.4, arrival: 10, route_min_gap_8s: 50 },
+  ];
+
+  it('calls a level an opener only when it is quick and its gap is within the limit', () => {
+    expect(levels.filter(isOpener).map(l => l.id)).toEqual(['near-a', 'near-b']);
+  });
+
+  it('opens 60 consecutive days on a quick rookie level with a near miss', () => {
+    const firsts = days('2026-12-11', 60).map(d => pickLevels(levels, 'feat', d)[0]);
+    expect(new Set(firsts)).toEqual(new Set(['near-a', 'near-b']));
+  });
+
+  it('falls back to the quick levels when none has a near miss', () => {
+    const none = levels.map(l => ({ ...l, route_min_gap_8s: 5000 }));
+    for (const d of days('2026-12-11', 60)) expect(isQuick(none.find(l => l.id === pickLevels(none, 'feat', d)[0])!)).toBe(true);
+  });
+});
+
 describe('the daily pick on the shipped index', () => {
   if (!hasIndex) it.skip('needs the GRID-derived level data in web/public/data (pipeline/run_data.sh)', () => {});
   else it('opens 60 consecutive days on a quick level, never the same one two days running', () => {
     const ix = JSON.parse(fs.readFileSync(path.join(DATA, 'index.json'), 'utf8')) as { levels: DailyEntry[]; featured: string | null };
     expect(ix.levels.some(l => l.arrival !== undefined), 'index.json has no arrival field: cd pipeline && python3 publish.py --index').toBe(true);
     expectQuickFirstLevels(ix.levels, ix.featured, days('2026-12-11', 60));
+  });
+  if (hasIndex) it('every first level of 60 days meets all limits, the near miss included', () => {
+    const ix = JSON.parse(fs.readFileSync(path.join(DATA, 'index.json'), 'utf8')) as { levels: DailyEntry[]; featured: string | null };
+    expect(ix.levels.some(l => l.route_min_gap_8s !== undefined), 'index.json has no route_min_gap_8s field: cd pipeline && python3 publish.py --index').toBe(true);
+    const byId = new Map(ix.levels.map(l => [l.id, l]));
+    for (const d of days('2026-12-11', 60)) {
+      const l = byId.get(pickLevels(ix.levels, ix.featured, d)[0])!;
+      expect(l.tier, `${d} ${l.id}`).toBe(1);
+      expect(isOpener(l), `${d} ${l.id}`).toBe(true);
+      expect(l.route_min_gap_8s, `${d} ${l.id}`).toBeLessThanOrEqual(NEAR_GAP);
+    }
   });
 });

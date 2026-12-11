@@ -128,7 +128,8 @@ def slide_one(x, y, h, was, st, F=None):
     if leads(straight) and not (backing and dead_end(straight[1][0], straight[1][1], h, st)):
         return straight[1][0], straight[1][1], (0.0, 0.0)
     near, far, side = turns(x, y, h, st)
-    ahead = first_step(x, y, [u for u in (near, far, (h[0], 0.0), (0.0, h[1])) if dot(u, was) >= 0], st)
+    first = parts_by_gain(x, y, h, near, far, st) if h[0] and h[1] else [near, far]
+    ahead = first_step(x, y, [u for u in first + [(h[0], 0.0), (0.0, h[1])] if dot(u, was) >= 0], st)
     if leads(ahead):
         return ahead[1][0], ahead[1][1], was
     w = around(x, y, h, was, st)
@@ -177,6 +178,26 @@ def turns(x, y, h, st):
     if gr > gl:
         return right, left, -1
     return left, right, 1 if gl > gr else 0
+
+def parts_by_gain(x, y, h, near, far, st):
+    """engine.ts partsByGain(): a diagonal h blocked ahead tries its two axis parts (unit steps), the one that gains more
+    along h first (a tie keeps the order of the turns)."""
+    px = (math.copysign(1.0, h[0]), 0.0); py = (0.0, math.copysign(1.0, h[1]))
+    gx, gy = gain(x, y, h, px, st), gain(x, y, h, py, st)
+    if gx == gy:
+        return [near, far]
+    return [px, py] if gx > gy else [py, px]
+
+def gain(x, y, h, p, st):
+    """engine.ts gain(): how far along h (in steps) the light gets in AROUND frames by walking along p, then on along h
+    from the best point on the way."""
+    best = 0.0
+    for k in range(1, AROUND + 1):
+        qx, qy = x + p[0] * st * k, y + p[1] * st * k
+        if not ok(qx, qy):
+            break
+        best = max(best, k * dot(p, h) + open_floor(qx, qy, h, st, AROUND - k))
+    return best
 
 def turn_parts(near, side):
     """The axis parts of the more open turn, none when both sides are equally open."""

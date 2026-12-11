@@ -4,7 +4,10 @@ import { test, expect, Page } from '@playwright/test';
 import { existsSync } from 'node:fs';
 import { runnerBlob } from './runner-blob';
 
-const SESSIONS = +(process.env.SOAK_SESSIONS || 3);
+// 20 sessions in the flat view (about 7 s each at 30x); the slab project keeps 3, as one session there takes about
+// 28 s under software WebGL and 20 would pass the soak's 6 minutes
+const SOAK_MS = 6 * 60000;
+const sessionsFor = (project: string) => +(process.env.SOAK_SESSIONS || (project === 'slab' ? 3 : 20));
 const SPEED = +(process.env.SOAK_SPEED || 30);
 
 async function st(page: Page) { return page.evaluate(() => (window as any).__fog.state()); }
@@ -61,16 +64,22 @@ async function playSession(page: Page, i: number) {
   await waitState(page, 'initials');           // the final screen moves on by itself
   await sign(page);
 }
+// the initials screen ignores presses for its first 0.5 s (session.ts INITIALS_DEAF_S)
+async function initialsHear(page: Page) {
+  await page.waitForFunction(() => { const s = (window as any).__fog.state(); return s.state !== 'initials' || s.stateT > 0.55; });
+}
 // one letter up, then next, until the run is signed (three rounds from the first letter; six at most), then the board
 async function sign(page: Page) {
+  await initialsHear(page);
   for (let k = 0; k < 6 && (await st(page)).state === 'initials'; k++) {
     await tap(page, 'ArrowUp'); await tap(page, 'ArrowRight'); await settle(page);
   }
   await waitState(page, 'board');
 }
 
-test('booth loop: clean reset across sessions, no leaks', async ({ page }) => {
-  test.setTimeout(SESSIONS * 60000 + 60000);
+test('booth loop: clean reset across sessions, no leaks', async ({ page }, info) => {
+  const SESSIONS = sessionsFor(info.project.name);
+  test.setTimeout(SOAK_MS);
   const errors: string[] = [];
   page.on('pageerror', e => errors.push(String(e)));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
@@ -121,6 +130,7 @@ test.describe('signing', () => {
     await playLevels(page, 0);
     await page.evaluate(() => (window as any).__fog.setSpeed(5));
     await waitState(page, 'initials', 5000);    // the final screen moves on by itself
+    await initialsHear(page);
     await tap(page, 'ArrowUp');                  // B, then walks off
     await waitState(page, 'board', 10000);      // 30 s at 5x
     expect((await todaysBoard(page)).map((b: any) => b.initials)).toContain('BAA');
@@ -306,6 +316,118 @@ test.describe('result prompt', () => {
   });
 });
 
+// Task 21: no input bleeds from one screen into the next. On the film-capture clock (60 ticks a second of game time).
+test.describe('no input bleed', () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+  // level 1 played to its result holding `hold`, then `leave` pressed 0.9 s in: the intro of level 2 (hold stays held)
+  async function toSecondIntro(page: Page, hold: string, leave: string) {
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    await tap(page);
+    await waitState(page, 'intro');
+    return page.evaluate(([hold, leave]) => {
+      const f = (window as any).__fog;
+      f.manual(true);
+      f.tick(60);
+      f.press(hold);
+      while (f.state().state === 'play') f.tick(5);
+      f.tick(Math.ceil((0.9 - f.state().stateT) * 60));
+      f.press(leave); f.release(leave);
+      f.tick(1);
+      return f.state();
+    }, [hold, leave]);
+  }
+
+  test('after a result the next intro waits for a press, and no press cuts its countdown short', async ({ page }) => {
+    const intro = await toSecondIntro(page, 'ArrowRight', 'ArrowLeft');
+    await page.evaluate(() => (window as any).__fog.release('ArrowRight'));
+    expect([intro.state, intro.level, intro.counting]).toEqual(['intro', 1, false]);
+    const s = await page.evaluate(() => {
+      const f = (window as any).__fog;
+      f.tick(5 * 60);
+      const waiting = { ...f.state(), t: f.run().t };
+      f.press('ArrowUp'); f.release('ArrowUp'); f.tick(1);
+      const counting = f.state();
+      f.tick(60); f.press('ArrowUp'); f.release('ArrowUp'); f.tick(60);   // a press 1 s into the countdown
+      const pressedInCount = { ...f.state(), t: f.run().t };
+      f.tick(62);
+      return { waiting, counting, pressedInCount, after: { ...f.state(), t: f.run().t } };
+    });
+    expect([s.waiting.state, s.waiting.counting, s.waiting.t]).toEqual(['intro', false, 0]);
+    expect([s.counting.state, s.counting.counting]).toEqual(['intro', true]);
+    expect([s.pressedInCount.state, s.pressedInCount.t], 'the clock waits for the countdown').toEqual(['intro', 0]);
+    expect(s.after.state).toBe('play');
+    expect(s.after.t).toBeLessThan(0.2);
+  });
+
+  test('a waiting intro starts its countdown by itself after 6 s, for the booth', async ({ page }) => {
+    await toSecondIntro(page, 'ArrowRight', 'ArrowLeft');
+    const s = await page.evaluate(() => {
+      const f = (window as any).__fog;
+      f.release('ArrowRight');
+      f.tick(Math.round(5.8 * 60));
+      const before = f.state();
+      f.tick(Math.round(0.4 * 60));
+      const counting = f.state();
+      f.tick(Math.round(3.1 * 60));
+      return { before, counting, after: f.state() };
+    });
+    expect([s.before.state, s.before.counting]).toEqual(['intro', false]);
+    expect([s.counting.state, s.counting.counting]).toEqual(['intro', true]);
+    expect(s.after.state).toBe('play');
+  });
+
+  test('an arrow held from the level before does not steer until it is released', async ({ page }) => {
+    const intro = await toSecondIntro(page, 'ArrowRight', 'ArrowDown');   // ArrowRight still held
+    expect(intro.stale).toEqual(['r']);
+    const s = await page.evaluate(() => {
+      const f = (window as any).__fog;
+      f.press('ArrowUp'); f.release('ArrowUp');
+      while (f.state().state === 'intro') f.tick(10);
+      const r = f.run(), from = [r.x, r.y];
+      f.tick(60);
+      const held = [f.run().x, f.run().y];
+      f.release('ArrowRight'); f.tick(1);
+      const stale = f.state().stale;
+      // a fresh arrow, toward the goal so a wall at the start is unlikely to block it, steers at once
+      const [gx, gy] = [r.L.goal[0] - r.x, r.L.goal[1] - r.y];
+      const key = Math.abs(gx) > Math.abs(gy) ? (gx > 0 ? 'ArrowRight' : 'ArrowLeft') : (gy > 0 ? 'ArrowUp' : 'ArrowDown');
+      f.press(key); f.tick(30); f.release(key);
+      return { from, held, pressed: [f.run().x, f.run().y], stale, state: f.state().state };
+    });
+    expect(s.held, 'the stale arrow did not move the light').toEqual(s.from);
+    expect(s.stale, 'released, it is no longer stale').toEqual([]);
+    if (s.state === 'play') expect(s.pressed, 'a fresh press steers').not.toEqual(s.from);
+  });
+
+  test('the initials screen ignores presses for its first 0.5 s', async ({ page }) => {
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    await tap(page);
+    await waitState(page, 'intro');
+    const s = await page.evaluate(() => {
+      const f = (window as any).__fog;
+      const up = () => { f.press('ArrowUp'); f.release('ArrowUp'); };
+      f.manual(true);
+      for (let guard = 0; guard < 20000 && f.state().state !== 'initials'; guard++) {
+        const st = f.state();
+        if (st.state === 'intro' && !st.counting) up();
+        else if (st.state === 'result' && (st.asking || st.stateT > 0.9)) up();
+        f.tick(st.state === 'final' ? 1 : 10);
+      }
+      const opened = f.state();
+      up(); f.tick(1);
+      const early = f.state().initials;
+      f.tick(30); up(); f.tick(1);
+      return { opened, early, later: f.state().initials };
+    });
+    expect(s.opened.state).toBe('initials');
+    expect(s.opened.stateT).toBeLessThan(0.1);
+    expect(s.early, 'a press right as the screen opens is not a letter').toBe('AAA');
+    expect(s.later).toBe('BAA');
+  });
+});
+
 // the intro card is skippable: the first press starts the level, and an arrow tap moves the light even once released
 test.describe('intro press', () => {
   test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
@@ -334,7 +456,9 @@ test.describe('intro press', () => {
     });
     const dist = (p: number[]) => Math.hypot(s.goal[0] - p[0], s.goal[1] - p[1]);
     expect(s.intro.state).toBe('intro');
-    expect(s.intro.stateT, 'pressed long before the intro would end').toBeLessThan(0.1);
+    // the intro's clock runs on wall time until manual(true), a few frames more on a busy runner; level 1's intro
+    // starts play by itself only after INTRO_S (3 s), so a press within the first second is long before that
+    expect(s.intro.stateT, 'pressed long before the intro would end').toBeLessThan(1);
     expect(s.started.state).toBe('play');
     expect(dist(s.to), 'the tap moved the light toward the goal').toBeLessThan(dist(s.from));
     expect(s.later, 'one step for one tap, then it stays').toEqual(s.to);
@@ -365,6 +489,23 @@ test.describe('still playing?', () => {
     expect(await page.evaluate(n => (window as any).__fog.tick(n), Math.floor((9.5 - t) * 60))).toBe('result');
     expect(await page.evaluate(() => (window as any).__fog.tick(0.6 * 60))).toBe('attract');
     expect((await st(page)).score).toBe(0);
+  });
+
+  // the staff combo's Shift answers "Still playing?" as any key does; that press must not outlive the combo's reset
+  // and start a session on the attract loop (or skip the next intro). All in one task, so no frame acts in between.
+  test('the staff combo on "Still playing?" leaves no press behind', async ({ page }) => {
+    await idleLevel(page);
+    const s = await page.evaluate(async () => {
+      const f = (window as any).__fog;
+      const key = (type: string, code: string, k: string) => window.dispatchEvent(new KeyboardEvent(type, { code, key: k, shiftKey: true }));
+      key('keydown', 'ShiftLeft', 'Shift');
+      for (let i = 0; i < 2; i++) { key('keydown', 'KeyR', 'R'); key('keyup', 'KeyR', 'R'); }
+      key('keyup', 'ShiftLeft', 'Shift');
+      f.tick(0);
+      await new Promise(r => setTimeout(r, 300));   // a session started by a stray press would be in its intro now
+      return f.state();
+    });
+    expect([s.state, s.sessions]).toEqual(['attract', 1]);
   });
 
   test('any key continues the run where it was', async ({ page }) => {
@@ -457,8 +598,9 @@ test.describe('still playing? after a tap that only started the level', () => {
   });
 });
 
-// attract -> three levels -> initials on the film-capture clock, nobody steering; the clock stays frozen there, so the
-// 30 s signing countdown waits while the test presses (presses are still answered every animation frame)
+// attract -> three levels -> initials on the film-capture clock, nobody steering, then 0.6 s more so the screen hears
+// presses (it ignores them for its first 0.5 s); the clock stays frozen there, so the 30 s signing countdown waits
+// while the test presses (presses are still answered every animation frame)
 async function toInitials(page: Page) {
   await page.goto('/');
   await waitState(page, 'attract', 30000);
@@ -472,9 +614,11 @@ async function toInitials(page: Page) {
       if (now.state === 'result' && now.stateT > 1) { f.press('ArrowRight'); f.release('ArrowRight'); }
       f.tick(30);
     }
+    if (f.state().state === 'initials') f.tick(36);
     return f.state();
   });
   expect(s.state).toBe('initials');
+  expect(s.stateT).toBeGreaterThan(0.5);
   expect(s.initials).toBe('AAA');
 }
 

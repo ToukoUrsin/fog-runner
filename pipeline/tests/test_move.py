@@ -59,6 +59,12 @@ def blob(i0, i1, j0, j1):
     """The room with walk cells i0..i1 x j0..j1 (inclusive) blocked."""
     return room(lambda i, j: ~((i >= i0) & (i <= i1) & (j >= j0) & (j <= j1)))
 
+def test_a_diagonal_onto_a_narrow_block_goes_over_its_short_end():
+    # Task 21: the axis part that gains more along the diagonal first; tests/engine.test.ts 'diagonals slide' checks the same case
+    p = hold(blob(51, 52, 40, 60), (5305, 6105), (-1, -1), 60)
+    assert p[0] < 5100 and p[1] < 6000
+    assert p == pytest.approx([4756.467424686916, 5763.467424686916], abs=1e-6)
+
 def frames_past(w, start, x, frames, heading=(1.0, 0.0)):
     """Frames of holding the heading until the light is past x (or -1); every frame on open floor, at most one step."""
     lib.set_walk(w)
