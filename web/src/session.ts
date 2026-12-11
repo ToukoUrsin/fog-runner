@@ -23,6 +23,4 @@ export function runLine(levels: number, medianSeconds: number): string {
   const min = Math.floor(halves / 2), half = halves % 2 === 1;
   const about = halves <= 2 ? 'about a minute' : `about ${min}${half ? '½' : ''} minutes`;
   return `${COUNT[levels] ?? String(levels)} levels · ${about}`;
-} minutes`;
-  return `${COUNT[levels] ?? String(levels)} levels · ${about}`;
 }
