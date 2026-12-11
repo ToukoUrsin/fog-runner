@@ -1,0 +1,89 @@
+// Where to go: the intro shows the runner and the goal together, then lands on the follow camera; the arrow sits on
+// the screen's edge and points at an off-screen goal; the vignette is light at level start.
+import { describe, it, expect } from 'vitest';
+import { introCam, frameBoth, followCam, blendCam, edgeArrow, vignetteStrength, FRAME_BOX, FRAME_S, EASE_S, ARROW_BOX, FOLLOW_SPAN } from '../web/src/guide';
+import { toScreen, W, H, Box } from '../web/src/render';
+
+const inside = ([x, y]: [number, number], [x0, y0, x1, y1]: Box, slack = 1e-6) =>
+  x >= x0 - slack && x <= x1 + slack && y >= y0 - slack && y <= y1 + slack;
+
+describe('the intro camera', () => {
+  const runner: [number, number] = [2000, 2500], goal: [number, number] = [6500, 5000];
+
+  it('first frames the runner and the goal together, below the intro text', () => {
+    for (const t of [0, 1, FRAME_S]) {
+      const c = introCam(runner, goal, t);
+      expect(inside(toScreen(c, ...runner), FRAME_BOX), `runner at ${t} s`).toBe(true);
+      expect(inside(toScreen(c, ...goal), FRAME_BOX), `goal at ${t} s`).toBe(true);
+    }
+  });
+
+  it('frames both even from opposite corners of the map', () => {
+    const a: [number, number] = [600, 600], b: [number, number] = [14400, 14400];
+    const c = frameBoth(a, b);
+    expect(inside(toScreen(c, ...a), FRAME_BOX, 1e-3)).toBe(true);
+    expect(inside(toScreen(c, ...b), FRAME_BOX, 1e-3)).toBe(true);
+  });
+
+  it('never zooms in closer than the play camera, even when the goal is next to the runner', () => {
+    expect(frameBoth(runner, [2100, 2600]).span).toBe(FOLLOW_SPAN);
+  });
+
+  it('then lands on the follow camera before the level starts, and eases there without jumps', () => {
+    const end = introCam(runner, goal, FRAME_S + EASE_S), follow = followCam(...runner);
+    expect(end.cx).toBeCloseTo(follow.cx, 6); expect(end.cy).toBeCloseTo(follow.cy, 6); expect(end.span).toBeCloseTo(follow.span, 6);
+    let last = introCam(runner, goal, FRAME_S);
+    for (let t = FRAME_S; t <= FRAME_S + EASE_S; t += 1 / 60) {
+      const c = introCam(runner, goal, t);
+      expect(Math.hypot(c.cx - last.cx, c.cy - last.cy)).toBeLessThan(200);
+      expect(Math.abs(Math.log(c.span / last.span))).toBeLessThan(0.05);
+      last = c;
+    }
+  });
+
+  it('keeps the follow camera inside the map near its edges', () => {
+    const c = followCam(100, 14900);
+    expect(c.cx).toBeGreaterThan(100); expect(c.cy).toBeLessThan(14900);
+  });
+
+  it('blends cameras from one end to the other', () => {
+    const a = { cx: 0, cy: 0, span: 4000 }, b = { cx: 100, cy: 200, span: 16000 };
+    expect(blendCam(a, b, 0)).toEqual(a);
+    expect(blendCam(a, b, 1).span).toBeCloseTo(16000);
+    expect(blendCam(a, b, 0.5).span).toBeCloseTo(8000);
+  });
+});
+
+describe('the goal arrow', () => {
+  it('is not drawn while the goal is on the screen', () => {
+    expect(edgeArrow([W / 2, H / 2])).toBeNull();
+    expect(edgeArrow([5, H - 5])).toBeNull();
+  });
+
+  it('sits on the edge of its box, on the goal side, and points at the goal', () => {
+    for (const p of [[W + 900, H / 2], [-400, 100], [W / 2, -2000], [W / 2 + 300, H + 50], [-3000, H + 3000]] as [number, number][]) {
+      const a = edgeArrow(p)!;
+      expect(a, `goal at ${p}`).not.toBeNull();
+      const [x0, y0, x1, y1] = ARROW_BOX;
+      expect(inside([a.x, a.y], ARROW_BOX)).toBe(true);
+      const onEdge = [Math.abs(a.x - x0), Math.abs(a.x - x1), Math.abs(a.y - y0), Math.abs(a.y - y1)].some(d => d < 1e-6);
+      expect(onEdge, `arrow at ${a.x},${a.y}`).toBe(true);
+      const toGoal = Math.atan2(p[1] - a.y, p[0] - a.x);
+      expect(Math.abs(Math.atan2(Math.sin(toGoal - a.angle), Math.cos(toGoal - a.angle)))).toBeLessThan(1e-6);
+    }
+  });
+
+  it('points right for a goal off the right edge and up for one above the screen', () => {
+    expect(edgeArrow([W + 500, (ARROW_BOX[1] + ARROW_BOX[3]) / 2])!.angle).toBeCloseTo(0);
+    expect(edgeArrow([(ARROW_BOX[0] + ARROW_BOX[2]) / 2, -500])!.angle).toBeCloseTo(-Math.PI / 2);
+  });
+});
+
+describe('the vignette at level start', () => {
+  it('starts light and comes up to full strength within a few seconds', () => {
+    expect(vignetteStrength(0)).toBeLessThan(0.5);
+    expect(vignetteStrength(1)).toBeGreaterThan(vignetteStrength(0));
+    expect(vignetteStrength(3)).toBe(1);
+    expect(vignetteStrength(60)).toBe(1);
+  });
+});

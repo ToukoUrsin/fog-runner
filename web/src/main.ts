@@ -1,5 +1,5 @@
-import { LevelData, EventData, Run, Walk, FPS, RC, MAPN } from './engine';
-import { W, H, COL, FONT, Cam, Box, Project, drawMap, drawWorld, drawFan, drawBump, drawSlabLabels, drawSlabYou, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize } from './render';
+import { LevelData, EventData, Run, Walk, FPS, RC } from './engine';
+import { W, H, COL, FONT, Cam, Box, Project, drawMap, drawWorld, drawFan, drawBump, drawSlabLabels, drawSlabYou, drawGoalArrow, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize } from './render';
 import { Slab, createSlab, PUCK_H } from './slab';
 import { sfx, unlock, startDrone, stopDrone } from './audio';
 import { Dir, PadInput, readPads } from './pad';
@@ -11,7 +11,8 @@ import { Route, replayRoute } from './route';
 import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard } from './scores';
 import { cacheForOffline } from './offline';
 import { lesson, clockAt } from './lesson';
-import { startView, guarded, verdict, VIEW_KEY } from './speed';
+import { startView, guarded, verdict as speedVerdict, VIEW_KEY } from './speed';
+import { introCam, followCam, blendCam, edgeArrow, vignetteStrength } from './guide';
 
 type IndexEntry = { id: string; tier: number; title: string };
 type State = 'loading' | 'attract' | 'intro' | 'play' | 'result' | 'final' | 'initials' | 'unsigned' | 'board';
@@ -105,7 +106,7 @@ function startSlab() {
 function watchSpeed(ms: number) {
   if (!slab || !slabFrames || (state !== 'attract' && state !== 'play')) return;
   slabFrames.push(ms);
-  const v = verdict(slabFrames);
+  const v = speedVerdict(slabFrames);
   if (v) slabFrames = null;
   if (v === 'slow') goFlat();
 }
@@ -140,7 +141,7 @@ function startLevel() {
   touched = false;
   shownRoute = null;
   bump = null;
-  cam = { cx: run.x, cy: run.y, span: 15600 };
+  cam = introCam([run.x, run.y], run.L.goal, 0);
   acc = 0;
   go('intro');
 }
@@ -365,15 +366,9 @@ function update(dt: number) {
   if ((state === 'intro' && idleT > IDLE_S * 2) || (state === 'result' && idleT > IDLE_S + 12) || (state === 'board' && stateT > IDLE_S)) {
     go('attract');
   }
-  // camera
-  if (state === 'play' || state === 'intro') {
-    const target: Cam = { cx: run!.x, cy: run!.y, span: state === 'intro' ? 15600 - Math.min(1, stateT / 3.5) * (15600 - 7600) : 7600 };
-    const k = state === 'intro' ? 1 : 1 - Math.pow(0.02, dt);
-    cam = { cx: cam.cx + (target.cx - cam.cx) * k, cy: cam.cy + (target.cy - cam.cy) * k, span: target.span };
-    const half = cam.span / 2 * (W / H);
-    cam.cx = Math.max(half * 0.55, Math.min(MAPN - half * 0.55, cam.cx));
-    cam.cy = Math.max(cam.span * 0.3, Math.min(MAPN - cam.span * 0.3, cam.cy));
-  }
+  // camera (guide.ts): the intro frames the runner and the goal, then eases into the follow camera play keeps
+  if (state === 'intro') cam = introCam([run!.x, run!.y], run!.L.goal, stateT);
+  if (state === 'play') cam = blendCam(cam, followCam(run!.x, run!.y), 1 - Math.pow(0.02, dt));
 }
 
 // ---------- the route that existed ----------
@@ -566,8 +561,8 @@ function drawIntro() {
     drawWorld(g, cam, r, 0, { circles: stateT > 1.5, runner: [r.x, r.y], avoid: [INTRO_BAND, INTRO_PROMPT] });
     drawFan(g, cam, r, r.x, r.y, stateT);
   }
-  vignette(g, 0);
-  g.fillStyle = `rgba(3,5,10,${Math.max(0, 0.75 - stateT * 0.12).toFixed(3)})`; g.fillRect(0, 0, W, H);
+  vignette(g, 0, vignetteStrength(0));
+  g.fillStyle = `rgba(3,5,10,${Math.max(0, 0.45 - stateT * 0.3).toFixed(3)})`; g.fillRect(0, 0, W, H);
   const band = g.createLinearGradient(0, 130, 0, 460);
   band.addColorStop(0, 'rgba(3,5,10,0)'); band.addColorStop(0.2, 'rgba(3,5,10,0.82)'); band.addColorStop(0.8, 'rgba(3,5,10,0.82)'); band.addColorStop(1, 'rgba(3,5,10,0)');
   g.fillStyle = band; g.fillRect(0, 130, W, 330);
@@ -601,7 +596,8 @@ function drawPlay() {
     drawBump(g, cam, bump, t);
   }
   const m = nearestMargin(r);
-  vignette(g, Math.max(0, Math.min(1, 1 - m / 900)));
+  vignette(g, Math.max(0, Math.min(1, 1 - m / 900)), vignetteStrength(r.t));
+  goalArrow(L);
   hudLevel(L, clockAt(L, r.t));
   const left = Math.max(0, L.dur - r.t);
   panel(g, W - 330, 26, 302, 150);
@@ -630,6 +626,12 @@ function drawStick(f: { x0: number; y0: number; x: number; y: number }) {
 function canvasAt(px: number, py: number): [number, number] {
   const b = cv.getBoundingClientRect();
   return [(px - b.left) * W / b.width, (py - b.top) * H / b.height];
+}
+// the goal off the screen: a gold arrow at the edge pointing to it, with its name
+function goalArrow(L: LevelData) {
+  const at = slab ? onSlab(L.goal[0], L.goal[1], 0) : toScreen(cam, L.goal[0], L.goal[1]);
+  const a = edgeArrow(at);
+  if (a) drawGoalArrow(g, a.x, a.y, a.angle, goalLabel(L));
 }
 // frozen at the end of the level: every actor where it stood, the paths up to that moment
 function drawResult() {

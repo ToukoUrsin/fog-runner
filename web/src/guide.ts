@@ -1,0 +1,68 @@
+// Where to go. The intro card first frames the runner and the goal together, in the screen area between the intro's
+// text band and its prompt, then eases into the follow camera before the level starts. In play, while the goal is off
+// the screen, a gold arrow at the screen's edge points to it. At level start the red vignette is light, so the first
+// frame reads: you, the goal's direction, the walls. Pure: main.ts and render.ts draw what these return.
+import { W, H, Cam, Box } from './render';
+import { MAPN } from './engine';
+
+type Pt = [number, number];
+export const FOLLOW_SPAN = 7600;           // the play camera: map units across the screen height
+export const FRAME_BOX: Box = [140, 480, W - 140, 900];   // screen area the intro frames both in (below its text band)
+export const FRAME_S = 2.2;                // intro seconds with both in frame
+export const EASE_S = 1.8;                 // then this long to ease into the follow camera
+export const ARROW_BOX: Box = [300, 230, W - 90, H - 110];   // the arrow runs on this box's edge, clear of the HUD
+const CALM_S = 3;                          // seconds of play over which the vignette comes up to full strength
+const CALM_MIN = 0.35;                     // its strength at the very start
+
+// the play camera on the runner, kept from showing much past the map's edges
+export function followCam(x: number, y: number, span = FOLLOW_SPAN): Cam {
+  const half = span / 2 * (W / H);
+  return {
+    cx: Math.max(half * 0.55, Math.min(MAPN - half * 0.55, x)),
+    cy: Math.max(span * 0.3, Math.min(MAPN - span * 0.3, y)),
+    span,
+  };
+}
+
+// a camera that puts both points inside `box` on the screen, with their midpoint at its centre, never closer than play
+export function frameBoth(a: Pt, b: Pt, box: Box = FRAME_BOX): Cam {
+  const [x0, y0, x1, y1] = box;
+  const span = Math.max(FOLLOW_SPAN, Math.abs(a[1] - b[1]) * H / (y1 - y0), Math.abs(a[0] - b[0]) * H / (x1 - x0));
+  const s = H / span;
+  return {
+    cx: (a[0] + b[0]) / 2 - ((x0 + x1) / 2 - W / 2) / s,
+    cy: (a[1] + b[1]) / 2 + ((y0 + y1) / 2 - H / 2) / s,
+    span,
+  };
+}
+
+// the intro camera at t seconds into the card: both in frame, then eased into the follow camera
+export function introCam(runner: Pt, goal: Pt, t: number): Cam {
+  const k = smooth((t - FRAME_S) / EASE_S);
+  return blendCam(frameBoth(runner, goal), followCam(runner[0], runner[1]), k);
+}
+
+// k = 0: a, k = 1: b; the span blends geometrically, so the zoom reads steady
+export function blendCam(a: Cam, b: Cam, k: number): Cam {
+  return { cx: a.cx + (b.cx - a.cx) * k, cy: a.cy + (b.cy - a.cy) * k, span: a.span * Math.pow(b.span / a.span, k) };
+}
+
+export interface Arrow { x: number; y: number; angle: number }   // screen point, and the direction it points (radians)
+// the arrow to a goal drawn at screen point p: null while p is on the screen, else where the line from the box's
+// centre to p leaves `box`
+export function edgeArrow(p: Pt, box: Box = ARROW_BOX): Arrow | null {
+  if (p[0] >= 0 && p[0] <= W && p[1] >= 0 && p[1] <= H) return null;
+  const [x0, y0, x1, y1] = box;
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, dx = p[0] - cx, dy = p[1] - cy;
+  const tx = dx ? ((dx > 0 ? x1 : x0) - cx) / dx : Infinity, ty = dy ? ((dy > 0 ? y1 : y0) - cy) / dy : Infinity;
+  const t = Math.min(tx, ty);
+  return { x: cx + dx * t, y: cy + dy * t, angle: Math.atan2(dy, dx) };
+}
+
+// the vignette's strength t seconds into play: light at the start, full after CALM_S
+export function vignetteStrength(t: number) { return 1 - (1 - CALM_MIN) * (1 - smooth(t / CALM_S)); }
+
+function smooth(x: number) {
+  const k = Math.max(0, Math.min(1, x));
+  return k * k * (3 - 2 * k);
+}

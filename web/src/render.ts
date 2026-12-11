@@ -294,11 +294,33 @@ export function drawFan(g: CanvasRenderingContext2D, c: Cam, run: Run, x: number
   g.fillText('YOU', sx, sy + rr * 2.6 + 14);
 }
 
-export function vignette(g: CanvasRenderingContext2D, danger: number) {
-  // danger 0..1: red edge glow when an enemy's sight is close
+export function vignette(g: CanvasRenderingContext2D, danger: number, strength = 1) {
+  // danger 0..1: red edge glow when an enemy's sight is close; strength 0..1 scales the whole edge (light at level start)
   const gr = g.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, H * 0.95);
-  gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, `rgba(${Math.round(40 + 200 * danger)},10,20,${(0.55 + 0.35 * danger).toFixed(3)})`);
+  gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, `rgba(${Math.round(40 + 200 * danger)},10,20,${((0.55 + 0.35 * danger) * strength).toFixed(3)})`);
   g.fillStyle = gr; g.fillRect(0, 0, W, H);
+}
+
+// the goal off the screen: a gold arrow at (x, y) pointing along angle, its name just inside it
+const ARROW_LEN = 46, ARROW_W = 30, ARROW_LABEL = 30;
+export function drawGoalArrow(g: CanvasRenderingContext2D, x: number, y: number, angle: number, label: string) {
+  const ux = Math.cos(angle), uy = Math.sin(angle);
+  g.beginPath();
+  g.moveTo(x + ux * ARROW_LEN / 2, y + uy * ARROW_LEN / 2);
+  g.lineTo(x - ux * ARROW_LEN / 2 - uy * ARROW_W / 2, y - uy * ARROW_LEN / 2 + ux * ARROW_W / 2);
+  g.lineTo(x - ux * ARROW_LEN / 4, y - uy * ARROW_LEN / 4);
+  g.lineTo(x - ux * ARROW_LEN / 2 + uy * ARROW_W / 2, y - uy * ARROW_LEN / 2 - ux * ARROW_W / 2);
+  g.closePath();
+  g.lineJoin = 'round'; g.lineWidth = 6; g.strokeStyle = 'rgba(3,6,12,0.85)'; g.stroke();
+  g.fillStyle = COL.gold; g.fill();
+  g.font = `800 ${ARROW_LABEL}px ${FONT.ui}`;
+  const w = g.measureText(label).width;
+  // inward from the arrow, far enough along the way back that the whole name clears it
+  const back = ARROW_LEN / 2 + 14 + Math.abs(ux) * w / 2 + Math.abs(uy) * ARROW_LABEL / 2;
+  const lx = x - ux * back, ly = y - uy * back + ARROW_LABEL / 3;
+  g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+  g.lineWidth = 5; g.strokeText(label, lx, ly);
+  g.fillText(label, lx, ly);
 }
 
 // the minimap's panel: the map, and under it the legend for the red
