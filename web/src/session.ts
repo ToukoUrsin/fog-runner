@@ -2,9 +2,10 @@
 // adds them to the play time of headless bot sessions. scripts/runlength.mjs imports this file as it is (Node type
 // stripping): types only, no TypeScript-only syntax and no imports.
 
-export const INTRO_S = 4.5;       // the intro counts down and starts the level by itself (a bot waits for it)
+export const INTRO_S = 3;         // the intro counts down and starts the level by itself; a press starts it at once
+                                  // (a bot never presses: it waits the whole intro)
 export const RESULT_PRESS_S = 3;  // a fan presses for the next level about 3 s into the result screen
-export const FINAL_S = 3;         // the final score, then the initials screen by itself
+export const FINAL_S = 2;         // the final score, then the initials screen by itself
 export const INITIALS_S = 12;     // a fan picks three letters
 
 // one session: each level's intro, play (seconds until it ended, the wait before the first move included) and

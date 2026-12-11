@@ -28,7 +28,7 @@ async function operatorCombo(page: Page, holdMs = 0) {
 // attract -> three levels, played with the keys, up to the final screen. Driven by the screen the game shows, not by
 // a count of levels: at 30x one frame is up to 3 s of game time, so an arrow can land on the frame after a screen
 // moved on by itself (result -> intro -> play) and start the next level early, as a real press at that moment would.
-// The final screen lasts 3 s of game time, a single slow frame at 30x (software WebGL in the slab view), so a poll
+// The final screen lasts 2 s of game time, a single slow frame at 30x (software WebGL in the slab view), so a poll
 // may never see it: the session's levels are over once the final or the initials screen shows.
 const ARROWS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 const LEVELS_OVER = ['final', 'initials'];
@@ -299,6 +299,41 @@ test.describe('result prompt', () => {
   });
 });
 
+// the intro card is skippable: the first press starts the level, and an arrow tap moves the light even once released
+test.describe('intro press', () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+  test('an arrow on the intro card starts play at once and moves the light that way', async ({ page }) => {
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    await tap(page);
+    await waitState(page, 'intro');
+    const s = await page.evaluate(() => {
+      const f = (window as any).__fog;
+      f.manual(true);
+      f.tick(1);
+      const intro = f.state();
+      const r = f.run();
+      const from = [r.x, r.y];
+      // the arrow toward the goal, so a wall at the start is unlikely to block the step
+      const [gx, gy] = [r.L.goal[0] - r.x, r.L.goal[1] - r.y];
+      const key = Math.abs(gx) > Math.abs(gy) ? (gx > 0 ? 'ArrowRight' : 'ArrowLeft') : (gy > 0 ? 'ArrowUp' : 'ArrowDown');
+      f.press(key); f.release(key);   // a tap: released before the level's first engine frame
+      const started = f.state();
+      f.tick(4);                      // two engine frames at 30 fps
+      const to = [f.run().x, f.run().y];
+      f.tick(30);
+      const later = [f.run().x, f.run().y];
+      return { intro, started, from, to, later, goal: r.L.goal };
+    });
+    const dist = (p: number[]) => Math.hypot(s.goal[0] - p[0], s.goal[1] - p[1]);
+    expect(s.intro.state).toBe('intro');
+    expect(s.intro.stateT, 'pressed long before the intro would end').toBeLessThan(0.1);
+    expect(s.started.state).toBe('play');
+    expect(dist(s.to), 'the tap moved the light toward the goal').toBeLessThan(dist(s.from));
+    expect(s.later, 'one step for one tap, then it stays').toEqual(s.to);
+  });
+});
+
 // a level that ends with no input at all asks first; the film-capture clock makes the countdown exact
 test.describe('still playing?', () => {
   test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
@@ -478,7 +513,7 @@ test.describe('gamepad', () => {
 
     await page.waitForFunction(() => (window as any).__fog.state().stateT > 0.7);
     await padTap(page, PAD_RIGHT);              // the d-pad is an arrow
-    await waitState(page, 'play', 2000);        // well before the intro's own start at 4.5 s
+    await waitState(page, 'play', 2000);        // well before the intro's own start at 3 s
     expect((await st(page)).level).toBe(0);
 
     // a stick nudge inside the 0.4 dead zone does not move the light
