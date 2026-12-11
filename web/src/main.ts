@@ -13,6 +13,7 @@ import { Route, replayRoute } from './route';
 import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard } from './scores';
 import { cacheForOffline } from './offline';
 import { lesson, clockAt } from './lesson';
+import { INTRO_S, FINAL_S, runLine } from './session';
 
 type IndexEntry = { id: string; tier: number; title: string };
 type State = 'loading' | 'attract' | 'intro' | 'play' | 'result' | 'final' | 'initials' | 'unsigned' | 'board';
@@ -28,8 +29,6 @@ const SLAB_TILT = Math.PI / 6;   // play and intro: 30 degrees from straight dow
 const ORBIT = Math.PI * 2 / 150;  // attract: one slow turn every 150 s
 let slab: Slab | null = null;
 const IDLE_S = 10;
-const INTRO_S = 4.5;      // the intro counts down and starts the level by itself
-const FINAL_S = 3;        // the final score, then the initials screen by itself
 const SIGN_S = 30;        // the initials screen signs (or gives up) after this long without a press
 const UNSIGNED_S = 2;
 
@@ -532,6 +531,8 @@ function drawSlab(c: Cam, tilt: number, yaw: number, r: Run, t: number, circles:
   slab!.render({ cam: c, tilt, yaw, run: r, t, circles, runner, pulse });
 }
 const onSlab: Project = (x, y, z) => slab!.project(x, y, z);
+// how long a session takes, from the median measured by scripts/runlength.mjs (numbers.json, read at build time)
+const RUN_LINE = __RUN_MEDIAN_S__ === null ? '' : runLine(LEVELS_PER_RUN, __RUN_MEDIAN_S__);
 function drawAttract() {
   const r = attractRun!;
   const c: Cam = { cx: 7500, cy: 7500, span: 15600 };
@@ -541,6 +542,7 @@ function drawAttract() {
   g.fillStyle = 'rgba(3,5,10,0.55)'; g.fillRect(0, 0, W, H);
   text(g, 'FOG RUNNER', W / 2, 330, 150, COL.text, 800, 'center');
   text(g, 'Real Cloud9 games. Ten real pros. Stay unseen.', W / 2, 410, 40, COL.dim, 600, 'center');
+  if (RUN_LINE) text(g, RUN_LINE, W / 2, 470, 32, COL.goal, 700, 'center');
   if (Math.floor(stateT * 1.6) % 2 === 0) text(g, cue('PRESS ANY ARROW KEY', 'PRESS A OR ANY DIRECTION', 'TAP TO PLAY'), W / 2, 560, 46, COL.gold, 800, 'center');
   text(g, `Replaying: ${r.L.teams}, game ${r.L.game}, ${clockAt(r.L, r.t)}`, W / 2, 1040, 24, COL.faint, 500, 'center', FONT.mono);
   if (board.length) {
