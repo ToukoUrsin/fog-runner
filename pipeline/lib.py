@@ -214,6 +214,26 @@ def oracle(lvl, nstart=1, jit=0, seed=1, want_path=False, extra=0.0, erode=False
             path = [[int(b[0] - a[0]), int(b[1] - a[1])] for a, b in zip(cells, cells[1:])]
     return dict(n=len(S), winnable=wins, share=wins / max(1, len(S)), arrival=float(np.median(arr)) if arr else None, path=path, step_frames=7)
 
+def replay(start, path, step_frames=7):
+    """The light's position on every frame while it follows oracle moves, moved the way the game moves it
+    (SPEED / FPS per frame, diagonals normalised). Row f is frame f; row 0 is the start."""
+    st = SPEED / FPS
+    P = [np.array(start, float)]
+    for dx, dy in path:
+        h = np.array([dx, dy], float)
+        n = math.hypot(dx, dy)
+        if n:
+            h /= n
+        for _ in range(step_frames):
+            P.append(P[-1] + h * st)
+    return np.array(P)
+
+def path_arrival(start, goal, path, step_frames=7):
+    """Seconds until the replayed path is first inside the goal ring, counted as the game counts it; None if never."""
+    d = np.linalg.norm(replay(start, path, step_frames)[1:] - np.array(goal, float), axis=1)
+    inside = np.flatnonzero(d < GOALR)
+    return float((inside[0] + 1) / FPS) if len(inside) else None
+
 def wilson(k, n, z=1.96):
     if n == 0:
         return None

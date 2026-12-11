@@ -145,17 +145,21 @@ def scan_one(c):
     c = dict(c); c['casual48'] = r['rate']
     return c
 
+def shipped_oracle(lv):
+    """The winning path the game ships: 120 units of spare sight margin and a wall margin, so the replay is safe frame by frame."""
+    return oracle(lv, want_path=True, extra=120.0, erode=True)
+
 def final_one(c):
     lv = lvl_of(c)
     out = dict(c)
     cas = sim('greedy', lv, 400, 21)
     shp = sim('greedy', lv, 200, 22, sigma=0, margin=400, react=0.0)
     rnd = sim('random', lv, 400, 23)
-    orc = oracle(lv, want_path=True, extra=120.0, erode=True)
+    orc = shipped_oracle(lv)
     orj = oracle(lv, nstart=10, jit=150, seed=5)
     def pack(r):
         return None if r is None else dict(n=r['n'], wins=r['wins'], rate=round(r['rate'], 3), wilson95=wilson(r['wins'], r['n']), median_time_s=r['median_time'])
-    out.update(casual=pack(cas), sharp=pack(shp), random=pack(rnd), oracle=dict(exact_start=bool(orc['winnable']), arrival_s=orc['arrival']),
+    out.update(casual=pack(cas), sharp=pack(shp), random=pack(rnd), oracle=dict(exact_start=bool(orc['winnable'])),
                oracle_jitter=dict(n=orj['n'], winnable=orj['winnable']), oracle_path=orc['path'])
     return out
 
@@ -209,13 +213,16 @@ def export(c, G, S, Gm):
     opp = [n for tid, n in teams.items() if tid != fan_tid][0]
     fan_name = name(G, c['fan'])
     fanpath = [[round(t - t0, 2), int(x), int(y)] for (t, x, y) in G['pos'].get(c['fan'], []) if t0 <= t <= t0 + D + 1]
+    start, goal = [int(v) for v in c['start']], [int(v) for v in c['goal']]
+    # arrival as the game counts it: the first frame the replayed oracle path is inside the goal ring
+    arrival = path_arrival(start, goal, c['oracle_path']) if c['oracle_path'] else None
     return dict(id='%s-g%d-%s-%s-%s' % (G['series'], G['num'], clock(c['t0']).replace(':', ''), fan_name.lower().replace(' ', ''), c['goal_kind']), series=G['series'], game=G['num'],
                 event=s.get('event'), stage=s.get('stage'), date=(s.get('scheduled_start') or '')[:10], teams=s.get('teams'),
                 fan_team='Cloud9 Kia', opponent=opp, fan_side=fs, winner=teams.get(winner, winner), game_end=clock(G['end_t'] or 0),
                 clock_start=clock(t0), t0=t0, dur=D, kind=c['kind'], goal_kind=c['goal_kind'], fan=fan_name,
-                start=[int(c['start'][0]), int(c['start'][1])], goal=[int(c['goal'][0]), int(c['goal'][1])],
+                start=start, goal=goal,
                 moment=dict(t=round(c['t_m'] - t0, 2), clock=clock(c['t_m'])), players=players, towers=towers, events=ev, fan_path=fanpath,
-                stats=dict(casual=c['casual'], sharp=c['sharp'], random=c['random'], oracle=c['oracle'], oracle_jitter=c['oracle_jitter']),
+                stats=dict(casual=c['casual'], sharp=c['sharp'], random=c['random'], oracle=dict(c['oracle'], arrival_s=arrival), oracle_jitter=c['oracle_jitter']),
                 oracle_path=c['oracle_path'])
 
 if __name__ == '__main__':

@@ -1,46 +1,71 @@
 """Turns pipeline outputs into the game's data folder: map art from footprints, walk mask, chosen levels, index.json.
 Light numpy/PIL work; run it on drun with the out/ folder."""
-import json, glob, os, sys, shutil
+import json, os, sys
 import numpy as np
-from PIL import Image, ImageFilter
 
-OUT = 'out'; WEB = sys.argv[1] if len(sys.argv) > 1 else '../web/public/data'
-os.makedirs(WEB + '/levels', exist_ok=True)
+OUT = 'out'
+# the opening level is the real moment the film is about: 100 Thieves vs Cloud9 Kia, game 5, Blaber at 26:04
+FEATURED_SERIES, FEATURED_GAME = '2825047', 5
 
-# ---- map art: where pros walked, 1,741 games ----
-f = np.load(OUT + '/foot25.npy').astype(np.float64)          # [ix, iy]
-img = np.log1p(f).T[::-1]                                     # rows = y from the top
-img = img / np.percentile(img[img > 0], 99.5)
-img = np.clip(img, 0, 1)
-im = Image.fromarray((img * 255).astype(np.uint8), 'L').resize((1500, 1500), Image.BICUBIC)
-soft = np.asarray(im.filter(ImageFilter.GaussianBlur(3)), np.float64) / 255
-wide = np.asarray(im.filter(ImageFilter.GaussianBlur(14)), np.float64) / 255
-v = np.clip(0.75 * soft + 0.55 * wide, 0, 1)
-# dark on purpose: the players, the red sight and the gold light must be the brightest things on screen
-stops = [(0.0, (3, 5, 10)), (0.15, (6, 16, 26)), (0.4, (9, 40, 54)), (0.65, (16, 78, 96)), (0.85, (30, 120, 140)), (1.0, (70, 170, 190))]
-rgb = np.zeros(v.shape + (3,))
-for (a, ca), (b, cb) in zip(stops, stops[1:]):
-    m = (v >= a) & (v <= b)
-    t = ((v - a) / (b - a))[m][:, None]
-    rgb[m] = np.array(ca) * (1 - t) + np.array(cb) * t
-Image.fromarray(rgb.astype(np.uint8), 'RGB').save(WEB + '/map.png', optimize=True)
+def write_map(web):
+    """Map art: where pros walked, 1,741 games."""
+    from PIL import Image, ImageFilter
+    f = np.load(OUT + '/foot25.npy').astype(np.float64)          # [ix, iy]
+    img = np.log1p(f).T[::-1]                                     # rows = y from the top
+    img = img / np.percentile(img[img > 0], 99.5)
+    img = np.clip(img, 0, 1)
+    im = Image.fromarray((img * 255).astype(np.uint8), 'L').resize((1500, 1500), Image.BICUBIC)
+    soft = np.asarray(im.filter(ImageFilter.GaussianBlur(3)), np.float64) / 255
+    wide = np.asarray(im.filter(ImageFilter.GaussianBlur(14)), np.float64) / 255
+    v = np.clip(0.75 * soft + 0.55 * wide, 0, 1)
+    # dark on purpose: the players, the red sight and the gold light must be the brightest things on screen
+    stops = [(0.0, (3, 5, 10)), (0.15, (6, 16, 26)), (0.4, (9, 40, 54)), (0.65, (16, 78, 96)), (0.85, (30, 120, 140)), (1.0, (70, 170, 190))]
+    rgb = np.zeros(v.shape + (3,))
+    for (a, ca), (b, cb) in zip(stops, stops[1:]):
+        m = (v >= a) & (v <= b)
+        t = ((v - a) / (b - a))[m][:, None]
+        rgb[m] = np.array(ca) * (1 - t) + np.array(cb) * t
+    Image.fromarray(rgb.astype(np.uint8), 'RGB').save(web + '/map.png', optimize=True)
 
-# ---- walk mask ----
-w = np.load(OUT + '/walk100.npy').astype(np.uint8)            # [ix, iy]
-open(WEB + '/walk.bin', 'wb').write(w.tobytes())
+def write_walk(web):
+    w = np.load(OUT + '/walk100.npy').astype(np.uint8)            # [ix, iy]
+    open(web + '/walk.bin', 'wb').write(w.tobytes())
 
-# ---- levels ----
-num = json.load(open(OUT + '/levels_numbers.json'))
-chosen = []
-for L in num['levels']:
-    st = L['stats']
-    if not st['oracle']['exact_start']:
-        continue
-    r = st['casual']['rate']
-    tier = 1 if 0.55 <= r <= 0.9 else 2 if 0.30 <= r < 0.55 else 3 if 0.08 <= r < 0.30 else 0
-    if tier:
-        chosen.append(dict(id=L['id'], tier=tier, title='%s G%d %s' % (L['teams'], L['game'], L['clock_start']), casual=r, kind=L['kind'], series=L['series']))
-def ship(lid):
+def tier_of(rate):
+    """1 easy, 2 medium, 3 hard by the casual bot's win rate; 0 = too easy or too hard to ship."""
+    return 1 if 0.55 <= rate <= 0.9 else 2 if 0.30 <= rate < 0.55 else 3 if 0.08 <= rate < 0.30 else 0
+
+def exact_start(L):
+    """The oracle won from exactly where the pro stood, so the shipped winning path is real."""
+    return bool(L['stats']['oracle']['exact_start'])
+
+def choose_levels(levels):
+    chosen = []
+    for L in levels:
+        if not exact_start(L):
+            continue
+        r = L['stats']['casual']['rate']
+        tier = tier_of(r)
+        if tier:
+            chosen.append(dict(id=L['id'], tier=tier, title='%s G%d %s' % (L['teams'], L['game'], L['clock_start']), casual=r, kind=L['kind'], series=L['series']))
+    return chosen
+
+def featured_pick(levels, override=None):
+    """override (FEATURED=<level id>) wins if its oracle started exactly at the pro; else the hardest-but-fair level of that game 5."""
+    if override:
+        if not any(L['id'] == override and exact_start(L) for L in levels):
+            raise ValueError('FEATURED=%s is not a level with an exact-start oracle win' % override)
+        return override
+    feat = [L for L in levels if L['series'] == FEATURED_SERIES and L['game'] == FEATURED_GAME and exact_start(L)
+            and 0.12 <= L['stats']['casual']['rate'] <= 0.4 and L['stats']['random']['rate'] < 0.1]
+    feat.sort(key=lambda L: abs(L['stats']['casual']['rate'] - 0.25))
+    return feat[0]['id'] if feat else None
+
+def build_index(chosen, featured):
+    levels = [c for c in chosen if c['id'] != featured] if featured else chosen
+    return dict(levels=levels, featured=featured, attract=featured or (levels[0]['id'] if levels else None))
+
+def ship(lid, web):
     """Copy one level into the game, dropping repeated event lines (GRID can report one objective twice)."""
     L = json.load(open(OUT + '/levels/%s.json' % lid))
     seen, ev = set(), []
@@ -49,19 +74,22 @@ def ship(lid):
         if k not in seen:
             seen.add(k); ev.append(e)
     L['events'] = ev
-    json.dump(L, open(WEB + '/levels/%s.json' % lid, 'w'), separators=(',', ':'))
+    json.dump(L, open(web + '/levels/%s.json' % lid, 'w'), separators=(',', ':'))
 
-for c in chosen:
-    ship(c['id'])
-# the opening level is the real moment the film is about: 100 Thieves vs Cloud9 Kia, game 5, Blaber at 26:04
-# (FEATURED=<level id> overrides; else the hardest-but-fair level of that game 5)
-feat = [L for L in num['levels'] if L['series'] == '2825047' and L['game'] == 5 and L['stats']['oracle']['exact_start']
-        and 0.12 <= L['stats']['casual']['rate'] <= 0.4 and L['stats']['random']['rate'] < 0.1]
-feat.sort(key=lambda L: abs(L['stats']['casual']['rate'] - 0.25))
-featured = os.environ.get('FEATURED') or (feat[0]['id'] if feat else None)
-if featured:
-    ship(featured)
-    chosen = [c for c in chosen if c['id'] != featured]
-att = featured or (chosen[0]['id'] if chosen else None)
-json.dump(dict(levels=chosen, featured=featured, attract=att), open(WEB + '/index.json', 'w'), indent=1)
-print('levels', len(chosen), {t: sum(1 for c in chosen if c['tier'] == t) for t in (1, 2, 3)})
+def main(web):
+    os.makedirs(web + '/levels', exist_ok=True)
+    write_map(web)
+    write_walk(web)
+    num = json.load(open(OUT + '/levels_numbers.json'))
+    chosen = choose_levels(num['levels'])
+    for c in chosen:
+        ship(c['id'], web)
+    featured = featured_pick(num['levels'], os.environ.get('FEATURED'))
+    if featured:
+        ship(featured, web)
+    index = build_index(chosen, featured)
+    json.dump(index, open(web + '/index.json', 'w'), indent=1)
+    print('levels', len(index['levels']), {t: sum(1 for c in index['levels'] if c['tier'] == t) for t in (1, 2, 3)})
+
+if __name__ == '__main__':
+    main(sys.argv[1] if len(sys.argv) > 1 else '../web/public/data')

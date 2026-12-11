@@ -5,8 +5,10 @@ npm install --no-audit --no-fund >/dev/null 2>&1 || npm install --no-audit --no-
 npm run typecheck
 npm run build
 npm run build:test
-# the scoreboard server needs no GRID data, so its tests always run
+# the scoreboard server and the pipeline tests need no GRID data, so they always run
 npx vitest run tests/server.test.ts
+python3 -m pip install -q pytest numpy >/dev/null 2>&1 || true
+python3 -m pytest -q pipeline/tests
 if [ -f web/public/data/index.json ]; then
   npx vitest run
   if [ "${E2E:-1}" = "1" ]; then

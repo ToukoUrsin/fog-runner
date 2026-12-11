@@ -1,0 +1,65 @@
+"""Tier rules and the featured pick in publish.py, on made-up level summaries (no GRID data)."""
+import pytest
+import publish
+
+def summary(lid, casual, rnd=0.05, exact=True, series='2754509', game=1):
+    return dict(id=lid, series=series, game=game, teams='A vs B', clock_start='12:34', kind='catch',
+                stats=dict(casual=dict(rate=casual), random=dict(rate=rnd), oracle=dict(exact_start=exact, arrival_s=10.0)))
+
+def game5(lid, casual, rnd=0.05, exact=True):
+    return summary(lid, casual, rnd, exact, publish.FEATURED_SERIES, publish.FEATURED_GAME)
+
+@pytest.mark.parametrize('rate, tier', [
+    (0.95, 0), (0.9, 1), (0.7, 1), (0.55, 1),
+    (0.549, 2), (0.4, 2), (0.30, 2),
+    (0.299, 3), (0.15, 3), (0.08, 3),
+    (0.079, 0), (0.0, 0),
+])
+def test_tier_by_casual_rate(rate, tier):
+    assert publish.tier_of(rate) == tier
+
+def test_chosen_levels_carry_their_tier_and_drop_the_rest():
+    chosen = publish.choose_levels([summary('easy', 0.7), summary('mid', 0.4), summary('hard', 0.1),
+                                    summary('trivial', 0.95), summary('impossible', 0.02)])
+    assert [(c['id'], c['tier']) for c in chosen] == [('easy', 1), ('mid', 2), ('hard', 3)]
+    assert chosen[0]['title'] == 'A vs B G1 12:34'
+
+def test_a_level_without_an_exact_start_oracle_win_is_never_chosen():
+    assert publish.choose_levels([summary('lucky', 0.4, exact=False)]) == []
+
+def test_featured_is_the_game5_level_nearest_a_quarter_casual_rate():
+    levels = [game5('g5-a', 0.38), game5('g5-b', 0.27), game5('g5-c', 0.13), summary('other', 0.25)]
+    assert publish.featured_pick(levels) == 'g5-b'
+
+@pytest.mark.parametrize('level', [
+    game5('too-easy', 0.41), game5('too-hard', 0.11),
+    game5('random-walk-wins', 0.25, rnd=0.1),
+    summary('other-game', 0.25),
+])
+def test_featured_rules_exclude(level):
+    assert publish.featured_pick([level]) is None
+
+def test_featured_never_lacks_an_exact_start():
+    levels = [game5('jittered-only', 0.25, exact=False), game5('real', 0.38)]
+    assert publish.featured_pick(levels) == 'real'
+    assert publish.featured_pick([game5('jittered-only', 0.25, exact=False)]) is None
+
+def test_override_must_have_an_exact_start():
+    levels = [summary('ok', 0.4), summary('lucky', 0.4, exact=False)]
+    assert publish.featured_pick(levels, 'ok') == 'ok'
+    with pytest.raises(ValueError):
+        publish.featured_pick(levels, 'lucky')
+    with pytest.raises(ValueError):
+        publish.featured_pick(levels, 'missing')
+
+def test_index_moves_the_featured_level_out_of_the_tiers():
+    levels = [summary('easy', 0.7), game5('g5', 0.25)]
+    chosen = publish.choose_levels(levels)
+    index = publish.build_index(chosen, publish.featured_pick(levels))
+    assert index['featured'] == 'g5' and index['attract'] == 'g5'
+    assert [c['id'] for c in index['levels']] == ['easy']
+
+def test_index_without_a_featured_level_attracts_with_the_first_level():
+    index = publish.build_index(publish.choose_levels([summary('easy', 0.7)]), None)
+    assert index['featured'] is None and index['attract'] == 'easy'
+    assert [c['id'] for c in index['levels']] == ['easy']
