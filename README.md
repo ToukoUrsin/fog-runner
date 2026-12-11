@@ -47,6 +47,7 @@ npm run booth               # booth laptop: localhost only, board saved to ./boo
 - Sight is a fixed radius per player and per tower; there are no wards, bushes or walls of vision.
 - Tower positions are approximate.
 - Player positions come from GRID samples and are interpolated between them.
+- The hosted demo keeps its board on the server's own disk, which is cleared when the server restarts; a booth run with `npm run booth` keeps it in `./booth-data`.
 
 ## Licence and data
 
