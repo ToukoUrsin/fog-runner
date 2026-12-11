@@ -4,7 +4,7 @@
 
 Three short levels a run, then your initials on today's board; a whole run takes about two and a half minutes (median of 600 simulated casual sessions, `scripts/runlength.mjs`). Arrow keys, a gamepad or a touch screen. Made for a fan booth: readable from two metres, every screen leads back to the attract loop on its own, and a second monitor shows today's board live, with or without Wi-Fi.
 
-Scoring: reaching the goal pays 1,000 plus 20 a second left. Still unseen when the time runs out pays up to 600 for the closest you got plus 200 for staying unseen; seen pays half the distance points, so running straight into sight never beats stopping where you would have been seen. The server replays every signed run and scores it by the same rule.
+Scoring: reaching the goal pays 1,000 plus 20 a second left. Still unseen when the time runs out pays up to 600 for the closest you got plus 200 for staying unseen; seen pays half the distance points, so running straight into sight never beats stopping where you would have been seen. A close call pays 25 more: passing within 60 units outside an enemy player's sight and staying unseen for the next half second (or to the end of the level) shows "CLOSE!" beside the light, once per enemy and at most 5 a level. The result screen lists them as "Close calls: N". The server replays every signed run and scores it by the same rule.
 
 ## The featured level
 
