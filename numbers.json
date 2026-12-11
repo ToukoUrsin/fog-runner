@@ -1,5 +1,5 @@
 {
- "commit": "f0bae1d",
+ "commit": "2849811",
  "grid": {
   "lol_series": 745,
   "lol_games": 1741,
@@ -22,7 +22,7 @@
   "with_oracle_route": 130,
   "oracle_exact_start": 130,
   "casual_bot_win_rate_median": 0.395,
-  "random_bot_win_rate_median": 0.098,
+  "random_bot_win_rate_median": 0.17,
   "players_per_level": 10,
   "run_levels": 3,
   "level_seconds_max": 60
@@ -42,40 +42,40 @@
   "oracle_arrival_s": 20.366666666666667,
   "casual": {
    "n": 400,
-   "wins": 111,
-   "rate": 0.278,
+   "wins": 113,
+   "rate": 0.282,
    "wilson95": [
-    0.236,
-    0.323
+    0.241,
+    0.329
    ],
-   "median_time_s": 22.033333333333303
+   "median_time_s": 22.1
   },
   "sharp": {
    "n": 200,
-   "wins": 50,
-   "rate": 0.25,
+   "wins": 56,
+   "rate": 0.28,
    "wilson95": [
-    0.195,
-    0.314
+    0.222,
+    0.346
    ],
-   "median_time_s": 19.533333333333303
+   "median_time_s": 19.533333333333335
   },
   "random": {
    "n": 400,
-   "wins": 20,
-   "rate": 0.05,
+   "wins": 38,
+   "rate": 0.095,
    "wilson95": [
-    0.033,
-    0.076
+    0.07,
+    0.128
    ],
-   "median_time_s": 43.76666666666665
+   "median_time_s": 41.9
   }
  },
  "run_length_s": {
   "first_day": "2027-01-01",
   "days": 60,
   "casual": {
-   "median": 151.6,
+   "median": 151.3,
    "p90": 188.4,
    "sessions": 600
   },
@@ -85,8 +85,8 @@
    "sessions": 600
   },
   "random": {
-   "median": 135.1,
-   "p90": 173.2,
+   "median": 124.7,
+   "p90": 160.9,
    "sessions": 600
   }
  }
