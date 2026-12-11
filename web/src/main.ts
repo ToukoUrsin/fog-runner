@@ -5,6 +5,7 @@ import { Dir, PadInput, readPads } from './pad';
 import { touchDirs, touchEnd } from './touch';
 import { LEVELS_PER_RUN, pickLevels as pickDaily, today } from './daily';
 import { Recorder } from './record';
+import { Route, replayRoute } from './route';
 import { Entry, loadBoard, signRun, keepSending } from './scores';
 import { cacheForOffline } from './offline';
 
@@ -36,6 +37,8 @@ let cam: Cam = { cx: 7500, cy: 7500, span: 15600 };
 let acc = 0;
 let initials = ['A', 'A', 'A']; let initPos = 0; let initChanged = false;
 let resultCam: Cam = { cx: 7500, cy: 7500, span: 15600 };
+// the unseen route the level search found, drawn green on the result screen (see routeToShow)
+let shownRoute: { route: Route; label: string; legend: string } | null = null;
 let board: Entry[] = [];
 let lastRank = 0;
 const keys = new Set<Dir>();
@@ -87,6 +90,7 @@ function startLevel() {
   run = new Run(session!.levels[session!.i], walk);
   recorder = new Recorder();
   touched = false;
+  shownRoute = null;
   cam = { cx: run.x, cy: run.y, span: 15600 };
   acc = 0;
   go('intro');
@@ -95,7 +99,7 @@ function go(s: State) {
   state = s; stateT = 0; idleT = 0;
   if (s === 'play') { startDrone(); sfx.start(); }
   if (s === 'result') { stopDrone(); }
-  if (s === 'attract') { session = null; run = null; keys.clear(); stopDrone(); fetchBoard(); }
+  if (s === 'attract') { session = null; run = null; shownRoute = null; keys.clear(); stopDrone(); fetchBoard(); }
   if (s === 'initials') { initials = ['A', 'A', 'A']; initPos = 0; initChanged = false; }
 }
 function total() { return session ? session.scores.reduce((a, b) => a + b, 0) : 0; }
@@ -276,6 +280,7 @@ function update(dt: number) {
     if (run.outcome) {
       session!.scores.push(run.score()); session!.outcomes.push(run.outcome.kind); session!.inputs.push(recorder.text());
       if (run.outcome.kind === 'caught') sfx.caught(); else if (run.outcome.kind === 'reached') sfx.reached(); else sfx.timeout();
+      shownRoute = routeToShow(run);
       resultCam = fitResult(run);
       go('result');
     }
@@ -306,19 +311,31 @@ function update(dt: number) {
   }
 }
 
-// ---------- result camera: both paths and the catch mark in the free area below the panels ----------
-const RESULT_LEFT: Box = [28, 26, 888, 316];
+// ---------- the route that existed ----------
+// after a catch or time running out, the unseen route the level was shipped with; after a win, only when it was faster
+function routeToShow(r: Run) {
+  const route = replayRoute(r.L, walk), o = r.outcome!;
+  if (!route) return null;
+  const s = route.arrival.toFixed(1);
+  if (o.kind !== 'reached') return { route, label: `A route existed: ${s} s, unseen.`, legend: 'Green: the route that existed' };
+  if (Math.round(o.t * 10) > Math.round(route.arrival * 10)) return { route, label: `The fastest route: ${s} s.`, legend: 'Green: the fastest route' };
+  return null;
+}
+
+// ---------- result camera: all paths and the catch mark in the free area below the panels ----------
+function resultLeft(): Box { return [28, 26, 888, shownRoute ? 360 : 316]; }   // the verdict panel grows a line for the route
 const RESULT_LINES = 9;
 const RESULT_FOOT: Box = [W / 2 - 700, 1012, W / 2 + 700, 1062];
 function resultRight(lines: number): Box { return [W - 640, 26, W - 28, 26 + 60 + Math.max(1, lines) * 44]; }
 function resultFree(L: LevelData): Box {
   const lines = Math.min(RESULT_LINES, L.events.filter(e => e.t <= L.dur + 45).length);
-  return [40, Math.max(RESULT_LEFT[3], resultRight(lines)[3]) + 24, W - 40, RESULT_FOOT[1] - 12];
+  return [40, Math.max(resultLeft()[3], resultRight(lines)[3]) + 24, W - 40, RESULT_FOOT[1] - 12];
 }
 function fitResult(r: Run): Cam {
   const L = r.L, o = r.outcome!;
   const pts: [number, number][] = [...r.path.map(p => [p[1], p[2]] as [number, number]), ...L.fan_path.filter(p => p[0] <= L.dur + 45).map(p => [p[1], p[2]] as [number, number])];
   if (o.kind === 'caught') pts.push([o.x, o.y]);
+  if (shownRoute) pts.push(...shownRoute.route.pts);
   const pad = 350, minSide = 2000;
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
   const mx = (Math.min(...xs) + Math.max(...xs)) / 2, my = (Math.min(...ys) + Math.max(...ys)) / 2;
@@ -438,9 +455,9 @@ function drawResult() {
   const shown = L.events.filter(e => e.t <= tEnd);
   const lines = Math.min(RESULT_LINES, shown.length);
   drawMap(g, cam);
-  drawWorld(g, cam, r, Math.min(tEnd, L.dur + 3), { circles: false, labels: true, avoid: [RESULT_LEFT, resultRight(lines), RESULT_FOOT] });
-  // the fan's path (gold) and the real pro's path (white)
-  const s = H / cam.span;
+  drawWorld(g, cam, r, Math.min(tEnd, L.dur + 3), { circles: false, labels: true, avoid: [resultLeft(), resultRight(lines), RESULT_FOOT] });
+  // the route that existed (green, under the others), the fan's path (gold) and the real pro's path (white)
+  if (shownRoute) drawRoute(shownRoute.route);
   g.lineWidth = 5; g.strokeStyle = 'rgba(255,214,102,0.95)'; g.beginPath();
   r.path.forEach((p, i) => { const [x, y] = toScreen(cam, p[1], p[2]); if (i) g.lineTo(x, y); else g.moveTo(x, y); }); g.stroke();
   g.lineWidth = 4; g.strokeStyle = 'rgba(255,255,255,0.85)'; g.setLineDash([10, 8]); g.beginPath();
@@ -449,7 +466,8 @@ function drawResult() {
   for (const e of shown) if (e.kind === 'death' && e.x != null) { const [x, y] = toScreen(cam, e.x, e.y!); cross(x, y, COL.enemy); }
   vignette(g, 0);
   // verdict
-  panel(g, 28, 26, 860, 290, 0.86);
+  const [vx0, vy0, vx1, vy1] = resultLeft();
+  panel(g, vx0, vy0, vx1 - vx0, vy1 - vy0, 0.86);
   const fanDeath = L.events.find(e => e.kind === 'death' && e.text.startsWith(L.fan + ' '));
   let head = '', sub = '';
   if (o.kind === 'reached') { head = 'YOU MADE IT'; sub = fanDeath ? `${L.fan} didn't make it: caught at ${fanDeath.clock}.` : `You got there in ${o.t.toFixed(1)} s.`; }
@@ -458,8 +476,10 @@ function drawResult() {
   text(g, head, 56, 96, 60, o.kind === 'reached' ? COL.goal : COL.gold, 800);
   text(g, sub, 56, 146, 30, COL.text, 600);
   text(g, `+${session!.scores[session!.i]} points`, 56, 196, 30, COL.gold, 700, 'left', FONT.mono);
-  text(g, 'Gold: your path   White dashes: the real one', 56, 236, 22, COL.dim, 500);
-  if (stateT > 2.2 && Math.floor(stateT * 2) % 2 === 0) text(g, cue('ARROW KEY FOR NEXT', 'PRESS A FOR NEXT', 'TAP FOR NEXT'), 56, 290, 26, COL.gold, 800);
+  let y = 236;
+  if (shownRoute) { text(g, shownRoute.label, 56, 240, 28, COL.goal, 700); y = 280; }
+  text(g, 'Gold: you   White: the real one' + (shownRoute ? '   ' + shownRoute.legend : ''), 56, y, 22, COL.dim, 500);
+  if (stateT > 2.2 && Math.floor(stateT * 2) % 2 === 0) text(g, cue('ARROW KEY FOR NEXT', 'PRESS A FOR NEXT', 'TAP FOR NEXT'), 56, y + 54, 26, COL.gold, 800);
   // what really happened, as it happened
   const [px0, py0, px1, py1] = resultRight(lines);
   panel(g, px0, py0, px1 - px0, py1 - py0, 0.86);
@@ -491,6 +511,14 @@ function fitText(s: string, maxW: number, size: number, weight: number) {
   if (g.measureText(s).width <= maxW) return s;
   while (s.length > 4 && g.measureText(s + '…').width > maxW) s = s.slice(0, -1);
   return s + '…';
+}
+// a green dashed line that grows from the start to the goal over ROUTE_GROW_S
+const ROUTE_GROW_S = 2;
+function drawRoute(rt: Route) {
+  const n = Math.max(2, Math.ceil(rt.pts.length * Math.min(1, stateT / ROUTE_GROW_S)));
+  g.lineWidth = 5; g.lineCap = 'round'; g.strokeStyle = 'rgba(125,255,176,0.95)'; g.setLineDash([16, 12]); g.beginPath();
+  rt.pts.slice(0, n).forEach(([px, py], i) => { const [x, y] = toScreen(cam, px, py); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
+  g.stroke(); g.setLineDash([]);
 }
 function cross(x: number, y: number, col: string) {
   g.strokeStyle = col; g.lineWidth = 6; g.beginPath(); g.moveTo(x - 14, y - 14); g.lineTo(x + 14, y + 14); g.moveTo(x + 14, y - 14); g.lineTo(x - 14, y + 14); g.stroke();
@@ -549,7 +577,7 @@ window.addEventListener('resize', fit); fit();
 // ---------- test hooks (only in the test build) ----------
 if (TEST) {
   (window as any).__fog = {
-    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText(), words }),
+    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText(), words, route: shownRoute?.label ?? '' }),
     press: (code: string) => press(code), release: (code: string) => release(code),
     setSpeed: (s: number) => { speed = s; },
     // film capture: freeze the wall clock, then advance n frames of 1/fps seconds and draw once

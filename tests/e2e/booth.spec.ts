@@ -173,6 +173,48 @@ test.describe('operator keys', () => {
   });
 });
 
+// a fan who gets caught is shown the unseen route the level was shipped with
+test.describe('the route that existed', () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+
+  // hold the arrows that point at the nearest live enemy, so its sight catches the light
+  async function steerToEnemy(page: Page) {
+    await page.evaluate(() => {
+      const f = (window as any).__fog, r = f.run();
+      if (!r || r.outcome) return;
+      const seen = r.enemies.filter((e: any) => e.tr.isAlive(r.t)).map((e: any) => e.tr.at(r.t)).filter((p: number[]) => !Number.isNaN(p[0]));
+      if (!seen.length) return;
+      const [ex, ey] = seen.reduce((a: number[], b: number[]) => Math.hypot(b[0] - r.x, b[1] - r.y) < Math.hypot(a[0] - r.x, a[1] - r.y) ? b : a);
+      const want: Record<string, boolean> = { ArrowRight: ex > r.x + 40, ArrowLeft: ex < r.x - 40, ArrowUp: ey > r.y + 40, ArrowDown: ey < r.y - 40 };
+      for (const [code, on] of Object.entries(want)) if (on) f.press(code); else f.release(code);
+    });
+  }
+
+  test('a caught level shows the route label in the verdict panel', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    await page.evaluate(() => (window as any).__fog.setSpeed(4));
+    await tap(page);
+    await waitState(page, 'intro');
+    await page.waitForFunction(() => (window as any).__fog.state().stateT > 0.7);
+    await tap(page);
+    await waitState(page, 'play');
+    expect((await st(page)).route).toBe('');
+    while ((await st(page)).state === 'play') {
+      await steerToEnemy(page);
+      await page.waitForTimeout(50);
+    }
+    await page.evaluate(() => ['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown'].forEach(k => (window as any).__fog.release(k)));
+    const s = await st(page);
+    expect(s.state).toBe('result');
+    expect(s.outcome.kind).toBe('caught');
+    expect(s.route).toMatch(/^A route existed: \d+\.\d s, unseen\.$/);
+    expect(errors).toEqual([]);
+  });
+});
+
 // a pad on the table instead of a keyboard: a fake standard-mapping pad the page polls every frame
 const PAD_A = 0, PAD_RIGHT = 15;
 async function setPad(page: Page, s: { axes?: number[]; buttons?: number[] }) {
