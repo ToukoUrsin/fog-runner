@@ -8,7 +8,7 @@ import {
   boardGeometry, simplify, sightRadius, groundCircleError, ribbon, cameraPose, screenPoint, distToSegment, bevelProfile,
   blobBevel, fairTilt, circleOnScreen, lookAhead, WALL_H, BEVEL, BEVEL_H, SIMPLIFY, SLAB_FOV, FILM_TILT, FAIR_TILT_MIN,
 } from '../web/src/slabgeo';
-import { wallContours, Pt, Loop } from '../web/src/walls';
+import { smoothContours, Pt, Loop } from '../web/src/walls';
 import { drawnCells, narrowOpenings } from './gaps';
 import { RC, RT, WC } from '../web/src/engine';
 import { toScreen, W, H } from '../web/src/render';
@@ -90,6 +90,14 @@ describe('the board: walls raised as stone', () => {
     expect(worst).toBeLessThanOrEqual(0.5);
   });
 
+  it('draws the 45° wall as one smooth straight edge, not a staircase of cells', () => {
+    const outline = smoothContours(m, N).reduce((a, l) => (l.length > a.length ? l : a));
+    const diagonal = outline.filter(p => p[0] > 4.5 && p[0] < 10.5 && p[0] + p[1] > 12);
+    expect(diagonal.length).toBeGreaterThan(10);
+    // the cell sides of the mask's staircase run between x + y = 15 and 16; the drawn edge is the line between them
+    for (const p of diagonal) expect(p[0] + p[1]).toBeCloseTo(15.5, 9);
+  });
+
   it('turns the sides toward the floor, so the light falls on the faces a fan sees', () => {
     const faces = sideVerts.filter(inMap).map(k => {
       const [x, y] = P(k), nx = g.normal[3 * k], ny = g.normal[3 * k + 1];
@@ -139,12 +147,38 @@ describe('the rounded top edge', () => {
   });
 });
 
-// the stone's outline is the 2D wall outline simplified (slabgeo.ts boardGeometry): no gap may open or narrow in it
+// the stone's outline is the smooth blob outline simplified (slabgeo.ts boardGeometry): no gap may open or narrow in
+// it, and it never strays more than half a cell from the mask's own cell sides
 const WALK = 'web/public/data/walk.bin';
 describe.skipIf(!existsSync(WALK))('the stone on the shipped walk mask', () => {
   const n = 150;
   const m = new Uint8Array(readFileSync(WALK));
-  const loops = wallContours(m, n).map(l => simplify(l, SIMPLIFY));
+  const loops = smoothContours(m, n).map(l => simplify(l, SIMPLIFY));
+  const isOpen = (i: number, j: number) => i >= 0 && i < n && j >= 0 && j < n && m[i * n + j] === 1;
+  // distance to the nearest cell side between floor and wall, looking two cells round the point
+  function offEdge(p: Pt) {
+    let best = Infinity;
+    const i0 = Math.floor(p[0]), j0 = Math.floor(p[1]);
+    for (let i = i0 - 2; i <= i0 + 2; i++) for (let j = j0 - 2; j <= j0 + 2; j++) {
+      if (!isOpen(i, j)) continue;
+      const sides: [Pt, Pt][] = [];
+      if (!isOpen(i - 1, j)) sides.push([[i, j], [i, j + 1]]);
+      if (!isOpen(i + 1, j)) sides.push([[i + 1, j], [i + 1, j + 1]]);
+      if (!isOpen(i, j - 1)) sides.push([[i, j], [i + 1, j]]);
+      if (!isOpen(i, j + 1)) sides.push([[i, j + 1], [i + 1, j + 1]]);
+      for (const [a, b] of sides) best = Math.min(best, distToSegment(p, a, b));
+    }
+    return best;
+  }
+
+  it('draws its outline within half a cell of the walk mask edge, points and the middles between them', () => {
+    let worst = 0;
+    for (const l of loops) l.forEach((p, i) => {
+      const q = l[(i + 1) % l.length];
+      worst = Math.max(worst, offEdge(p), offEdge([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]));
+    });
+    expect(worst).toBeLessThanOrEqual(0.5);
+  });
 
   it('stands on every blocked cell and on no open one', () => {
     const drawn = drawnCells(loops, n);

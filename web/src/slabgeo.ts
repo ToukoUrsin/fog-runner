@@ -1,16 +1,17 @@
 // The slab view's geometry, pure (no DOM, no WebGL), in map units: x east, y north, z up.
-// The board: the floor plane and every blocking area of walk.bin raised as stone, its edge the smooth outline of
-// walls.ts (within half a cell of the mask), so the 3D wall edge is where engine.ts blocks; the top edge is rounded
-// inward only, so the bevel never reaches over open floor. Also the sight domes' size, the glowing path ribbons of the
-// result screen, and the cameras: one that keeps the 2D camera's span, and the film's low play camera.
+// The board: the floor plane and every blocking area of walk.bin raised as stone, its edge the smooth blob outline of
+// walls.ts smoothContours (marching squares, within half a cell of the mask), so the 3D wall edge is where engine.ts
+// blocks; the top edge is rounded inward only, so the bevel never reaches over open floor. Also the sight domes' size,
+// the glowing path ribbons of the result screen, and the cameras: one that keeps the 2D camera's span, and the film's
+// low play camera.
 import { ShapeUtils, Vector2 } from 'three';
-import { wallContours, Loop, Pt } from './walls';
+import { smoothContours, Loop, Pt } from './walls';
 import { Run, Track, RC, RT, WC } from './engine';
 import { W, H } from './render';
 
 export const WALL_H = 220;          // stone height, map units
-export const BEVEL = 0.2;           // walk cells: the rounded top edge reaches this far in from the stone's side
-export const BEVEL_H = 45;          // map units: and starts this far below the top
+export const BEVEL = 0.25;          // walk cells: the rounded top edge reaches this far in from the stone's side
+export const BEVEL_H = 25;          // map units: and starts this far below the top
 const BEVEL_STEPS = 3;              // rings in the rounded edge, the top's own ring included
 export const DOME_SEGMENTS = 64;    // around a sight dome
 export const SIMPLIFY = 0.04;       // walk cells: drop outline points closer than this to the line of their neighbours
@@ -35,7 +36,7 @@ export function boardGeometry(m: ArrayLike<number>, n: number): Geo & { floorEnd
   const b = new Builder();
   floor(b, n);
   const floorEnd = b.idx.length;
-  const loops = wallContours(m, n).map(l => simplify(l, SIMPLIFY));
+  const loops = smoothContours(m, n).map(l => simplify(l, SIMPLIFY));
   const { parent, depth } = nesting(loops);
   const edge: Loop = [[-0.5, -0.5], [n + 0.5, -0.5], [n + 0.5, n + 0.5], [-0.5, n + 0.5]];   // the slab's own rim
   const faces = new Map<Loop, Facing>([[edge, facing(edge, false)], ...loops.map((l, i): [Loop, Facing] => [l, facing(l, depth[i] % 2 === 0)])]);
