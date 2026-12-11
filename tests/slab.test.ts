@@ -12,6 +12,7 @@ import { wallContours, Pt, Loop } from '../web/src/walls';
 import { drawnCells, narrowOpenings } from './gaps';
 import { RC, RT, WC } from '../web/src/engine';
 import { toScreen, W, H } from '../web/src/render';
+import { followCam } from '../web/src/guide';
 
 // as tests/walls.test.ts: 12 x 12 cells, floor below a 45° diagonal wall, a one-cell hole in the floor at (3, 4)
 // and a one-cell pocket of floor inside the wall at (10, 10)
@@ -251,15 +252,26 @@ describe("the film's play camera", () => {
     expect(fairTilt(runner, at, span, [[runner[0] + 9000, runner[1], RC]])).toBe(FILM_TILT);
   });
 
+  it('shows every sight near a runner in the middle of the screen whole without rising', () => {
+    for (let a = 0; a < 16; a++) {
+      const d = RC + 1400, s: [number, number, number] = [runner[0] + d * Math.cos(a * Math.PI / 8), runner[1] + d * Math.sin(a * Math.PI / 8), RC];
+      expect(fairTilt(runner, at, span, [s])).toBe(FILM_TILT);
+    }
+  });
+
+  // at the map's edge the follow camera stops following, so the runner is far from the screen's middle and a sight
+  // beyond them can leave the low camera's view
   it('rises just enough to keep a nearby sight whole on the screen, never above 30 degrees', () => {
-    const behind: [number, number, number] = [runner[0] + 600, runner[1] - 1700, RC];
-    expect(circleOnScreen(cameraPose(at[0], at[1], span, FILM_TILT, 0, SLAB_FOV), behind)).toBe(false);
-    const tilt = fairTilt(runner, at, span, [behind]);
+    const edge: Pt = [600, 4000], c = followCam(edge[0], edge[1], span), aim = lookAhead(c.cx, c.cy, span);
+    expect(c.cx).toBeGreaterThan(edge[0] + 3000);
+    const beyond: [number, number, number] = [edge[0] - 2000, edge[1] - 400, RC];
+    expect(circleOnScreen(cameraPose(aim[0], aim[1], span, FILM_TILT, 0, SLAB_FOV), beyond)).toBe(false);
+    const tilt = fairTilt(edge, aim, span, [beyond]);
     expect(tilt).toBeLessThan(FILM_TILT);
     expect(tilt).toBeGreaterThanOrEqual(FAIR_TILT_MIN);
-    expect(circleOnScreen(cameraPose(at[0], at[1], span, tilt, 0, SLAB_FOV), behind)).toBe(true);
+    expect(circleOnScreen(cameraPose(aim[0], aim[1], span, tilt, 0, SLAB_FOV), beyond)).toBe(true);
     // one 5 degree step lower would cut it
-    expect(circleOnScreen(cameraPose(at[0], at[1], span, tilt + 5 * Math.PI / 180, 0, SLAB_FOV), behind)).toBe(false);
+    expect(circleOnScreen(cameraPose(aim[0], aim[1], span, tilt + 5 * Math.PI / 180, 0, SLAB_FOV), beyond)).toBe(false);
   });
 
   it('falls back to 30 degrees when nothing lower shows the sight whole', () => {
