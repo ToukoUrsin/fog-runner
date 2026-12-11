@@ -28,12 +28,15 @@ async function operatorCombo(page: Page, holdMs = 0) {
 // attract -> three levels, played with the keys, up to the final screen. Driven by the screen the game shows, not by
 // a count of levels: at 30x one frame is up to 3 s of game time, so an arrow can land on the frame after a screen
 // moved on by itself (result -> intro -> play) and start the next level early, as a real press at that moment would.
+// The final screen lasts 3 s of game time, a single slow frame at 30x (software WebGL in the slab view), so a poll
+// may never see it: the session's levels are over once the final or the initials screen shows.
 const ARROWS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+const LEVELS_OVER = ['final', 'initials'];
 async function playLevels(page: Page, i: number) {
   await waitState(page, 'attract');
   await tap(page);
   await waitState(page, 'intro');
-  for (let s = await st(page); s.state !== 'final'; s = await st(page)) {
+  for (let s = await st(page); !LEVELS_OVER.includes(s.state); s = await st(page)) {
     expect(['intro', 'play', 'result'], 'the session is still on').toContain(s.state);
     if (s.state === 'intro' && s.stateT > 0.7) { await tap(page); await settle(page); }
     else if (s.state === 'play') await restless(page, ARROWS[(i * 7 + s.level * 3 + Math.floor(Math.random() * 4)) % 4]);
@@ -54,7 +57,13 @@ async function restless(page: Page, key: string) {
 async function playSession(page: Page, i: number) {
   await playLevels(page, i);
   await waitState(page, 'initials');           // the final screen moves on by itself
-  for (let k = 0; k < 3; k++) { await tap(page, 'ArrowUp'); await tap(page, 'ArrowRight'); }
+  await sign(page);
+}
+// one letter up, then next, until the run is signed (three rounds from the first letter; six at most), then the board
+async function sign(page: Page) {
+  for (let k = 0; k < 6 && (await st(page)).state === 'initials'; k++) {
+    await tap(page, 'ArrowUp'); await tap(page, 'ArrowRight'); await settle(page);
+  }
   await waitState(page, 'board');
 }
 
