@@ -1,5 +1,5 @@
 {
- "commit": "89b363b",
+ "commit": "dcee993",
  "grid": {
   "lol_series": 745,
   "lol_games": 1741,
@@ -13,15 +13,15 @@
   "shipped": 129,
   "featured": "2825047-g5-2831-loki-pit",
   "by_tier": {
-   "2": 42,
+   "2": 40,
    "1": 40,
-   "3": 47
+   "3": 49
   },
   "series": 41,
   "with_oracle_route": 130,
   "oracle_exact_start": 129,
-  "casual_bot_win_rate_median": 0.39,
-  "random_bot_win_rate_median": 0.09,
+  "casual_bot_win_rate_median": 0.395,
+  "random_bot_win_rate_median": 0.098,
   "players_per_level": 10,
   "run_levels": 3,
   "level_seconds_max": 60
@@ -41,33 +41,33 @@
   "oracle_arrival_s": 20.366666666666667,
   "casual": {
    "n": 400,
-   "wins": 115,
-   "rate": 0.287,
+   "wins": 111,
+   "rate": 0.278,
    "wilson95": [
-    0.245,
-    0.334
+    0.236,
+    0.323
    ],
-   "median_time_s": 22.299999999999955
+   "median_time_s": 22.033333333333303
   },
   "sharp": {
    "n": 200,
-   "wins": 44,
-   "rate": 0.22,
+   "wins": 50,
+   "rate": 0.25,
    "wilson95": [
-    0.168,
-    0.282
+    0.195,
+    0.314
    ],
    "median_time_s": 19.533333333333303
   },
   "random": {
    "n": 400,
-   "wins": 22,
-   "rate": 0.055,
+   "wins": 20,
+   "rate": 0.05,
    "wilson95": [
-    0.037,
-    0.082
+    0.033,
+    0.076
    ],
-   "median_time_s": 43.200000000000045
+   "median_time_s": 43.76666666666665
   }
  }
 }

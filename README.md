@@ -2,11 +2,11 @@
 
 **Could you have made it?** Fog Runner drops you into a real Cloud9 Kia game at the second it went wrong. One small light on a dark map, ten real pros moving exactly as they did, replayed from GRID position data. Red is what the enemy can see. Reach the goal before you are seen.
 
-Three levels a run, under three minutes, then your initials on today's board. Arrow keys or a gamepad. Made for a fan booth: readable from two metres, and every screen leads back to the attract loop on its own.
+Three levels a run, under three minutes, then your initials on today's board. Arrow keys, a gamepad or a touch screen. Made for a fan booth: readable from two metres, every screen leads back to the attract loop on its own, and a second monitor shows today's board live, with or without Wi-Fi.
 
 ## The featured level
 
-100 Thieves vs Cloud9 Kia, game 5, LTA North Split 3, 5 September 2025. At 28:31 you stand where Loki stood. At 29:29 Quid, River, FBI and Eyla catch him; 100 Thieves end the game at 30:28. In Fog Runner you get the same 20 seconds with the same nine other players on the map, and a goal at the south pit. A route exists: the level search found one that arrives in 20.4 s. In 400 runs by a casual bot, 29% made it.
+100 Thieves vs Cloud9 Kia, game 5, LTA North Split 3, 5 September 2025. At 28:31 you stand where Loki stood. At 29:29 Quid, River, FBI and Eyla catch him; 100 Thieves end the game at 30:28. In Fog Runner you start where Loki stood at 28:31, with the other nine players moving as they really did, and you have 60 seconds to reach the south pit unseen. A route exists: the level search found one that arrives in 20.4 s. In 400 runs by a casual bot, 28% made it.
 
 ## How the levels are made
 
@@ -15,18 +15,23 @@ Three levels a run, under three minutes, then your initials on today's board. Ar
 3. **Proof.** Each finalist is searched with full knowledge of the future (every enemy's real path) for a route that reaches the goal unseen. A level ships only if such a route exists; the featured level's route starts exactly at the pro's position.
 4. **Difficulty.** Casual, sharp and random bots play every level hundreds of times; their win rates set the tier.
 
-The game ships 129 levels from 41 real series (tier 1: 40, tier 2: 42, tier 3: 47), each with its proven route. Every number here comes from `scripts/measure.py` (output: `numbers.json`).
+The game ships 129 levels from 41 real series (tier 1: 40, tier 2: 40, tier 3: 49), each with its proven route. Every number here comes from `scripts/measure.py` (output: `numbers.json`).
 
 ## Proof that it works
 
 - `tests/parity.test.ts` replays every shipped level's proven route inside the game engine and checks it reaches the goal within one frame of the pipeline's arrival time (130 levels).
 - `pipeline/tests` (pytest): the route search, unseen routes, goal radius, tiers and the featured pick, on synthetic data.
-- Engine, input, server and scoreboard unit tests (vitest), and Playwright booth tests: a soak run, walk-away back to attract, operator keys and a gamepad-only run.
+- The server never trusts a client's score: the game sends the input of every frame, and the server replays the run through the same engine file and stores the score it computes (`tests/server.test.ts`, 91 tests, including a tampered run).
+- Engine, input, touch, recording and scoreboard unit tests (vitest), and Playwright booth tests: a soak run, walk-away back to attract, the signing window, operator keys, gamepad-only and touch-only runs, and a run signed in the game appearing on the second-monitor board within 2 s.
 - `./ci.sh` runs all of it.
+
+## The booth setup
+
+`npm run booth` builds the game and serves it on localhost, with today's board kept in `./booth-data` so it survives a restart. Open `/` on the booth screen and `/board` on the second monitor: the board updates live as runs are signed (server-sent events), highlights the newest entry, and shows today's best score to beat. With no network at all, the board still follows the game through a browser channel on the same laptop. On the hosted version a service worker keeps the game playable if the Wi-Fi drops, and runs signed offline are sent once it is back. The shared run configurations in `.run/` ("Booth (offline)", "Board monitor", "Unit tests", "Booth tests (Playwright)") open in WebStorm, PyCharm or IntelliJ IDEA.
 
 ## Built with JetBrains Junie
 
-Four of the features were written by the Junie CLI, run headless on this repo with Claude Opus 5.5 as its model and `.junie/AGENTS.md` as its guidelines: the scoreboard server tests and hardening, the booth operator keys, gamepad input with colour-safe sight rings, and the pipeline tests with the Python/TypeScript parity check (which found that the pipeline counted arrival 5-21 frames late; fixed). The task texts are in `docs/junie-tasks.md` and the logs in `docs/junie-logs/`.
+Six of the jobs were done by Junie, JetBrains' coding agent, through the Junie CLI on this repo with Claude Opus 5.5 as its model and `.junie/AGENTS.md` as its guidelines. The first four hardened the booth (scoreboard server tests, operator keys, gamepad and colour-safe sight rings, pipeline tests with a Python/TypeScript parity check). Tasks 5 and 6 changed the game itself: wall sliding in the engine and the bots, the countdown start, the signing window, touch play and original objective names (Task 5); server-side replay of every signed run, the live second-monitor board and the offline booth (Task 6). The task texts are in `docs/junie-tasks.md`, the logs in `docs/junie-logs/`, and `AI_SHOWCASE.md` lists what each task found.
 
 ## Run it
 
@@ -34,6 +39,7 @@ Four of the features were written by the Junie CLI, run headless on this repo wi
 npm install
 pipeline/run_data.sh        # needs GRID series files; writes web/public/data
 npm run build && npm start  # http://localhost:8080
+npm run booth               # booth laptop: localhost only, board saved to ./booth-data
 ```
 
 ## Honest limits
@@ -44,6 +50,6 @@ npm run build && npm start  # http://localhost:8080
 
 ## Licence and data
 
-Fog Runner is a free, non-commercial fan game. Code: MIT (see LICENSE). Fonts: Inter and IBM Plex Mono, SIL Open Font License. GRID data and anything derived from it are not in this repository (data licence); the game shows only the levels built from it. All art is original; no Riot Games names, art or icons are used.
+Fog Runner is a free, non-commercial fan game. Code: MIT (see LICENSE). Fonts: Inter and IBM Plex Mono, SIL Open Font License. GRID data and anything derived from it are not in this repository (data licence); the game shows only the levels built from it. All art is original, and the game uses its own names for map objectives; no Riot Games art or icons are used.
 
 Built by AI agents (Claude) run by Touko Ursin.
