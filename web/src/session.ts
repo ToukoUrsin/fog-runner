@@ -1,0 +1,24 @@
+// How long a booth session takes, screen by screen. main.ts runs the screens with these times; scripts/runlength.mjs
+// adds them to the play time of headless bot sessions. scripts/runlength.mjs imports this file as it is (Node type
+// stripping): types only, no TypeScript-only syntax and no imports.
+
+export const INTRO_S = 4.5;       // the intro counts down and starts the level by itself (a bot waits for it)
+export const RESULT_PRESS_S = 3;  // a fan presses for the next level about 3 s into the result screen
+export const FINAL_S = 3;         // the final score, then the initials screen by itself
+export const INITIALS_S = 12;     // a fan picks three letters
+
+// one session: each level's intro, play (seconds until it ended, the wait before the first move included) and
+// result screen, then the final screen and the initials
+export function sessionSeconds(playSeconds: number[]): number {
+  const levels = playSeconds.reduce((sum, t) => sum + INTRO_S + t + RESULT_PRESS_S, 0);
+  return levels + FINAL_S + INITIALS_S;
+}
+
+const COUNT = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five'];
+
+// the attract screen's line from the measured median session, e.g. "Three levels · about 2 minutes"
+export function runLine(levels: number, medianSeconds: number): string {
+  const min = Math.round(medianSeconds / 60);
+  const about = min <= 1 ? 'about a minute' : `about ${min} minutes`;
+  return `${COUNT[levels] ?? String(levels)} levels · ${about}`;
+}

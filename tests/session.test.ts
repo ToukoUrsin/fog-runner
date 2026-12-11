@@ -1,0 +1,52 @@
+// A whole booth session's length: each level's play time from the engine plus the game's own screen times
+// (web/src/session.ts), as scripts/runlength.mjs adds them up. A tiny hand-made level, so no level data is needed.
+import { describe, it, expect } from 'vitest';
+import { Walk, NWC, SPEED, GOALR, FPS, LevelData } from '../web/src/engine';
+import { sessionSeconds, runLine, INTRO_S, RESULT_PRESS_S, FINAL_S, INITIALS_S } from '../web/src/session';
+import { playLevel, random } from '../scripts/bots';
+
+const open = new Walk(new Uint8Array(NWC * NWC).fill(1));
+
+// an empty room: no players, no towers; the goal 1500 units north of the start
+function room(dur: number): LevelData {
+  return {
+    id: 'room', series: '0', game: 1, event: '', stage: '', date: '', teams: '', fan_team: '', opponent: '', fan_side: '',
+    winner: '', game_end: '', clock_start: '0:00', t0: 0, dur, kind: 'take', goal_kind: 'pit', fan: 'Nobody',
+    start: [5000, 5000], goal: [5000, 6500], moment: { t: 0, clock: '0:00' },
+    players: [], towers: [], events: [], fan_path: [], stats: {}, oracle_path: null,
+  };
+}
+
+describe('session length', () => {
+  it('adds every level, its intro and its result screen, then the final and initials screens', () => {
+    const play = [10, 20, 30];
+    expect(sessionSeconds(play)).toBeCloseTo(60 + 3 * (INTRO_S + RESULT_PRESS_S) + FINAL_S + INITIALS_S, 6);
+  });
+
+  it('counts a sharp bot walking straight to the goal of a hand-made level', () => {
+    const r = playLevel(room(60), open, 'sharp', random(1));
+    expect(r.outcome?.kind).toBe('reached');
+    const walkS = (1500 - GOALR) / SPEED;
+    expect(r.outcome!.t).toBeGreaterThan(walkS - 1 / FPS);
+    expect(r.outcome!.t).toBeLessThan(walkS + 2 / FPS);
+    const t = r.outcome!.t;
+    expect(sessionSeconds([t, t, t])).toBeCloseTo(3 * (INTRO_S + t + RESULT_PRESS_S) + FINAL_S + INITIALS_S, 6);
+  });
+
+  it('counts the whole level timer when the goal cannot be reached', () => {
+    const L = room(5);
+    L.goal = [5000, 14000];
+    const r = playLevel(L, open, 'casual', random(2));
+    expect(r.outcome?.kind).toBe('time');
+    expect(r.outcome!.t).toBeCloseTo(5, 6);
+    expect(sessionSeconds([r.outcome!.t])).toBeCloseTo(5 + INTRO_S + RESULT_PRESS_S + FINAL_S + INITIALS_S, 6);
+  });
+});
+
+describe('the attract line', () => {
+  it('says the levels and the rounded minutes', () => {
+    expect(runLine(3, 130)).toBe('Three levels · about 2 minutes');
+    expect(runLine(3, 155)).toBe('Three levels · about 3 minutes');
+    expect(runLine(3, 70)).toBe('Three levels · about a minute');
+  });
+});
