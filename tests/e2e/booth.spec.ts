@@ -400,6 +400,34 @@ test.describe('still playing?', () => {
   });
 });
 
+// a fan who taps to start a level and walks off: the tap that cut the intro short is not play, so the booth asks
+// instead of starting the next level, and is back on attract 10 s later
+test.describe('still playing? after a tap that only started the level', () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+  test.use({ hasTouch: true });
+  test('asked, then back to attract, never the next level', async ({ page }) => {
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    await page.touchscreen.tap(400, 300);
+    await waitState(page, 'intro', 5000);
+    await page.evaluate(() => { const f = (window as any).__fog; f.manual(true); f.tick(60); });
+    await page.touchscreen.tap(400, 300);         // GO, then nobody in play
+    await waitState(page, 'play', 2000);
+    const s = await page.evaluate(() => {
+      const f = (window as any).__fog;
+      while (f.state().state === 'play') f.tick(30);
+      const atResult = f.state();
+      const seen = new Set<string>();
+      for (let i = 0; i < 11 * 2; i++) { f.tick(30); seen.add(f.state().state); }
+      return { atResult, seen: [...seen], end: f.state() };
+    });
+    expect(s.atResult.state).toBe('result');
+    expect(s.atResult.asking).toBe(true);
+    expect(s.seen).not.toContain('intro');
+    expect(s.end.state).toBe('attract');
+  });
+});
+
 // attract -> three levels -> initials on the film-capture clock, nobody steering; the clock stays frozen there, so the
 // 30 s signing countdown waits while the test presses (presses are still answered every animation frame)
 async function toInitials(page: Page) {

@@ -188,7 +188,9 @@ function actOnPresses() { for (const p of presses.take()) act(p); }
 // one press from any device; 'a' is the pad's A button or a tap, which only counts where a screen just needs a press
 function act(k: Press) {
   idleT = 0;
-  if (state === 'intro' || state === 'play') touched = true;   // a fan who presses to start a level is there
+  // only input during play shows a fan is there: a press that just cuts the intro short is not enough (an arrow there
+  // also moves the light, which counts in update)
+  if (state === 'play') touched = true;
   if (state === 'attract') { sfx.blip(); newSession(); return; }
   if (state === 'intro') { startNow(k); return; }
   if (state === 'result') { resultPress(); return; }
