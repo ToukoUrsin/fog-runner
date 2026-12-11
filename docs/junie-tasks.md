@@ -104,3 +104,11 @@ From the same judges:
 3. Phone landscape (844x390): the goal label at the top ("HOME TOWER") is clipped off the top edge. Keep every label and the goal arrow inside the visible area with a margin; HUD and minimap scale down on short screens so they cover less play area. Playwright screenshot test at 844x390.
 4. Service worker: one navigation to "/?view=flat" failed with net::ERR_FAILED while the worker was active. Make navigations with any query string fall back to the cached index (and to the network when online). Playwright test that "/?view=flat" and "/?x=1" load with the worker active.
 Keep the engine, level data and scoring as they are.
+
+
+## Task 14: a whole run in under three minutes (run in JetBrains Air)
+A judge timed a run at 3 to 4 minutes; the brief asks for ideally under three.
+1. Measure. Add scripts/runlength.mjs: play whole booth sessions headless through web/src/engine.ts (no browser) on the daily level sets of 60 consecutive days, with three players: the pipeline's casual, sharp and random bots ported or replayed as they are (find how pipeline/lib.py moves them; if a faithful port is too large, replay each level with the input the pipeline already stores, and say which you did). Add the game's own screen times from main.ts (intro until the first move, the result screen until a press 3 s in, the final screen, 12 s on the initials screen). Write the median and p90 session length per player to numbers.json through scripts/measure.py (key run_length_s).
+2. If the casual player's p90 is over 180 s, shorten only what is not play (intro, result, final): no change to level timers, levels, bots or scoring. Keep "ARROW KEY FOR NEXT" within 1 s.
+3. Attract screen: one line under the title from the measured median, e.g. "Three levels · about 2 minutes", read from a small generated file at build time, never typed in by hand.
+4. Vitest for the session-length sum on a small hand-made level.
