@@ -1,5 +1,5 @@
 """Turns pipeline outputs into the game's data folder: map art from footprints, walk mask, chosen levels, index.json.
-Light numpy/PIL work; run it on drun with the out/ folder."""
+Light numpy/PIL work; run it with the out/ folder."""
 import json, os, sys
 import numpy as np
 

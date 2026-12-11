@@ -1,5 +1,5 @@
 """Finds real Cloud9 Kia moments in the public GRID LoL data and turns them into Fog Runner levels.
-Runs on drun. Inputs: /tmp/ex/*.pkl (extract.py on the 53 Cloud9 Kia series), out/foot50.npy, c9_series.csv, meta games.csv.
+Runs on a remote machine. Inputs: /tmp/ex/*.pkl (extract.py on the 53 Cloud9 Kia series), out/foot50.npy, c9_series.csv, meta games.csv.
 Outputs: out/levels/*.json (small excerpts: ten players' samples inside one window), out/levels_numbers.json."""
 import pickle, sys
 import sys, os, json, math, csv, time

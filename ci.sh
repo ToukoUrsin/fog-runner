@@ -1,5 +1,5 @@
 #!/bin/bash
-# Checks run on drun (never on the dev box): type check, builds, unit tests, then the browser tests when data exists.
+# Checks run on a clean remote machine: type check, builds, unit tests, then the browser tests when data exists.
 set -e
 npm install --no-audit --no-fund >/dev/null 2>&1 || npm install --no-audit --no-fund
 npm run typecheck

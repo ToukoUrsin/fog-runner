@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs on drun: clones the public GRID starter data (never on the dev box), extracts Cloud9 Kia games,
+# Runs on a remote machine: clones the public GRID starter data (never on the dev box), extracts Cloud9 Kia games,
 # builds the footprint map from every game, finds and tunes the levels, then publishes the game's data folder.
 set -e
 HERE=$PWD

@@ -1,5 +1,5 @@
 """Footprint map: where pro players stood in every game of the public GRID LoL set.
-Runs on drun (never on the dev box). Input: the data repo's lol/events_*.zst files.
+Runs on a remote machine. Input: the data repo's lol/events_*.zst files.
 Output (aggregates only, no raw data):
   out/foot50.npy   counts per 50x50-unit cell (300x300), all games
   out/foot25.npy   counts per 25x25-unit cell (600x600), for the film's terrain
