@@ -453,7 +453,9 @@ test.describe('intro press', () => {
     });
     const dist = (p: number[]) => Math.hypot(s.goal[0] - p[0], s.goal[1] - p[1]);
     expect(s.intro.state).toBe('intro');
-    expect(s.intro.stateT, 'pressed long before the intro would end').toBeLessThan(0.1);
+    // the intro's clock runs on wall time until manual(true), a few frames more on a busy runner; level 1's intro
+    // starts play by itself only after INTRO_S (3 s), so a press within the first second is long before that
+    expect(s.intro.stateT, 'pressed long before the intro would end').toBeLessThan(1);
     expect(s.started.state).toBe('play');
     expect(dist(s.to), 'the tap moved the light toward the goal').toBeLessThan(dist(s.from));
     expect(s.later, 'one step for one tap, then it stays').toEqual(s.to);
