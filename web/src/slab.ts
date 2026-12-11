@@ -23,7 +23,8 @@ const MAX_PIECES = 48, MAX_DOMES = 32;
 const STONE = '#0b1a21';             // the stone: matte dark teal, a little darker than the floor (render.ts FLOOR)
 const SWATCH = 16;                   // texture pixels of stone colour in the texture's top-left corner (a walled corner)
 const PATH_CORE_PX = 8, PATH_PX = 36;   // path on screen (1080p): the solid core, and the whole width with its glow
-const RUNNER_Z = 60, LIGHT_Z = 170, LIGHT_RANGE = 1400, LIGHT_I = 8e4;
+// the runner: gold, with a small light pool and halo, so a red dome beside it still reads red
+const RUNNER_Z = 60, LIGHT_Z = 170, LIGHT_RANGE = 650, LIGHT_I = 3e4, HALO = 520;
 const NOWHERE = -1e7;
 
 export interface SlabFrame {
@@ -74,8 +75,9 @@ export class Slab {
     this.domeLook = domeMaterial();
     this.domes = new InstancedMesh(domeGeometry(), this.domeLook, MAX_DOMES);
     this.domes.renderOrder = 2;
-    this.runner = new Mesh(new SphereGeometry(55, 20, 12), new MeshBasicMaterial({ color: COL.fan }));
-    this.halo = new Sprite(new SpriteMaterial({ map: glowTexture(), color: COL.gold, blending: AdditiveBlending, depthWrite: false, depthTest: false, transparent: true }));
+    this.runner = new Mesh(new SphereGeometry(55, 20, 12), new MeshBasicMaterial({ color: COL.gold }));
+    // blended, not added: added over the gold core it would burn to white, and over a dome it would wash out the red
+    this.halo = new Sprite(new SpriteMaterial({ map: glowTexture(), depthWrite: false, depthTest: false, transparent: true }));
     this.halo.renderOrder = 3;
     this.light = new PointLight(0xffd27a, LIGHT_I, LIGHT_RANGE, 2);
     this.goalLook = new MeshBasicMaterial({ color: COL.gold, transparent: true, blending: AdditiveBlending, depthWrite: false });
@@ -173,7 +175,7 @@ export class Slab {
     const flick = 1 + 0.08 * Math.sin(pulse * 23) + 0.05 * Math.sin(pulse * 37);
     this.runner.position.set(at[0], at[1], RUNNER_Z);
     this.halo.position.set(at[0], at[1], RUNNER_Z);
-    this.halo.scale.setScalar(900 * flick);
+    this.halo.scale.setScalar(HALO * flick);
     this.light.position.set(at[0], at[1], LIGHT_Z);
   }
 
@@ -316,7 +318,7 @@ function glowTexture() {
   c.width = c.height = 128;
   const g = c.getContext('2d')!;
   const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  gr.addColorStop(0, 'rgba(255,244,194,1)'); gr.addColorStop(0.18, 'rgba(255,214,102,0.55)'); gr.addColorStop(1, 'rgba(255,170,40,0)');
+  gr.addColorStop(0, 'rgba(255,214,102,0.6)'); gr.addColorStop(0.3, 'rgba(255,214,102,0.3)'); gr.addColorStop(1, 'rgba(255,214,102,0)');
   g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
   const t = new CanvasTexture(c);
   t.colorSpace = SRGBColorSpace;
