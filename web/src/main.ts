@@ -86,8 +86,9 @@ async function boot() {
 }
 
 function startSlab() {
+  if (FLAT) return;
   const layer = floorLayerCanvas();
-  if (FLAT || !layer) return;
+  if (!layer) return;
   slab = createSlab(slabCv, walk.m, layer, TEST);
   if (!slab) return;
   slabCv.style.display = 'block';
