@@ -207,7 +207,9 @@ test('the slab view on a slow device: full, then lite, then flat; a reload start
   await page.waitForFunction(() => (window as any).__fog.state().state === 'intro');
   await page.keyboard.press('ArrowRight');
   await page.waitForFunction(() => (window as any).__fog.state().state === 'play');
-  await page.evaluate(() => (window as any).__fog.slow(60));
+  // the game clock crawls, so the runner standing still is not caught before the ladder has stepped (level 1 has a
+  // sight passing near the start since Task 21); the guard measures wall-clock frames
+  await page.evaluate(() => { (window as any).__fog.setSpeed(0.05); (window as any).__fog.slow(60); });
   await page.waitForFunction(() => (window as any).__fog.tier() === 'lite', null, { timeout: 20000 });
   expect(await page.evaluate(() => (window as any).__fog.slab())).toBe(true);
   // tearing down the software WebGL context blocks the page once for several seconds under SwiftShader (7.5 s
