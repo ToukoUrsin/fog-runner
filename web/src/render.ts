@@ -42,17 +42,29 @@ function buildMapLayer() {
   const floor = loopsPath(wallContours(walkMask, NWC), side);
   const walls = new Path2D();
   walls.rect(0, 0, side, side); walls.addPath(floor);
-  w.fillStyle = FLOOR; w.fillRect(0, 0, side, side);
-  w.globalCompositeOperation = 'lighten'; w.drawImage(mapImg, 0, 0, side, side);
-  w.globalCompositeOperation = 'source-over';
+  floorArt(w, mapImg, side);
   w.fillStyle = WALL; w.fill(walls, 'evenodd');
   innerShadow(w, walls, floor);
   w.strokeStyle = 'rgba(205,225,255,0.4)'; w.lineWidth = 2; w.lineJoin = 'round'; w.stroke(floor);
   mapLayer = c;
 }
+// the footprint art lifted to at least FLOOR
+function floorArt(w: CanvasRenderingContext2D, img: HTMLImageElement, side: number) {
+  w.fillStyle = FLOOR; w.fillRect(0, 0, side, side);
+  w.globalCompositeOperation = 'lighten'; w.drawImage(img, 0, 0, side, side);
+  w.globalCompositeOperation = 'source-over';
+}
 const mapArt = () => mapLayer ?? mapImg;
-// the built layer (floor art and the one wall look), for the slab view's board texture; null until both are in
-export function mapLayerCanvas() { return mapLayer; }
+// The slab view's board texture: the floor art alone, at the layer's size. The slab raises the walls as stone, so the
+// 2D wall fill, inner shadow and edge would show as a second outline beside every stone. Null until the art and the
+// mask are both in.
+export function floorLayerCanvas() {
+  if (!mapLayer || !mapImg) return null;
+  const c = document.createElement('canvas');
+  c.width = mapLayer.width; c.height = mapLayer.height;
+  floorArt(c.getContext('2d')!, mapImg, c.width);
+  return c;
+}
 // loops in walk cells (y up) to layer pixels (y down)
 function loopsPath(loops: Loop[], side: number) {
   const p = new Path2D();

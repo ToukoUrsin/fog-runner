@@ -190,7 +190,7 @@ function alive(tr: Track, t: number): [number, number] | null {
 }
 
 // ---------- the board: one mesh, one material, one draw call ----------
-// The texture is the 2D map layer (render.ts: floor art, worn paths, the one wall look) with a swatch of stone colour
+// The texture is the floor art alone (render.ts floorLayerCanvas: worn paths, no 2D wall look) with a swatch of stone colour
 // in its top-left corner, which lies in the wall around the map; every stone face takes its colour from that swatch.
 // The layer itself also lights the board (emissive), so the floor reads as in 2D even where no light falls.
 function boardMesh(walkMask: Uint8Array, layer: HTMLCanvasElement): Mesh {
