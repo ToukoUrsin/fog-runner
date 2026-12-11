@@ -42,8 +42,11 @@ for L in num['levels']:
 for c in chosen:
     shutil.copy(OUT + '/levels/%s.json' % c['id'], WEB + '/levels/')
 # the opening level is the real moment the film is about: 100 Thieves vs Cloud9 Kia, game 5, Blaber at 26:04
-feat = [L for L in num['levels'] if L['series'] == '2825047' and L['game'] == 5 and L['fan'] == 'Blaber' and L['goal_kind'] == 'pit' and L['stats']['oracle']['exact_start']]
-featured = feat[0]['id'] if feat else None
+# (FEATURED=<level id> overrides; else the hardest-but-fair level of that game 5)
+feat = [L for L in num['levels'] if L['series'] == '2825047' and L['game'] == 5 and L['stats']['oracle']['exact_start']
+        and 0.12 <= L['stats']['casual']['rate'] <= 0.4 and L['stats']['random']['rate'] < 0.1]
+feat.sort(key=lambda L: abs(L['stats']['casual']['rate'] - 0.25))
+featured = os.environ.get('FEATURED') or (feat[0]['id'] if feat else None)
 if featured:
     shutil.copy(OUT + '/levels/%s.json' % featured, WEB + '/levels/')
     chosen = [c for c in chosen if c['id'] != featured]

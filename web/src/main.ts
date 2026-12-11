@@ -108,7 +108,7 @@ function go(s: State) {
   state = s; stateT = 0; idleT = 0;
   if (s === 'play') { startDrone(); sfx.start(); }
   if (s === 'result') { stopDrone(); }
-  if (s === 'attract') { session = null; run = null; keys.clear(); fetchBoard(); }
+  if (s === 'attract') { session = null; run = null; keys.clear(); stopDrone(); fetchBoard(); }
   if (s === 'initials') { initials = ['A', 'A', 'A']; initPos = 0; }
 }
 function total() { return session ? session.scores.reduce((a, b) => a + b, 0) : 0; }
@@ -136,9 +136,50 @@ function press(code: string) {
   if (state === 'board' && stateT > 1.5) { go('attract'); }
 }
 function release(code: string) { const k = DIRK[code]; if (k) keys.delete(k); }
-window.addEventListener('keydown', e => { if (DIRK[e.code]) e.preventDefault(); if (!e.repeat) press(e.code); });
-window.addEventListener('keyup', e => release(e.code));
-window.addEventListener('blur', () => keys.clear());
+window.addEventListener('keydown', e => {
+  if (DIRK[e.code]) e.preventDefault();
+  if (e.repeat) return;
+  if (e.code === 'KeyR' && e.shiftKey) operatorR(performance.now()); else press(e.code);
+});
+window.addEventListener('keyup', e => { if (e.code === 'KeyR' || e.key === 'Shift') operatorRelease(); release(e.code); });
+window.addEventListener('blur', () => { keys.clear(); operatorRelease(); });
+
+// ---------- operator keys (staff only, hidden) ----------
+// Shift+R twice within a second: back to the attract loop from any screen.
+// The same combo on the attract screen, kept held for three seconds: clear today's board on this device.
+// Only the local fallback board is cleared; the server board is never touched from the browser.
+const OP_DOUBLE_MS = 1000;
+const OP_HOLD_MS = 3000;
+let opLastR = -Infinity;
+let opHold: number | undefined;
+let notice: { text: string; until: number } | null = null;
+
+function showNotice(text: string, ms = 2500) { notice = { text, until: performance.now() + ms }; }
+function noticeText() { return notice && performance.now() < notice.until ? notice.text : ''; }
+function operatorR(now: number) {
+  if (now - opLastR > OP_DOUBLE_MS) { opLastR = now; return; }
+  opLastR = -Infinity;
+  if (state === 'loading') return;
+  if (state === 'attract') {
+    operatorRelease();
+    showNotice("Keep holding to clear this device's board", OP_HOLD_MS);
+    opHold = window.setTimeout(clearLocalBoard, OP_HOLD_MS);
+    return;
+  }
+  go('attract');
+  showNotice('Back to attract');
+}
+function operatorRelease() {
+  if (opHold === undefined) return;
+  clearTimeout(opHold); opHold = undefined;
+  notice = null;
+}
+function clearLocalBoard() {
+  opHold = undefined;
+  localStorage.removeItem('fog-board-' + today());
+  fetchBoard();
+  showNotice("Today's board cleared on this device");
+}
 
 async function finish(ini: string) {
   const sc = total();
@@ -210,6 +251,16 @@ function nearestMargin(r: Run) {
 // ---------- drawing ----------
 function draw() {
   g.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);
+  drawScreen();
+  drawNotice();
+}
+function drawNotice() {
+  const t = noticeText();
+  if (!t) return;
+  panel(g, W / 2 - 440, 24, 880, 80, 0.9);
+  text(g, t, W / 2, 78, 34, COL.gold, 700, 'center');
+}
+function drawScreen() {
   if (state === 'loading') { g.fillStyle = COL.bg; g.fillRect(0, 0, W, H); text(g, 'FOG RUNNER', W / 2, H / 2, 96, COL.text, 800, 'center'); return; }
   if (state === 'attract') return drawAttract();
   if (state === 'intro') return drawIntro();
@@ -359,7 +410,7 @@ window.addEventListener('resize', fit); fit();
 // ---------- test hooks (only in the test build) ----------
 if (TEST) {
   (window as any).__fog = {
-    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size }),
+    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText() }),
     press: (code: string) => press(code), release: (code: string) => release(code),
     setSpeed: (s: number) => { speed = s; },
     // film capture: freeze the wall clock, then advance n frames of 1/fps seconds and draw once
