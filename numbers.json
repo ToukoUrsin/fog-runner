@@ -1,0 +1,73 @@
+{
+ "commit": "89b363b",
+ "grid": {
+  "lol_series": 745,
+  "lol_games": 1741,
+  "position_samples": 9299735,
+  "c9_games_searched": 142,
+  "moments_considered": 2458,
+  "moments_simulated": 2121,
+  "finalists": 173
+ },
+ "levels": {
+  "shipped": 129,
+  "featured": "2825047-g5-2831-loki-pit",
+  "by_tier": {
+   "2": 42,
+   "1": 40,
+   "3": 47
+  },
+  "series": 41,
+  "with_oracle_route": 130,
+  "oracle_exact_start": 129,
+  "casual_bot_win_rate_median": 0.39,
+  "random_bot_win_rate_median": 0.09,
+  "players_per_level": 10,
+  "run_levels": 3,
+  "level_seconds_max": 60
+ },
+ "featured": {
+  "id": "2825047-g5-2831-loki-pit",
+  "teams": "100 Thieves vs Cloud9 Kia",
+  "game": 5,
+  "date": "2025-09-05",
+  "event": "LTA North - Split 3 2025",
+  "fan": "Loki",
+  "clock_start": "28:31",
+  "caught": "29:29",
+  "caught_text": "Loki caught by Quid, River, FBI, Eyla",
+  "winner": "100 Thieves",
+  "game_end": "30:28",
+  "oracle_arrival_s": 20.366666666666667,
+  "casual": {
+   "n": 400,
+   "wins": 115,
+   "rate": 0.287,
+   "wilson95": [
+    0.245,
+    0.334
+   ],
+   "median_time_s": 22.299999999999955
+  },
+  "sharp": {
+   "n": 200,
+   "wins": 44,
+   "rate": 0.22,
+   "wilson95": [
+    0.168,
+    0.282
+   ],
+   "median_time_s": 19.533333333333303
+  },
+  "random": {
+   "n": 400,
+   "wins": 22,
+   "rate": 0.055,
+   "wilson95": [
+    0.037,
+    0.082
+   ],
+   "median_time_s": 43.200000000000045
+  }
+ }
+}

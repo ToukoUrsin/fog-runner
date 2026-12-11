@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""Every number the README, the Devpost text and the film may state, measured from this checkout's data.
+usage: python3 scripts/measure.py [DATA_DIR] > numbers.json   (DATA_DIR = web/public/data by default)"""
+import json, pathlib, subprocess, sys
+from statistics import median
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+data = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "web/public/data"
+out = ROOT / "pipeline/out"
+ix = json.loads((data / "index.json").read_text())
+levels = [json.loads((data / "levels" / (l["id"] + ".json")).read_text()) for l in ix["levels"]]
+feat = json.loads((data / "levels" / (ix["featured"] + ".json")).read_text())
+foot = json.loads((out / "foot_stats.json").read_text())
+search = json.loads((out / "levels_numbers.json").read_text())
+tiers = {}
+for l in ix["levels"]:
+    tiers[str(l["tier"])] = tiers.get(str(l["tier"]), 0) + 1
+def rate(k): return [l["stats"][k]["rate"] for l in levels if l["stats"].get(k)]
+series = sorted({l["series"] for l in levels} | {feat["series"]})
+fan_death = next((e for e in feat["events"] if e["kind"] == "death" and e["text"].startswith(feat["fan"] + " ")), None)
+commit = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
+print(json.dumps({
+    "commit": commit,
+    "grid": {"lol_series": foot["series"], "lol_games": foot["games"], "position_samples": foot["position_samples"],
+             "c9_games_searched": search["n_games"], "moments_considered": search["n_candidates"],
+             "moments_simulated": search["n_scanned"], "finalists": search["n_final"]},
+    "levels": {"shipped": len(levels), "featured": ix["featured"], "by_tier": tiers, "series": len(series),
+               "with_oracle_route": sum(1 for l in levels if l.get("oracle_path")) + (1 if feat.get("oracle_path") else 0),
+               "oracle_exact_start": sum(1 for l in levels if l["stats"]["oracle"]["exact_start"]),
+               "casual_bot_win_rate_median": round(median(rate("casual")), 3),
+               "random_bot_win_rate_median": round(median(rate("random")), 3),
+               "players_per_level": 10, "run_levels": 3, "level_seconds_max": max(l["dur"] for l in levels)},
+    "featured": {"id": feat["id"], "teams": feat["teams"], "game": feat["game"], "date": feat["date"], "event": feat["event"],
+                 "fan": feat["fan"], "clock_start": feat["clock_start"], "caught": fan_death and fan_death["clock"],
+                 "caught_text": fan_death and fan_death["text"], "winner": feat["winner"], "game_end": feat["game_end"],
+                 "oracle_arrival_s": feat["stats"]["oracle"]["arrival_s"], "casual": feat["stats"]["casual"],
+                 "sharp": feat["stats"]["sharp"], "random": feat["stats"]["random"]},
+}, indent=1))
