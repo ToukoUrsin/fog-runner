@@ -2,6 +2,7 @@
 // Runs against the test build (npm run build:test), whose clock can run faster; the public build has no hooks.
 import { test, expect, Page } from '@playwright/test';
 import { existsSync } from 'node:fs';
+import { runnerBlob } from './runner-blob';
 
 const SESSIONS = +(process.env.SOAK_SESSIONS || 3);
 const SPEED = +(process.env.SOAK_SPEED || 30);
@@ -30,21 +31,22 @@ async function operatorCombo(page: Page, holdMs = 0) {
 // moved on by itself (result -> intro -> play) and start the next level early, as a real press at that moment would.
 // The final screen lasts 2 s of game time, a single slow frame at 30x (software WebGL in the slab view), so a poll
 // may never see it: the session's levels are over once the final or the initials screen shows.
+// The intro (3 s) can also end inside one such frame, and the level after it before an arrow lands: that level had no
+// input during play, so the game asks "Still playing?", and the fan answers it as a real one would.
 const ARROWS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 const LEVELS_OVER = ['final', 'initials'];
+const SESSION_ON = ['intro', 'play', 'result'];
 async function playLevels(page: Page, i: number) {
   await waitState(page, 'attract');
   await tap(page);
-  await waitState(page, 'intro');
+  await page.waitForFunction(on => on.includes((window as any).__fog?.state().state), SESSION_ON, { timeout: 120000 });
   for (let s = await st(page); !LEVELS_OVER.includes(s.state); s = await st(page)) {
-    expect(['intro', 'play', 'result'], 'the session is still on').toContain(s.state);
+    expect(SESSION_ON, 'the session is still on').toContain(s.state);
     if (s.state === 'intro' && s.stateT > 0.7) { await tap(page); await settle(page); }
     else if (s.state === 'play') await restless(page, ARROWS[(i * 7 + s.level * 3 + Math.floor(Math.random() * 4)) % 4]);
-    else if (s.state === 'result' && s.stateT > 2.3) {
-      // the fan pressed to start the level, so one press moves on even when the light was seen before it moved
-      expect(s.asking, 'a fan who started the level is not asked whether still playing').toBe(false);
-      await tap(page); await settle(page);
-    } else await page.waitForTimeout(10);
+    else if (s.state === 'result' && s.asking) { await tap(page); await settle(page); }   // yes, still playing
+    else if (s.state === 'result' && s.stateT > 2.3) { await tap(page); await settle(page); }
+    else await page.waitForTimeout(10);
   }
 }
 // a restless fan: one random arrow held for 40 ms
@@ -399,6 +401,34 @@ test.describe('still playing?', () => {
   });
 });
 
+// a fan who taps to start a level and walks off: the tap that cut the intro short is not play, so the booth asks
+// instead of starting the next level, and is back on attract 10 s later
+test.describe('still playing? after a tap that only started the level', () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+  test.use({ hasTouch: true });
+  test('asked, then back to attract, never the next level', async ({ page }) => {
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    await page.touchscreen.tap(400, 300);
+    await waitState(page, 'intro', 5000);
+    await page.evaluate(() => { const f = (window as any).__fog; f.manual(true); f.tick(60); });
+    await page.touchscreen.tap(400, 300);         // GO, then nobody in play
+    await waitState(page, 'play', 2000);
+    const s = await page.evaluate(() => {
+      const f = (window as any).__fog;
+      while (f.state().state === 'play') f.tick(30);
+      const atResult = f.state();
+      const seen = new Set<string>();
+      for (let i = 0; i < 11 * 2; i++) { f.tick(30); seen.add(f.state().state); }
+      return { atResult, seen: [...seen], end: f.state() };
+    });
+    expect(s.atResult.state).toBe('result');
+    expect(s.atResult.asking).toBe(true);
+    expect(s.seen).not.toContain('intro');
+    expect(s.end.state).toBe('attract');
+  });
+});
+
 // attract -> three levels -> initials on the film-capture clock, nobody steering; the clock stays frozen there, so the
 // 30 s signing countdown waits while the test presses (presses are still answered every animation frame)
 async function toInitials(page: Page) {
@@ -604,7 +634,7 @@ test.describe('keyboard booth', () => {
 });
 
 // a phone held sideways at 844x390: every word over the map stays inside the screen with a margin, no two overlap,
-// tags stay off the HUD, and the HUD is drawn smaller so it covers less of the map
+// no word sits on the HUD, and the HUD is drawn larger so its text reads
 test.describe('phone landscape', () => {
   test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
   test.use({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
@@ -623,8 +653,8 @@ test.describe('phone landscape', () => {
       if (i < j) expect(overlap(a.box, b.box), `${screen}: "${a.s}" and "${b.s}" overlap`).toBe(false);
     }));
     if (screen === 'play') {
-      for (const w of words.filter((w: any) => w.s !== 'YOU')) for (const b of hud) expect(overlap(w.box, b), `"${w.s}" on the HUD`).toBe(false);
-      expect(hud[0][2], 'the level panel is smaller than on the booth screen').toBeLessThan(668);
+      for (const w of words) for (const b of hud) expect(overlap(w.box, b), `"${w.s}" on the HUD`).toBe(false);
+      expect(hud[0][2], 'the level panel is larger than on the booth screen').toBeGreaterThan(668);
     }
   }
 
@@ -643,6 +673,100 @@ test.describe('phone landscape', () => {
     await checkWords(page, 'play');
     await page.screenshot({ path: info.outputPath('play-844x390.png') });
     expect(errors).toEqual([]);
+  });
+
+  test('no HUD text under 12 CSS px; the minimap has no legend and is at least 110 CSS px', async ({ page }) => {
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    expect((await st(page)).words, 'the attract screen says TAP TO PLAY').toBe('touch');
+    const sizes = await page.evaluate(() => (window as any).__fog.hudSizes());
+    expect(sizes.text).toBeGreaterThanOrEqual(12 - 0.01);
+    expect(sizes.legend).toBe(false);
+    expect(sizes.minimap === 0 || sizes.minimap >= 110 - 0.5, `minimap ${sizes.minimap} CSS px`).toBe(true);
+  });
+});
+
+// Words over the map in the first seconds of every daily level: sampled every 0.5 s through the intro card and the
+// first 5 s of play (nobody steering), on the booth screen and a phone held sideways. No two words' boxes intersect,
+// and in play none sits on a HUD panel or the minimap.
+for (const [width, height] of [[1920, 1080], [844, 390]]) {
+  test.describe(`labels in the first seconds at ${width}x${height}`, () => {
+    test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+    test.use({ viewport: { width, height } });
+    const overlap = (a: number[], b: number[]) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+
+    test('no two labels intersect, and none sits on the HUD, on all three daily levels', async ({ page }) => {
+      test.setTimeout(180000);
+      await page.goto('/');
+      await waitState(page, 'attract', 30000);
+      const ids: string[] = await page.evaluate(() => (window as any).__fog.levels());
+      expect(ids.length).toBe(3);
+      let samples = 0;
+      for (const id of ids) {
+        await page.evaluate(async id => {
+          const f = (window as any).__fog;
+          f.manual(true);
+          await f.playFirst(id);
+          f.tick(0);   // draw the intro's first frame: labels() reads the last drawn one, and the frozen clock drew none
+        }, id);
+        const frames = await page.evaluate(() => {
+          const f = (window as any).__fog, out: any[] = [];
+          let playS = 0;
+          while (playS <= 5) {
+            const state = f.state().state;
+            if (state !== 'intro' && state !== 'play') break;
+            out.push({ state, t: f.state().stateT, ...f.labels() });
+            f.tick(30);
+            if (state === 'play') playS += 0.5;
+          }
+          return out;
+        });
+        expect(frames.some(s => s.state === 'intro'), `${id}: intro sampled`).toBe(true);
+        expect(frames.some(s => s.state === 'play'), `${id}: play sampled`).toBe(true);
+        for (const s of frames) {
+          const at = `${id} ${s.state} ${s.t.toFixed(1)} s`;
+          expect(s.words.some((w: any) => w.s === 'YOU'), `${at}: YOU drawn`).toBe(true);
+          s.words.forEach((a: any, i: number) => s.words.forEach((b: any, j: number) => {
+            if (i < j) expect(overlap(a.box, b.box), `${at}: "${a.s}" and "${b.s}" overlap`).toBe(false);
+          }));
+          if (s.state === 'play') for (const w of s.words) for (const b of s.hud) expect(overlap(w.box, b), `${at}: "${w.s}" on the HUD`).toBe(false);
+        }
+        samples += frames.length;
+        await page.evaluate(() => { const f = (window as any).__fog; f.manual(false); });
+        await operatorCombo(page);
+        await waitState(page, 'attract', 5000);
+      }
+      expect(samples).toBeGreaterThanOrEqual(3 * 12);
+    });
+  });
+}
+
+// the runner reads from two metres: its bright blob (the slab under the 2D canvas, both composited as on the screen)
+// is at least 28 px across at 1080p. The slab view's check is in slab.spec.ts.
+test.describe('the runner on the screen', () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+  test('the flat view draws the runner at least 28 px across', async ({ page }, info) => {
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    await page.evaluate(() => { const f = (window as any).__fog; f.manual(true); f.press('ArrowRight'); f.release('ArrowRight'); });
+    await waitState(page, 'intro');
+    await page.evaluate(() => { const f = (window as any).__fog; f.tick(60); f.press('ArrowUp'); f.release('ArrowUp'); f.tick(30); });
+    expect((await st(page)).state).toBe('play');
+    const across = await page.evaluate(runnerBlob);
+    await page.screenshot({ path: info.outputPath('runner-flat.png') });
+    expect(across, 'the runner\'s bright blob, px across at 1080p').toBeGreaterThanOrEqual(28);
+  });
+});
+
+// the initials screen with no letter picked says what giving up means
+test.describe('initials hint', () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+  test('"Pick a letter to keep your score" until a letter is picked', async ({ page }) => {
+    await toInitials(page);
+    expect((await st(page)).hint).toBe('Pick a letter to keep your score');
+    await tap(page, 'ArrowUp');
+    await page.waitForFunction(() => (window as any).__fog.state().initials === 'BAA', null, { timeout: 2000 });
+    expect((await st(page)).hint).toBe('');
   });
 });
 

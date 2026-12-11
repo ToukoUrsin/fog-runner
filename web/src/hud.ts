@@ -1,18 +1,24 @@
-// The play HUD on short screens (a phone held sideways): the panels and the minimap shrink toward their corners so
-// they cover less of the map, and words keep a margin from the edge that reads on a small screen. Pure (no DOM).
+// The play HUD on short screens (a phone held sideways): the panels and the minimap grow from their corners so no HUD
+// text is drawn under MIN_TEXT_CSS CSS px; the minimap drops its legend there, and hides if it would still be smaller
+// than MINI_MIN_CSS. Words keep a margin from the edge that reads on a small screen. Pure (no DOM).
 import { Box } from './labels';
 
-const FULL_CSS_H = 720;   // this tall (CSS px) or taller: the HUD at full size
-const SHORT_CSS_H = 390;  // this short or shorter: the HUD at HUD_MIN
-export const HUD_MIN = 0.7;
-const MARGIN = 12;        // canvas units at full size
-const MARGIN_CSS = 8;     // at least this many CSS px on a small screen
+const CANVAS_H = 1080;
+export const MIN_TEXT_CSS = 12;    // no HUD text smaller than this many CSS px
+export const HUD_SMALLEST = 24;    // the smallest HUD font, canvas units at full size (the minimap's legend aside)
+const SHORT_CSS_H = 720;           // shorter than this (CSS px): the minimap's legend is left out
+export const MINI_MIN_CSS = 110;   // the minimap is at least this many CSS px across, or hidden
+const MARGIN = 12;                 // canvas units at full size
+const MARGIN_CSS = 8;              // at least this many CSS px on a small screen
 
-// the HUD's scale for a canvas shown cssH CSS px tall
+// the HUD's scale for a canvas shown cssH CSS px tall: 1 on the booth screen, larger where its text would be too small
 export function hudScale(cssH: number) {
-  const k = (cssH - SHORT_CSS_H) / (FULL_CSS_H - SHORT_CSS_H);
-  return HUD_MIN + (1 - HUD_MIN) * Math.max(0, Math.min(1, k));
+  return Math.max(1, MIN_TEXT_CSS * CANVAS_H / (cssH * HUD_SMALLEST));
 }
+// the minimap's legend is drawn only on a screen tall enough to read it
+export function legendShown(cssH: number) { return cssH >= SHORT_CSS_H; }
+// the minimap (size canvas units across at full size, scaled by k) is drawn only when it is at least MINI_MIN_CSS
+export function minimapShown(cssH: number, size: number, k: number) { return size * k * cssH / CANVAS_H >= MINI_MIN_CSS - 0.5; }
 // a box scaled by k toward its anchor (the screen corner or edge it sits on)
 export function scaleBox(b: Box, ax: number, ay: number, k: number): Box {
   return [ax + (b[0] - ax) * k, ay + (b[1] - ay) * k, ax + (b[2] - ax) * k, ay + (b[3] - ay) * k];

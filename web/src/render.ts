@@ -1,7 +1,7 @@
 import { LevelData, Run, RC, RT, MAPN, GOALR, NWC } from './engine';
 import { wallContours, Loop } from './walls';
 import { Bump, bumpAge } from './bump';
-import { Box, Placed, Screen, placeYou, placeGoal, placeTags } from './labels';
+import { Box, Placed, Screen, Tag, placeYou, placeGoal, placeArrowLabel, placeTags, byPriority } from './labels';
 export type { Box };
 
 export const W = 1920, H = 1080;
@@ -148,8 +148,10 @@ function nearEdge(g: CanvasRenderingContext2D, x: number, y: number, R: number, 
 // 0 at 1.5x the radius or further, 1 at the edge
 function nearness(d: number, R: number) { return Math.max(0, Math.min(1, (1.5 * R - d) / (0.5 * R))); }
 
-// opts.avoid: screen boxes (HUD panels, minimap) that name tags must stay off
-export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: number, opts: { circles?: boolean; labels?: boolean; fan?: boolean; pulse?: number; runner?: [number, number]; avoid?: Box[] } = {}) {
+// opts.runner: the fan's light (map units), drawn with "YOU"; opts.avoid: screen boxes (HUD panels, the minimap, the
+// intro card's text) that words must stay off; opts.arrow: the goal's edge arrow, when the goal is off the screen
+export interface WorldOpts { circles?: boolean; labels?: boolean; fan?: boolean; pulse?: number; runner?: [number, number]; avoid?: Box[]; arrow?: EdgeArrow | null }
+export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: number, opts: WorldOpts = {}) {
   const s = H / c.span;
   const L = run.L;
   const circles = opts.circles !== false, labels = opts.labels !== false;
@@ -202,7 +204,7 @@ export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: numb
   }
   // players
   const r = Math.max(7, 120 * s);
-  const tags: { s: string; x: number; y: number }[] = [];
+  const tags: Omit<Tag, 'w'>[] = [];
   for (const p of [...run.allies.map(a => ({ ...a, team: 'ally' })), ...run.enemies.map(e => ({ ...e, fan: false, team: 'enemy' }))]) {
     if (!p.tr.isAlive(t)) continue;
     const [px, py] = p.tr.at(t); if (Number.isNaN(px)) continue;
@@ -214,71 +216,98 @@ export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: numb
       g.beginPath(); g.arc(x, y, r * 1.5, 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
     }
     glowDot(g, x, y, r, col, 2.2);
-    if (labels) tags.push({ s: p.name + (p.fan ? ' (real)' : ''), x, y });
+    if (labels) tags.push({ s: p.name + (p.fan ? ' (real)' : ''), x, y, enemy: p.team === 'enemy' });
   }
+  const light = opts.runner ? toScreen(c, opts.runner[0], opts.runner[1]) : null;
+  if (opts.runner) drawFan(g, c, run, opts.runner[0], opts.runner[1], opts.pulse ?? t);
+  if (!labels && !light) { drawnWords = []; arrowWord = null; return; }
   const goal = { x: gx, y: gy, top: gy - GOALR * s, bottom: gy + GOALR * s };
-  drawLabels(g, s, L, goal, opts.runner ? toScreen(c, opts.runner[0], opts.runner[1]) : null, tags, opts.avoid ?? []);
+  drawLabels(g, s, L, goal, light, labels ? tags : [], opts.avoid ?? [], opts.arrow ?? null);
 }
 
-// The slab view's labels on the 2D canvas over it: the goal's name and the name tags, each at its point on the slab
-// (project: map point and height to 1920x1080 screen; s: screen pixels per map unit at the camera's target).
+// The slab view's overlay on the 2D canvas over it: the runner's core with "YOU", the goal's name and the name tags,
+// each at its point on the slab (project: map point and height to 1920x1080 screen; s: screen pixels per map unit at
+// the camera's target). runner: the light (map units), or null when there is none; arrow: as in drawWorld.
 export type Project = (x: number, y: number, z?: number) => [number, number];
-// runner: the light (map units) whose "YOU" drawSlabYou draws, or null when there is none
-export function drawSlabLabels(g: CanvasRenderingContext2D, project: Project, s: number, run: Run, t: number, tagZ: number, avoid: Box[], runner: [number, number] | null) {
+export function drawSlabOverlay(g: CanvasRenderingContext2D, project: Project, s: number, run: Run, t: number, tagZ: number, avoid: Box[], runner: [number, number] | null, pulse: number, arrow: EdgeArrow | null = null) {
   const L = run.L;
   const [gx, gy] = project(L.goal[0], L.goal[1]);
   const goal = { x: gx, y: gy, top: project(L.goal[0], L.goal[1] + GOALR)[1], bottom: project(L.goal[0], L.goal[1] - GOALR)[1] };
-  const tags: { s: string; x: number; y: number }[] = [];
-  for (const p of [...run.allies, ...run.enemies.map(e => ({ ...e, fan: false }))]) {
+  const tags: Omit<Tag, 'w'>[] = [];
+  for (const p of [...run.allies.map(a => ({ ...a, enemy: false })), ...run.enemies.map(e => ({ ...e, fan: false, enemy: true }))]) {
     if (!p.tr.isAlive(t)) continue;
     const [px, py] = p.tr.at(t); if (Number.isNaN(px)) continue;
     const [x, y] = project(px, py, tagZ);
-    tags.push({ s: p.name + (p.fan ? ' (real)' : ''), x, y });
+    tags.push({ s: p.name + (p.fan ? ' (real)' : ''), x, y, enemy: p.enemy });
   }
-  drawLabels(g, s, L, goal, runner ? project(runner[0], runner[1]) : null, tags, avoid);
-}
-// "YOU" under the runner's light on the slab
-export function drawSlabYou(g: CanvasRenderingContext2D, project: Project, s: number, x: number, y: number) {
-  const [sx, sy] = project(x, y);
-  drawYou(g, sx, sy, s);
+  const light = runner ? project(runner[0], runner[1], RUNNER_Z) : null;
+  if (light) runnerCore(g, light[0], light[1], flicker(pulse));
+  drawLabels(g, s, L, goal, light, tags, avoid, arrow);
 }
 
-// The words over the actors, both views (labels.ts places them). "YOU" keeps its spot under the light (light: the
-// runner on screen; drawFan or drawSlabYou draws it), then the goal's name (goal: its centre and the top and bottom
-// of its ring on screen), then the name tags on free sides, never on `avoid` (HUD panels, the minimap).
+// The words over the actors, both views (labels.ts places them), in priority order: "YOU" above the light (light: the
+// runner's core on screen), then the goal's name (goal: its centre and the top and bottom of its ring on screen; or
+// beside its edge arrow), then the nearest enemy's tag and the others on free sides, never on `avoid` (HUD panels, the
+// minimap, the intro card's text). The arrow's name is kept for drawGoalArrow, which draws over the vignette.
 type GoalOnScreen = { x: number; y: number; top: number; bottom: number };
-function drawLabels(g: CanvasRenderingContext2D, s: number, L: LevelData, goal: GoalOnScreen, light: [number, number] | null, tags: { s: string; x: number; y: number }[], avoid: Box[]) {
+export interface EdgeArrow { x: number; y: number; angle: number }
+let arrowWord: Placed | null = null;
+function drawLabels(g: CanvasRenderingContext2D, s: number, L: LevelData, goal: GoalOnScreen, light: [number, number] | null, tags: Omit<Tag, 'w'>[], avoid: Box[], arrow: EdgeArrow | null) {
   const taken = [...avoid];
-  const you = light ? youSpot(g, light[0], light[1], s) : null;
-  if (you) taken.push(you.box);
-  const gs = goalFont(s);
-  g.font = `700 ${gs}px ${FONT.ui}`;
+  if (arrow) taken.push(arrowBox(arrow));
+  const you = light ? youSpot(g, light[0], light[1], taken) : null;
+  if (you) { taken.push(you.box); drawYou(g, you); }
   const name = goalLabel(L);
-  const gp = placeGoal(name, goal.x, goal.y, goal.top, goal.bottom, g.measureText(name).width, gs, taken, screen);
-  if (gp) { taken.push(gp.box); g.fillStyle = COL.goal; g.textAlign = 'left'; g.fillText(gp.s, gp.x, gp.y); }
+  const gp = placeGoalName(g, s, name, goal, arrow, taken);
+  if (gp) taken.push(gp.box);
+  if (gp && !arrow) { g.fillStyle = COL.goal; g.textAlign = 'left'; g.fillText(gp.s, gp.x, gp.y); }
+  arrowWord = arrow ? gp : null;
   const fs = Math.max(15, 22 * s / 0.135);
   g.font = `600 ${fs}px ${FONT.ui}`;
-  const placed = placeTags(tags.map(t => ({ ...t, w: g.measureText(t.s).width })), Math.max(7, 120 * s), fs, taken, screen);
+  const ordered = byPriority(tags.map(t => ({ ...t, w: g.measureText(t.s).width })), light);
+  const placed = placeTags(ordered, Math.max(7, 120 * s), fs, taken, screen);
   placed.forEach(p => nameTag(g, p));
   g.textAlign = 'center';
   drawnWords = [...(you ? [you] : []), ...(gp ? [gp] : []), ...placed];
+}
+// over its ring when the goal is on the screen, else beside its edge arrow; its font is left set
+function placeGoalName(g: CanvasRenderingContext2D, s: number, name: string, goal: GoalOnScreen, arrow: EdgeArrow | null, taken: Box[]) {
+  const gs = arrow ? ARROW_LABEL : goalFont(s);
+  g.font = `${arrow ? 800 : 700} ${gs}px ${FONT.ui}`;
+  const w = g.measureText(name).width;
+  if (arrow) return placeArrowLabel(name, arrow.x, arrow.y, arrow.angle, ARROW_LEN / 2 + 14, w, gs, taken, screen);
+  return placeGoal(name, goal.x, goal.y, goal.top, goal.bottom, w, gs, taken, screen);
 }
 const goalFont = (s: number) => Math.max(18, 26 * s / 0.135);
 function nameTag(g: CanvasRenderingContext2D, p: Placed) {
   g.lineJoin = 'round'; g.lineWidth = 4; g.strokeStyle = 'rgba(3,6,12,0.85)'; g.textAlign = 'left';
   g.strokeText(p.s, p.x, p.y); g.fillStyle = 'rgba(240,246,255,0.92)'; g.fillText(p.s, p.x, p.y);
 }
-// "YOU" under the light at (sx, sy) on screen: its font is set, its spot is kept inside the screen
-function youSpot(g: CanvasRenderingContext2D, sx: number, sy: number, s: number) {
-  const fs = Math.max(16, 24 * s / 0.135);
-  g.font = `800 ${fs}px ${FONT.ui}`;
-  return placeYou(sx, sy, sy + Math.max(10, 150 * s) * 2.6 + 14, g.measureText('YOU').width, fs, screen);
+
+// The runner reads from two metres in both views: a bright gold core of radius RUNNER_R on the 1080p screen whatever
+// the zoom, white at its heart, in a soft gold halo, and "YOU" in bold above it.
+const RUNNER_R = 17;          // 34 px across at 1080p
+const RUNNER_Z = 60;          // the slab's runner stands this high (slab.ts)
+const YOU_FONT = 36;
+const flicker = (t: number) => 1 + 0.08 * Math.sin(t * 23) + 0.05 * Math.sin(t * 37);
+function runnerCore(g: CanvasRenderingContext2D, x: number, y: number, flick: number) {
+  const R = RUNNER_R * 2.8 * flick;
+  const halo = g.createRadialGradient(x, y, RUNNER_R * 0.8, x, y, R);
+  halo.addColorStop(0, 'rgba(255,214,102,0.6)'); halo.addColorStop(1, 'rgba(255,214,102,0)');
+  g.fillStyle = halo; g.beginPath(); g.arc(x, y, R, 0, Math.PI * 2); g.fill();
+  g.fillStyle = COL.gold; g.beginPath(); g.arc(x, y, RUNNER_R, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#fffbea'; g.beginPath(); g.arc(x, y, RUNNER_R * 0.55, 0, Math.PI * 2); g.fill();
 }
-function drawYou(g: CanvasRenderingContext2D, sx: number, sy: number, s: number) {
-  const p = youSpot(g, sx, sy, s);
-  if (!p) return;
-  g.fillStyle = COL.gold; g.textAlign = 'left';
-  g.fillText(p.s, p.x, p.y);
+// "YOU" above the light at (sx, sy) on screen, else under it if the spot above is taken; its font is set
+function youSpot(g: CanvasRenderingContext2D, sx: number, sy: number, taken: Box[]) {
+  g.font = `800 ${YOU_FONT}px ${FONT.ui}`;
+  const gap = RUNNER_R + 12;
+  return placeYou(sx, sy, sy - gap - 0.25 * YOU_FONT, g.measureText('YOU').width, YOU_FONT, screen, taken, sy + gap + YOU_FONT);
+}
+function drawYou(g: CanvasRenderingContext2D, p: Placed) {
+  g.lineJoin = 'round'; g.lineWidth = 7; g.strokeStyle = 'rgba(3,6,12,0.9)'; g.textAlign = 'left';
+  g.strokeText(p.s, p.x, p.y);
+  g.fillStyle = COL.gold; g.fillText(p.s, p.x, p.y);
   g.textAlign = 'center';
 }
 
@@ -292,7 +321,7 @@ export function drawBump(g: CanvasRenderingContext2D, c: Cam, b: Bump | null, t:
   g.beginPath(); g.arc(x, y, Math.max(14, 90 * s) + Math.max(26, 260 * s) * k, 0, Math.PI * 2); g.stroke();
 }
 
-export function drawFan(g: CanvasRenderingContext2D, c: Cam, run: Run, x: number, y: number, t: number) {
+function drawFan(g: CanvasRenderingContext2D, c: Cam, run: Run, x: number, y: number, t: number) {
   const s = H / c.span;
   // trail
   const P = run.path; const n = P.length;
@@ -304,14 +333,13 @@ export function drawFan(g: CanvasRenderingContext2D, c: Cam, run: Run, x: number
   }
   const [sx, sy] = toScreen(c, x, y);
   const rr = Math.max(10, 150 * s);
-  const flick = 1 + 0.08 * Math.sin(t * 23) + 0.05 * Math.sin(t * 37);
+  const flick = flicker(t);
   g.globalCompositeOperation = 'lighter';
   const gr = g.createRadialGradient(sx, sy, 0, sx, sy, rr * 4.5 * flick);
   gr.addColorStop(0, 'rgba(255,244,194,0.95)'); gr.addColorStop(0.18, 'rgba(255,214,102,0.55)'); gr.addColorStop(1, 'rgba(255,170,40,0)');
   g.fillStyle = gr; g.beginPath(); g.arc(sx, sy, rr * 4.5 * flick, 0, Math.PI * 2); g.fill();
   g.globalCompositeOperation = 'source-over';
-  g.fillStyle = '#ffffff'; g.beginPath(); g.arc(sx, sy, rr * 0.55, 0, Math.PI * 2); g.fill();
-  drawYou(g, sx, sy, s);
+  runnerCore(g, sx, sy, flick);
 }
 
 export function vignette(g: CanvasRenderingContext2D, danger: number, strength = 1) {
@@ -321,9 +349,11 @@ export function vignette(g: CanvasRenderingContext2D, danger: number, strength =
   g.fillStyle = gr; g.fillRect(0, 0, W, H);
 }
 
-// the goal off the screen: a gold arrow at (x, y) pointing along angle, its name just inside it
+// the goal off the screen: a gold arrow at (x, y) pointing along angle, and its name just inside it where drawLabels
+// found room for it this frame
 const ARROW_LEN = 46, ARROW_W = 30, ARROW_LABEL = 30;
-export function drawGoalArrow(g: CanvasRenderingContext2D, x: number, y: number, angle: number, label: string) {
+const arrowBox = (a: EdgeArrow): Box => [a.x - ARROW_LEN / 2 - 6, a.y - ARROW_LEN / 2 - 6, a.x + ARROW_LEN / 2 + 6, a.y + ARROW_LEN / 2 + 6];
+export function drawGoalArrow(g: CanvasRenderingContext2D, { x, y, angle }: EdgeArrow) {
   const ux = Math.cos(angle), uy = Math.sin(angle);
   g.beginPath();
   g.moveTo(x + ux * ARROW_LEN / 2, y + uy * ARROW_LEN / 2);
@@ -333,26 +363,25 @@ export function drawGoalArrow(g: CanvasRenderingContext2D, x: number, y: number,
   g.closePath();
   g.lineJoin = 'round'; g.lineWidth = 6; g.strokeStyle = 'rgba(3,6,12,0.85)'; g.stroke();
   g.fillStyle = COL.gold; g.fill();
+  if (!arrowWord) return;
   g.font = `800 ${ARROW_LABEL}px ${FONT.ui}`;
-  const w = g.measureText(label).width;
-  // inward from the arrow, far enough along the way back that the whole name clears it
-  const back = ARROW_LEN / 2 + 14 + Math.abs(ux) * w / 2 + Math.abs(uy) * ARROW_LABEL / 2;
-  const lx = x - ux * back, ly = y - uy * back + ARROW_LABEL / 3;
-  g.textAlign = 'center'; g.textBaseline = 'alphabetic';
-  g.lineWidth = 5; g.strokeText(label, lx, ly);
-  g.fillText(label, lx, ly);
+  g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  g.lineWidth = 5; g.strokeText(arrowWord.s, arrowWord.x, arrowWord.y);
+  g.fillText(arrowWord.s, arrowWord.x, arrowWord.y);
+  g.textAlign = 'center';
 }
 
-// the minimap's panel: the map, and under it the legend for the red
-const LEGEND_H = 104;
-export function minimapBox(x0: number, y0: number, size: number): Box { return [x0 - 6, y0 - 6, x0 + size + 6, y0 + size + LEGEND_H]; }
-export function minimap(g: CanvasRenderingContext2D, run: Run, t: number, fx: number, fy: number, x0: number, y0: number, size: number) {
-  const [bx0, by0, bx1, by1] = minimapBox(x0, y0, size);
+// the minimap's panel: the map, and under it the legend for the red (left out on a short screen, where it would be
+// too small to read)
+export const LEGEND_H = 104, LEGEND_FONT = 20;
+export function minimapBox(x0: number, y0: number, size: number, withLegend = true): Box { return [x0 - 6, y0 - 6, x0 + size + 6, y0 + size + (withLegend ? LEGEND_H : 6)]; }
+export function minimap(g: CanvasRenderingContext2D, run: Run, t: number, fx: number, fy: number, x0: number, y0: number, size: number, withLegend = true) {
+  const [bx0, by0, bx1, by1] = minimapBox(x0, y0, size, withLegend);
   g.fillStyle = 'rgba(3,6,12,0.86)'; g.fillRect(bx0, by0, bx1 - bx0, by1 - by0);
   g.strokeStyle = 'rgba(160,190,255,0.35)'; g.lineWidth = 1.5; g.strokeRect(bx0, by0, bx1 - bx0, by1 - by0);
   const art = mapArt();
   if (art) { g.globalAlpha = 0.85; g.drawImage(art, x0, y0, size, size); g.globalAlpha = 1; }
-  legend(g, x0, y0 + size, size);
+  if (withLegend) legend(g, x0, y0 + size, size);
   const m = (x: number, y: number): [number, number] => [x0 + x / MAPN * size, y0 + (1 - y / MAPN) * size];
   const [gx, gy] = m(run.L.goal[0], run.L.goal[1]);
   g.strokeStyle = COL.goal; g.lineWidth = 3; g.beginPath(); g.arc(gx, gy, 9, 0, Math.PI * 2); g.stroke();
@@ -365,7 +394,7 @@ function legend(g: CanvasRenderingContext2D, x: number, y: number, w: number) {
   g.fillStyle = COL.enemy; g.beginPath(); g.arc(x + 10, y + 28, 9, 0, Math.PI * 2); g.fill();
   g.textAlign = 'left'; g.textBaseline = 'alphabetic';
   g.font = `800 24px ${FONT.ui}`; g.fillStyle = COL.text; g.fillText('Red = in sight', x + 28, y + 37, w - 28);
-  g.font = `600 20px ${FONT.ui}`; g.fillStyle = 'rgba(225,235,255,0.82)';
+  g.font = `600 ${LEGEND_FONT}px ${FONT.ui}`; g.fillStyle = 'rgba(225,235,255,0.82)';
   g.fillText(`Sight: ${RC.toLocaleString('en-US')} units`, x, y + 68, w);
   g.fillText('The data has no wards', x, y + 94, w);
 }

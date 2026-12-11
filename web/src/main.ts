@@ -1,6 +1,6 @@
 import { LevelData, EventData, Run, Walk, FPS, RC, MAPN } from './engine';
-import { W, H, COL, FONT, Cam, Box, Project, drawMap, drawWorld, drawFan, drawBump, drawSlabLabels, drawSlabYou, drawGoalArrow, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels } from './render';
-import { hudScale, scaleBox, edgeMargin } from './hud';
+import { W, H, COL, FONT, Cam, Box, Project, EdgeArrow, drawMap, drawWorld, drawBump, drawSlabOverlay, drawGoalArrow, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels } from './render';
+import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, HUD_SMALLEST } from './hud';
 import { Slab, createSlab, PUCK_H } from './slab';
 import { sfx, unlock, startDrone, stopDrone } from './audio';
 import { Dir, PadInput, readPads } from './pad';
@@ -63,7 +63,7 @@ let boardOffline = false;   // the server did not answer: the last board it gave
 let lastRank = 0;
 const keys = new Set<Dir>();
 let sessions = 0;
-let touched = false;   // any key, button or finger during the current level, its intro included
+let touched = false;   // any key, button or finger during play, or an arrow that moved the light
 let nudge: Dir | null = null;   // the arrow that cut the intro short: the light's first step goes that way
 
 // ---------- data ----------
@@ -188,7 +188,9 @@ function actOnPresses() { for (const p of presses.take()) act(p); }
 // one press from any device; 'a' is the pad's A button or a tap, which only counts where a screen just needs a press
 function act(k: Press) {
   idleT = 0;
-  if (state === 'intro' || state === 'play') touched = true;   // a fan who presses to start a level is there
+  // only input during play shows a fan is there: a press that just cuts the intro short is not enough (an arrow there
+  // also moves the light, which counts in update)
+  if (state === 'play') touched = true;
   if (state === 'attract') { sfx.blip(); newSession(); return; }
   if (state === 'intro') { startNow(k); return; }
   if (state === 'result') { resultPress(); return; }
@@ -236,15 +238,17 @@ setInterval(pollPad, PAD_POLL_MS);
 
 // a finger: held, it steers like held arrows toward where it moved from its first touch; lifted, a tap is a press
 // and a swipe is an arrow (the initials screen takes swipes)
-let finger: { id: number; x0: number; y0: number; x: number; y: number; farthest: number } | null = null;
+// pressed: the finger down was already the press (intro, play), so lifting it is not a second one
+let finger: { id: number; x0: number; y0: number; x: number; y: number; farthest: number; pressed: boolean } | null = null;
 const fingerDirs = new Set<Dir>();
 function touchStart(e: TouchEvent) {
   e.preventDefault();
   words = 'touch';
   if (finger) return;
   const t = e.changedTouches[0];
-  finger = { id: t.identifier, x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY, farthest: 0 };
-  if (state === 'intro' || state === 'play') queuePress('a');   // a finger down starts the level and steers at once
+  const pressed = state === 'intro' || state === 'play';
+  finger = { id: t.identifier, x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY, farthest: 0, pressed };
+  if (pressed) queuePress('a');   // a finger down starts the level and steers at once
 }
 function fingerOffset(e: TouchEvent): [number, number] | null {
   const t = [...e.changedTouches].find(c => c.identifier === finger?.id);
@@ -264,8 +268,9 @@ function touchFinish(e: TouchEvent) {
   const d = fingerOffset(e);
   if (!d || !finger) return;
   const end = touchEnd(d[0], d[1], Math.max(finger.farthest, Math.hypot(d[0], d[1])));
+  const pressed = finger.pressed;
   finger = null; fingerDirs.clear();
-  if (state === 'play' || !end) return;
+  if (pressed || state === 'play' || !end) return;
   queuePress(end === 'tap' ? 'a' : end);
 }
 function touchCancel() { finger = null; fingerDirs.clear(); }
@@ -568,7 +573,9 @@ function drawAttract() {
   text(g, 'FOG RUNNER', W / 2, 330, 150, COL.text, 800, 'center');
   text(g, 'Real Cloud9 games. Ten real pros. Stay unseen.', W / 2, 410, 40, COL.dim, 600, 'center');
   if (RUN_LINE) text(g, RUN_LINE, W / 2, 470, 32, COL.goal, 700, 'center');
-  if (Math.floor(stateT * 1.6) % 2 === 0) text(g, cue('PRESS ANY ARROW KEY', 'PRESS A OR ANY DIRECTION', 'TAP TO PLAY'), W / 2, 560, 46, COL.gold, 800, 'center');
+  g.globalAlpha = 0.75 + 0.25 * Math.sin(stateT * 5);   // always shown: it breathes, it never blinks off
+  text(g, cue('PRESS ANY ARROW KEY', 'PRESS A OR ANY DIRECTION', 'TAP TO PLAY'), W / 2, 560, 46, COL.gold, 800, 'center');
+  g.globalAlpha = 1;
   text(g, `Replaying: ${r.L.teams}, game ${r.L.game}, ${clockAt(r.L, r.t)}`, W / 2, 1040, 24, COL.faint, 500, 'center', FONT.mono);
   if (board.length) {
     panel(g, W - 420, 640, 380, 330);
@@ -583,12 +590,10 @@ function drawIntro() {
   const r = run!; const L = r.L;
   if (slab) {
     drawSlab(cam, SLAB_TILT, 0, r, 0, stateT > 1.5, [r.x, r.y], stateT);
-    drawSlabLabels(g, onSlab, H / cam.span, r, 0, PUCK_H, [INTRO_BAND, INTRO_PROMPT], [r.x, r.y]);
-    drawSlabYou(g, onSlab, H / cam.span, r.x, r.y);
+    drawSlabOverlay(g, onSlab, H / cam.span, r, 0, PUCK_H, [INTRO_BAND, INTRO_PROMPT], [r.x, r.y], stateT);
   } else {
     drawMap(g, cam);
-    drawWorld(g, cam, r, 0, { circles: stateT > 1.5, runner: [r.x, r.y], avoid: [INTRO_BAND, INTRO_PROMPT] });
-    drawFan(g, cam, r, r.x, r.y, stateT);
+    drawWorld(g, cam, r, 0, { circles: stateT > 1.5, runner: [r.x, r.y], pulse: stateT, avoid: [INTRO_BAND, INTRO_PROMPT] });
   }
   vignette(g, 0, vignetteStrength(0));
   g.fillStyle = `rgba(3,5,10,${Math.max(0, 0.45 - stateT * 0.3).toFixed(3)})`; g.fillRect(0, 0, W, H);
@@ -603,21 +608,31 @@ function drawIntro() {
   const n = Math.max(1, Math.min(3, Math.ceil(INTRO_S - stateT)));
   text(g, `GO IN ${n} · ${cue('or press an arrow key', 'or press A', 'or tap')}`, W / 2, 980, 40, COL.gold, 800, 'center');
 }
-// HUD panels, the minimap with its legend, and the bottom lines, each with the screen corner or edge it shrinks
-// toward on a short screen (hud.ts); name tags stay off them
+// HUD panels, the minimap (with its legend on a tall screen), and the bottom lines, each with the screen corner or
+// edge it grows from on a short screen (hud.ts); words over the map stay off them. Grown, the goal line at the bottom
+// would meet the score line, so it is lifted above it.
 const MINI = { x: 40, y: H - 400, size: 220 };
-const HUD_PARTS: { box: Box; at: [number, number] }[] = [
-  { box: [28, 26, 668, 176], at: [0, 0] },
-  { box: [W - 330, 26, W - 28, 184], at: [W, 0] },
-  { box: minimapBox(MINI.x, MINI.y, MINI.size), at: [0, H] },
-  { box: [W / 2 - 380, 1014, W / 2 + 380, 1064], at: [W / 2, H] },
-  { box: [W - 600, 1020, W - 30, 1062], at: [W, H] },
-];
-let hudK = 1;   // the play HUD's scale, from the canvas's height on screen (fit)
-function playHud(): Box[] { return HUD_PARTS.map(p => scaleBox(p.box, p.at[0], p.at[1], hudK)); }
-// draw one HUD part scaled by hudK toward its corner or edge (ax, ay)
-function hudAt(ax: number, ay: number, drawPart: () => void) {
-  g.save(); g.translate(ax, ay); g.scale(hudK, hudK); g.translate(-ax, -ay);
+const SCORE_LINE: Box = [W - 600, 1020, W - 30, 1062];
+let hudK = 1;          // the play HUD's scale, from the canvas's height on screen (fit)
+let hudLegend = true;  // the minimap's legend is drawn (fit)
+let hudMini = true;    // the minimap is drawn (fit)
+const goalLift = () => (hudK > 1 ? (H - SCORE_LINE[1]) * hudK + 8 : 0);
+function playHud(): Box[] {
+  const parts: { box: Box; at: [number, number]; lift?: number }[] = [
+    { box: [28, 26, 668, 176], at: [0, 0] },
+    { box: [W - 330, 26, W - 28, 184], at: [W, 0] },
+    { box: [W / 2 - 380, 1014, W / 2 + 380, 1064], at: [W / 2, H], lift: goalLift() },
+    { box: SCORE_LINE, at: [W, H] },
+  ];
+  if (hudMini) parts.push({ box: minimapBox(MINI.x, MINI.y, MINI.size, hudLegend), at: [0, H] });
+  return parts.map(p => {
+    const [x0, y0, x1, y1] = scaleBox(p.box, p.at[0], p.at[1], hudK);
+    return [x0, y0 - (p.lift ?? 0), x1, y1 - (p.lift ?? 0)];
+  });
+}
+// draw one HUD part scaled by hudK toward its corner or edge (ax, ay), lifted `lift` canvas units
+function hudAt(ax: number, ay: number, drawPart: () => void, lift = 0) {
+  g.save(); g.translate(ax, ay - lift); g.scale(hudK, hudK); g.translate(-ax, -ay);
   drawPart();
   g.restore();
 }
@@ -625,25 +640,24 @@ function drawPlay() {
   const r = run!; const L = r.L;
   const t = r.t + Math.min(acc, 1 / FPS);
   const hud = playHud();
+  const arrow = goalArrow(L);
   if (slab) {
     drawSlab(cam, SLAB_TILT, 0, r, t, true, [r.x, r.y], t);
-    drawSlabLabels(g, onSlab, H / cam.span, r, t, PUCK_H, hud, [r.x, r.y]);
-    drawSlabYou(g, onSlab, H / cam.span, r.x, r.y);
+    drawSlabOverlay(g, onSlab, H / cam.span, r, t, PUCK_H, hud, [r.x, r.y], t, arrow);
     drawBump(g, cam, bump, t, onSlab);
   } else {
     drawMap(g, cam);
-    drawWorld(g, cam, r, t, { runner: [r.x, r.y], avoid: hud });
-    drawFan(g, cam, r, r.x, r.y, t);
+    drawWorld(g, cam, r, t, { runner: [r.x, r.y], avoid: hud, arrow });
     drawBump(g, cam, bump, t);
   }
   const m = nearestMargin(r);
   vignette(g, Math.max(0, Math.min(1, 1 - m / 900)), vignetteStrength(r.t));
-  goalArrow(L);
+  if (arrow) drawGoalArrow(g, arrow);
   hudAt(0, 0, () => hudLevel(L, clockAt(L, r.t)));
   hudAt(W, 0, () => hudTime(L.dur - r.t, L.dur));
-  hudAt(W / 2, H, () => text(g, `Reach the ${goalLabel(L)} unseen`, W / 2, 1052, 34, COL.goal, 800, 'center'));
+  hudAt(W / 2, H, () => text(g, `Reach the ${goalLabel(L)} unseen`, W / 2, 1052, 34, COL.goal, 800, 'center'), goalLift());
   hudAt(W, H, () => text(g, `LEVEL ${session!.i + 1}/${LEVELS_PER_RUN}   SCORE ${total()}`, W - 40, 1052, 26, COL.dim, 700, 'right', FONT.mono));
-  hudAt(0, H, () => minimap(g, r, t, r.x, r.y, MINI.x, MINI.y, MINI.size));
+  if (hudMini) hudAt(0, H, () => minimap(g, r, t, r.x, r.y, MINI.x, MINI.y, MINI.size, hudLegend));
   if (finger) drawStick(finger);
 }
 function hudTime(timeLeft: number, dur: number) {
@@ -671,11 +685,10 @@ function canvasAt(px: number, py: number): [number, number] {
   const b = cv.getBoundingClientRect();
   return [(px - b.left) * W / b.width, (py - b.top) * H / b.height];
 }
-// the goal off the screen: a gold arrow at the edge pointing to it, with its name
-function goalArrow(L: LevelData) {
+// the goal off the screen: where the gold arrow at the edge points to it (its name is placed with the other words)
+function goalArrow(L: LevelData): EdgeArrow | null {
   const at = slab ? onSlab(L.goal[0], L.goal[1], 0) : toScreen(cam, L.goal[0], L.goal[1]);
-  const a = edgeArrow(at);
-  if (a) drawGoalArrow(g, a.x, a.y, a.angle, goalLabel(L));
+  return edgeArrow(at);
 }
 // frozen at the end of the level: every actor where it stood, the paths up to that moment
 function drawResult() {
@@ -684,7 +697,7 @@ function drawResult() {
     // straight down, so the fitted camera keeps the paths beside the panel; the paths glow on the slab
     slab.grow(stateT / ROUTE_GROW_S);
     drawSlab(cam, 0, 0, r, o.t, false, null, stateT);
-    drawSlabLabels(g, onSlab, H / cam.span, r, o.t, PUCK_H, [view.box], null);
+    drawSlabOverlay(g, onSlab, H / cam.span, r, o.t, PUCK_H, [view.box], null, stateT);
   } else {
     drawMap(g, cam);
     drawWorld(g, cam, r, o.t, { circles: false, labels: true, avoid: [view.box] });
@@ -766,7 +779,11 @@ function drawInitials() {
   text(g, String(total()), W / 2, 820, 64, COL.gold, 600, 'center', FONT.mono);
   const left = Math.max(0, Math.ceil(SIGN_S - idleT));
   text(g, `${initChanged ? 'Signs itself' : 'Gives up'} in ${left} s`, W / 2, 940, 36, left <= 10 ? COL.enemy : COL.dim, 700, 'center', FONT.mono);
+  const hint = initialsHint();
+  if (hint) text(g, hint, W / 2, 1015, 44, COL.gold, 800, 'center');
 }
+// with no letter picked the run is not signed when the countdown ends: say so
+function initialsHint() { return state === 'initials' && !initChanged ? 'Pick a letter to keep your score' : ''; }
 function drawUnsigned() {
   drawMap(g, { cx: 7500, cy: 7500, span: 15600 }, 0.4);
   g.fillStyle = 'rgba(3,5,10,0.7)'; g.fillRect(0, 0, W, H);
@@ -795,6 +812,8 @@ function fit() {
   cv.width = Math.round(W * sc * dpr); cv.height = Math.round(cv.width * H / W);
   slab?.resize(W * sc, H * sc, window.devicePixelRatio || 1);
   hudK = hudScale(H * sc);
+  hudLegend = legendShown(H * sc);
+  hudMini = minimapShown(H * sc, MINI.size, hudK);
   setEdgeMargin(edgeMargin(W * sc, W));
 }
 window.addEventListener('resize', fit); fit();
@@ -802,7 +821,7 @@ window.addEventListener('resize', fit); fit();
 // ---------- test hooks (only in the test build) ----------
 if (TEST) {
   (window as any).__fog = {
-    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText(), words, route: shownRoute?.label ?? '', asking, offline: boardOffline, initials: initials.join('') }),
+    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText(), words, route: shownRoute?.label ?? '', asking, offline: boardOffline, initials: initials.join(''), hint: initialsHint() }),
     // the result panel's box and lines, and the gold path on screen (1920x1080 canvas units)
     result: () => resultView && run?.outcome ? { box: resultView.box, lines: resultView.lines.map(l => l.s), gold: goldPath(run).map(([x, y]) => toScreen(cam, x, y)) } : null,
     // a key press from a test acts at once, as if a frame had passed
@@ -824,6 +843,11 @@ if (TEST) {
     run: () => run,
     // the words drawn over the map in the last frame (YOU, the goal's name, name tags) and the play HUD's boxes
     labels: () => ({ words: drawnLabels(), hud: playHud() }),
+    // the play HUD's smallest text in CSS px, and the minimap's size in CSS px (0 when hidden)
+    hudSizes: () => {
+      const css = cv.getBoundingClientRect().height / H;
+      return { text: HUD_SMALLEST * hudK * css, minimap: hudMini ? MINI.size * hudK * css : 0, legend: hudMini && hudLegend };
+    },
     // start the service worker as the public build does after loading (the other tests run without it)
     offline: () => keepForOffline(),
   };
