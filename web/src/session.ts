@@ -7,6 +7,12 @@ export const INTRO_S = 3;         // the intro counts down and starts the level 
 export const RESULT_PRESS_S = 3;  // a fan presses for the next level about 3 s into the result screen
 export const FINAL_S = 2;         // the final score, then the initials screen by itself
 export const INITIALS_S = 12;     // a fan picks three letters
+export const MAX_FRAME_S = 0.25;  // game time one frame may move: a level's seconds stay real seconds down to 4 fps
+
+// the game time a frame of ms wall-clock milliseconds moves; the engine then takes as many fixed steps as fit
+export function frameSeconds(ms: number): number {
+  return Math.min(MAX_FRAME_S, Math.max(0, ms) / 1000);
+}
 
 // one session: each level's intro, play (seconds until it ended, the wait before the first move included) and
 // result screen, then the final screen and the initials

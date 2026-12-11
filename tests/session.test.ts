@@ -2,7 +2,7 @@
 // (web/src/session.ts), as scripts/runlength.mjs adds them up. A tiny hand-made level, so no level data is needed.
 import { describe, it, expect } from 'vitest';
 import { Walk, NWC, SPEED, GOALR, FPS, LevelData } from '../web/src/engine';
-import { sessionSeconds, runLine, INTRO_S, RESULT_PRESS_S, FINAL_S, INITIALS_S } from '../web/src/session';
+import { sessionSeconds, runLine, frameSeconds, INTRO_S, RESULT_PRESS_S, FINAL_S, INITIALS_S, MAX_FRAME_S } from '../web/src/session';
 import { playLevel, random } from '../scripts/bots';
 
 const open = new Walk(new Uint8Array(NWC * NWC).fill(1));
@@ -45,6 +45,29 @@ describe('session length', () => {
     expect(r.outcome?.kind).toBe('time');
     expect(r.outcome!.t).toBeCloseTo(5, 6);
     expect(sessionSeconds([r.outcome!.t])).toBeCloseTo(5 + INTRO_S + RESULT_PRESS_S + FINAL_S + INITIALS_S, 6);
+  });
+});
+
+describe('the frame clock', () => {
+  it('moves game time with the wall clock, at most a quarter second a frame', () => {
+    expect(MAX_FRAME_S).toBe(0.25);
+    expect(frameSeconds(16)).toBeCloseTo(0.016, 9);
+    expect(frameSeconds(250)).toBe(0.25);
+    expect(frameSeconds(2000)).toBe(0.25);
+    expect(frameSeconds(-5)).toBe(0);
+  });
+
+  // main.ts update(): the frame's seconds go into an accumulator, the engine takes fixed 1/FPS steps out of it
+  it('keeps a 60 s level at 60 real seconds and every engine step at 4 fps', () => {
+    let t = 0, acc = 0, steps = 0;
+    for (let f = 0; f < 4 * 60; f++) {
+      const dt = frameSeconds(250);
+      t += dt; acc += dt;
+      while (acc >= 1 / FPS) { acc -= 1 / FPS; steps++; }
+    }
+    expect(t).toBeCloseTo(60, 6);
+    expect(steps, 'at most one step still in the accumulator').toBeGreaterThanOrEqual(60 * FPS - 1);
+    expect(steps).toBeLessThanOrEqual(60 * FPS);
   });
 });
 

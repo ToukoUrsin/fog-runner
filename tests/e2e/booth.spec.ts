@@ -27,7 +27,7 @@ async function operatorCombo(page: Page, holdMs = 0) {
 }
 
 // attract -> three levels, played with the keys, up to the final screen. Driven by the screen the game shows, not by
-// a count of levels: at 30x one frame is up to 3 s of game time, so an arrow can land on the frame after a screen
+// a count of levels: at 30x one frame is up to 7.5 s of game time, so an arrow can land on the frame after a screen
 // moved on by itself (result -> intro -> play) and start the next level early, as a real press at that moment would.
 // The final screen lasts 2 s of game time, a single slow frame at 30x (software WebGL in the slab view), so a poll
 // may never see it: the session's levels are over once the final or the initials screen shows.

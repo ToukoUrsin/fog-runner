@@ -15,7 +15,7 @@ import { cacheForOffline } from './offline';
 import { lesson, clockAt } from './lesson';
 import { startView, guarded, FrameWindow, backingScale, RES_STEPS, VIEW_KEY } from './speed';
 import { introCam, followCam, blendCam, edgeArrow, vignetteStrength } from './guide';
-import { INTRO_S, FINAL_S, runLine } from './session';
+import { INTRO_S, FINAL_S, runLine, frameSeconds } from './session';
 
 type IndexEntry = { id: string; tier: number; title: string };
 type State = 'loading' | 'attract' | 'intro' | 'play' | 'result' | 'final' | 'initials' | 'unsigned' | 'board';
@@ -363,7 +363,7 @@ let busyMs = 0;       // test builds: a slow device, this many ms of busy work e
 function frame(now: number) {
   if (busyMs) spin(busyMs);
   const ms = now - last;
-  let dt = Math.min(0.1, ms / 1000); last = now;
+  const dt = frameSeconds(ms); last = now;
   actOnPresses();
   if (!manual) { watchSpeed(ms); update(dt * speed); draw(); }
   requestAnimationFrame(frame);
