@@ -1,5 +1,5 @@
-import { LevelData, EventData, Run, Walk, FPS, RC, MAPN, UNSEEN_BONUS, NEAR_POINTS, downhill, wayPath } from './engine';
-import { W, H, COL, FONT, Cam, Box, Project, EdgeArrow, drawMap, drawWorld, drawBump, drawClose, drawSlabOverlay, drawGoalArrow, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnTagSize } from './render';
+import { LevelData, EventData, Run, Walk, FPS, RC, MAPN, UNSEEN_BONUS, NEAR_POINTS, downhill, wayPath, danger, alertLevel } from './engine';
+import { W, H, COL, FONT, Cam, Box, Project, EdgeArrow, Warning, drawMap, drawWorld, drawBump, drawClose, drawSlabOverlay, drawGoalArrow, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnTagSize } from './render';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, HUD_SMALLEST } from './hud';
 import { Slab, createSlab, PUCK_H } from './slab';
 import { sfx, unlock, startDrone, stopDrone } from './audio';
@@ -420,6 +420,7 @@ function update(dt: number) {
       if (b) { bump = b; sfx.bump(); }
     }
     sfx.danger(nearestMargin(run), dt);
+    sfx.tick(!run.outcome && warningAt(run).alert === 2, dt);
     if (run.outcome) {
       session!.scores.push(run.score()); session!.outcomes.push(run.outcome.kind); session!.inputs.push(recorder.text());
       if (run.outcome.kind === 'caught') sfx.caught(); else if (run.outcome.kind === 'reached') sfx.reached(); else sfx.timeout();
@@ -563,6 +564,11 @@ function fitResult(r: Run, box: Box): Cam {
   const s = H / span;
   return { cx: (x0 + x1) / 2 - ((fx0 + fx1) / 2 - W / 2) / s, cy: (y0 + y1) / 2 + ((fy0 + fy1) / 2 - H / 2) / s, span };
 }
+// the danger warning (engine.ts danger()) for where the light is now
+function warningAt(r: Run): Warning {
+  const threats = danger(r.L, r.t, r.x, r.y);
+  return { threats, alert: alertLevel(threats) };
+}
 function nearestMargin(r: Run) {
   let m = 1e9;
   for (const e of r.enemies) { if (!e.tr.isAlive(r.t)) continue; const [x, y] = e.tr.at(r.t); m = Math.min(m, Math.hypot(r.x - x, r.y - y) - RC); }
@@ -689,13 +695,14 @@ function drawPlay() {
   const t = r.t + Math.min(acc, 1 / FPS);
   const hud = playHud();
   const arrow = goalArrow(r);
+  const warning = warningAt(r);
   if (slab) {
     drawSlab(cam, SLAB_TILT, 0, r, t, true, [r.x, r.y], t);
-    drawSlabOverlay(g, onSlab, H / cam.span, r, t, PUCK_H, hud, [r.x, r.y], t, arrow);
+    drawSlabOverlay(g, onSlab, H / cam.span, r, t, PUCK_H, hud, [r.x, r.y], t, arrow, warning);
     drawBump(g, cam, bump, t, onSlab);
   } else {
     drawMap(g, cam);
-    drawWorld(g, cam, r, t, { runner: [r.x, r.y], avoid: hud, arrow });
+    drawWorld(g, cam, r, t, { runner: [r.x, r.y], avoid: hud, arrow, warning });
     drawBump(g, cam, bump, t);
   }
   const m = nearestMargin(r);

@@ -326,6 +326,53 @@ function openFloorUpTo(walk: Walk, x: number, y: number, d: Vec, most: number): 
   return k;
 }
 
+// The warning a stranger can read (display and sound only: the rules and scores never use it). Per enemy player and
+// standing enemy tower: gap, the distance from (x, y) to its sight edge now (negative inside); reachIn, the seconds
+// until its sight reaches (x, y) within WARN_AHEAD s along its recorded path, the light standing still (0 when it
+// already does; a tower never moves, so only 0 or null), else null; ahead, the centre of its sight circle WARN_AHEAD s
+// from now. Towers warn as enemy players do: they end the run the same way.
+export const WARN_GAP = 250;     // a sight edge this close warns
+export const WARN_CLOSE = 100;   // this close the warning pulses faster and ticks
+export const WARN_AHEAD = 1.0;   // seconds looked ahead along the recorded paths
+export interface Threat { kind: 'enemy' | 'tower'; name: string; r: number; gap: number; reachIn: number | null; ahead: [number, number] }
+export type Alert = 0 | 1 | 2;   // none, warned, close
+const enemyTrackCache = new WeakMap<LevelData, { tr: Track; name: string }[]>();
+function enemyTracks(L: LevelData) {
+  let e = enemyTrackCache.get(L);
+  if (!e) { e = L.players.filter(p => p.team === 'enemy').map(p => ({ tr: new Track(p), name: p.name })); enemyTrackCache.set(L, e); }
+  return e;
+}
+export function danger(L: LevelData, t: number, x: number, y: number): Threat[] {
+  const out: Threat[] = [];
+  for (const e of enemyTracks(L)) {
+    if (!e.tr.isAlive(t)) continue;
+    const [ex, ey] = e.tr.at(t);
+    if (Number.isNaN(ex)) continue;
+    out.push({ kind: 'enemy', name: e.name, r: RC, gap: Math.hypot(x - ex, y - ey) - RC, reachIn: reachIn(e.tr, t, x, y), ahead: e.tr.at(t + WARN_AHEAD) });
+  }
+  for (const w of L.towers) {
+    if (w.team !== 'enemy' || (w.falls !== null && w.falls <= t)) continue;
+    const gap = Math.hypot(x - w.x, y - w.y) - RT;
+    out.push({ kind: 'tower', name: 'tower', r: RT, gap, reachIn: gap < 0 ? 0 : null, ahead: [w.x, w.y] });
+  }
+  return out;
+}
+// the first engine frame within WARN_AHEAD s at which the enemy, alive, sees (x, y), in seconds from t
+function reachIn(tr: Track, t: number, x: number, y: number): number | null {
+  for (let k = 0; k <= Math.round(WARN_AHEAD * FPS); k++) {
+    const s = t + k / FPS;
+    if (!tr.isAlive(s)) continue;
+    const [ex, ey] = tr.at(s);
+    if (Math.hypot(x - ex, y - ey) < RC) return k / FPS;
+  }
+  return null;
+}
+export const warns = (th: Threat) => th.gap <= WARN_GAP || th.reachIn !== null;
+export function alertLevel(threats: Threat[]): Alert {
+  if (threats.some(th => th.gap < WARN_CLOSE)) return 2;
+  return threats.some(warns) ? 1 : 0;
+}
+
 export type Outcome = { kind: 'reached'; t: number } | { kind: 'caught'; t: number; by: string; x: number; y: number } | { kind: 'time'; t: number };
 // one enemy player passed close: t is the time of the pass, k the enemy's index in Run.enemies
 export type NearMiss = { k: number; name: string; t: number; frame: number };
