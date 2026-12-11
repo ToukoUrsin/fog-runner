@@ -17,9 +17,12 @@ export function sessionSeconds(playSeconds: number[]): number {
 
 const COUNT = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five'];
 
-// the attract screen's line from the measured median session, e.g. "Three levels · about 2 minutes"
+// the attract screen's line from the measured median session, e.g. "Three levels · about 2½ minutes"
 export function runLine(levels: number, medianSeconds: number): string {
-  const min = Math.round(medianSeconds / 60);
-  const about = min <= 1 ? 'about a minute' : `about ${min} minutes`;
+  const halves = Math.round(medianSeconds / 30);   // to the nearest half minute
+  const min = Math.floor(halves / 2), half = halves % 2 === 1;
+  const about = halves <= 2 ? 'about a minute' : `about ${min}${half ? '½' : ''} minutes`;
+  return `${COUNT[levels] ?? String(levels)} levels · ${about}`;
+} minutes`;
   return `${COUNT[levels] ?? String(levels)} levels · ${about}`;
 }

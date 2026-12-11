@@ -51,7 +51,8 @@ describe('session length', () => {
 describe('the attract line', () => {
   it('says the levels and the rounded minutes', () => {
     expect(runLine(3, 130)).toBe('Three levels · about 2 minutes');
-    expect(runLine(3, 155)).toBe('Three levels · about 3 minutes');
+    expect(runLine(3, 151.6)).toBe('Three levels · about 2½ minutes');
+    expect(runLine(3, 170)).toBe('Three levels · about 3 minutes');
     expect(runLine(3, 70)).toBe('Three levels · about a minute');
   });
 });

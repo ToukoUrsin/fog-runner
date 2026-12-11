@@ -3,6 +3,8 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web/ web/
+# the attract screen's run-length line is read from the measured numbers at build time
+COPY numbers.json ./
 RUN npx vite build web
 
 FROM node:22-alpine
