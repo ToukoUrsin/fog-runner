@@ -132,8 +132,8 @@ function watchSpeed(ms: number) {
   if (state !== 'attract' && state !== 'play') return;
   if (ladder.measure(ms) === 'slow') slowDown();
 }
-function slowDown() {
-  if (!watching) return;
+function slowDown() { if (watching) stepDown(); }
+function stepDown() {
   const tier = ladder.tier, res = ladder.res;
   if (!ladder.stepDown()) return;
   if (ladder.tier === 'flat' && slab) goFlat();
@@ -930,6 +930,9 @@ if (TEST) {
     // (slow under software WebGL already), as one slab frame there can outlast a test's wait. The tier and the flat
     // view's resolution step, and the draw calls of the last slab frame (0 in the flat view).
     slow: (ms: number) => { busyMs = ms; watching = true; if (ladder.slow()) slowDown(); },
+    // one real step from full to lite, as the guard takes on a slow device: tests that are not about the tiers run
+    // where software WebGL would put them, not at the full tier's shadows and focus blur
+    lite: () => { if (ladder.tier === 'full') stepDown(); return ladder.tier; },
     tier: () => ladder.tier,
     resStep: () => ladder.res,
     drawCalls: () => slab?.drawCalls() ?? 0,
