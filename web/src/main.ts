@@ -14,7 +14,7 @@ import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, merg
 import { cacheForOffline } from './offline';
 import { lesson, clockAt } from './lesson';
 import { startView, guarded, FrameWindow, backingScale, RES_STEPS, VIEW_KEY, GUARD_OFF_KEY } from './speed';
-import { introCam, followCam, blendCam, edgeArrow, vignetteStrength } from './guide';
+import { introCam, followCam, blendCam, playSpan, edgeArrow, vignetteStrength } from './guide';
 import { INTRO_S, FINAL_S, runLine, frameSeconds } from './session';
 
 type IndexEntry = DailyEntry & { title: string };
@@ -186,7 +186,7 @@ function startLevel() {
   shownRoute = null;
   bump = null;
   closeAt = -1;
-  cam = introCam([run.x, run.y], run.L.goal, 0);
+  cam = introCam([run.x, run.y], run.L.goal, 0, playSpan(session!.i, 0));
   acc = 0;
   go('intro');
 }
@@ -438,8 +438,9 @@ function update(dt: number) {
     go('attract');
   }
   // camera (guide.ts): the intro frames the runner and the goal, then eases into the follow camera play keeps
-  if (state === 'intro') cam = introCam([run!.x, run!.y], run!.L.goal, stateT);
-  if (state === 'play') cam = blendCam(cam, followCam(run!.x, run!.y), 1 - Math.pow(0.02, dt));
+  // (level 1 opens closer and eases out to the usual span, playSpan)
+  if (state === 'intro') cam = introCam([run!.x, run!.y], run!.L.goal, stateT, playSpan(session!.i, 0));
+  if (state === 'play') cam = blendCam(cam, followCam(run!.x, run!.y, playSpan(session!.i, run!.t)), 1 - Math.pow(0.02, dt));
 }
 
 // ---------- the route that existed ----------

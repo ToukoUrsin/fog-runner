@@ -1,7 +1,7 @@
 // Where to go: the intro shows the runner and the goal together, then lands on the follow camera; the arrow sits on
 // the screen's edge and points at an off-screen goal; the vignette is light at level start.
 import { describe, it, expect } from 'vitest';
-import { introCam, frameBoth, followCam, blendCam, edgeArrow, vignetteStrength, FRAME_BOX, FRAME_S, EASE_S, ARROW_BOX, FOLLOW_SPAN } from '../web/src/guide';
+import { introCam, frameBoth, followCam, blendCam, playSpan, edgeArrow, vignetteStrength, FRAME_BOX, FRAME_S, EASE_S, ARROW_BOX, FOLLOW_SPAN, OPEN_CLOSER, OPEN_S } from '../web/src/guide';
 import { toScreen, W, H, Box } from '../web/src/render';
 import { INTRO_S } from '../web/src/session';
 
@@ -46,6 +46,26 @@ describe('the intro camera', () => {
   it('keeps the follow camera inside the map near its edges', () => {
     const c = followCam(100, 14900);
     expect(c.cx).toBeGreaterThan(100); expect(c.cy).toBeLessThan(14900);
+  });
+
+  it('opens level 1 15% closer and eases out to the play span over 3 s; the other levels keep the play span', () => {
+    expect(OPEN_CLOSER).toBe(0.15); expect(OPEN_S).toBe(3);
+    expect(playSpan(0, 0)).toBeCloseTo(FOLLOW_SPAN * 0.85, 6);
+    expect(playSpan(0, OPEN_S)).toBe(FOLLOW_SPAN);
+    expect(playSpan(0, 60)).toBe(FOLLOW_SPAN);
+    let last = playSpan(0, 0);
+    for (let t = 1 / 30; t <= OPEN_S; t += 1 / 30) {
+      const s = playSpan(0, t);
+      expect(s).toBeGreaterThanOrEqual(last);
+      expect(s - last).toBeLessThan(FOLLOW_SPAN * 0.01);   // no jump between frames
+      last = s;
+    }
+    for (const level of [1, 2]) for (const t of [0, 1, 3]) expect(playSpan(level, t)).toBe(FOLLOW_SPAN);
+  });
+
+  it("lands the intro on level 1's closer opening camera", () => {
+    const end = introCam(runner, goal, FRAME_S + EASE_S, playSpan(0, 0)), open = followCam(...runner, playSpan(0, 0));
+    expect(end.cx).toBeCloseTo(open.cx, 6); expect(end.cy).toBeCloseTo(open.cy, 6); expect(end.span).toBeCloseTo(open.span, 6);
   });
 
   it('blends cameras from one end to the other', () => {

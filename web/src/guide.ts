@@ -12,6 +12,8 @@ export const FRAME_BOX: Box = [140, 480, W - 140, 900];   // screen area the int
 export const FRAME_S = 1.6;                // intro seconds with both in frame
 export const EASE_S = 1.3;                 // then this long to ease into the follow camera (both within the 3 s intro)
 export const ARROW_BOX: Box = [300, 230, W - 90, H - 110];   // the arrow runs on this box's edge, clear of the HUD
+export const OPEN_CLOSER = 0.15;           // level 1 opens this much closer than the play camera (span 15% smaller)
+export const OPEN_S = 3;                   // and eases out to it over this many seconds of play
 const CALM_S = 3;                          // seconds of play over which the vignette comes up to full strength
 const CALM_MIN = 0.35;                     // its strength at the very start
 
@@ -37,10 +39,18 @@ export function frameBoth(a: Pt, b: Pt, box: Box = FRAME_BOX): Cam {
   };
 }
 
-// the intro camera at t seconds into the card: both in frame, then eased into the follow camera
-export function introCam(runner: Pt, goal: Pt, t: number): Cam {
+// the intro camera at t seconds into the card: both in frame, then eased into the follow camera at `span` (the
+// level's opening span, so play starts where the intro left off)
+export function introCam(runner: Pt, goal: Pt, t: number, span = FOLLOW_SPAN): Cam {
   const k = smooth((t - FRAME_S) / EASE_S);
-  return blendCam(frameBoth(runner, goal), followCam(runner[0], runner[1]), k);
+  return blendCam(frameBoth(runner, goal), followCam(runner[0], runner[1], span), k);
+}
+
+// the follow camera's span t seconds into play of level `level` (0 = the first): level 1 opens OPEN_CLOSER closer,
+// so the runner reads big and moves fast on screen, and eases out to FOLLOW_SPAN over OPEN_S; the other levels keep it
+export function playSpan(level: number, t: number): number {
+  if (level !== 0) return FOLLOW_SPAN;
+  return FOLLOW_SPAN * (1 - OPEN_CLOSER * (1 - smooth(t / OPEN_S)));
 }
 
 // k = 0: a, k = 1: b; the span blends geometrically, so the zoom reads steady
