@@ -1,4 +1,4 @@
-import { LevelData, EventData, Run, Walk, FPS, RC, MAPN } from './engine';
+import { LevelData, EventData, Run, Walk, FPS, RC, MAPN, UNSEEN_BONUS } from './engine';
 import { W, H, COL, FONT, Cam, Box, Project, EdgeArrow, drawMap, drawWorld, drawBump, drawSlabOverlay, drawGoalArrow, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels } from './render';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, HUD_SMALLEST } from './hud';
 import { Slab, createSlab, PUCK_H } from './slab';
@@ -476,7 +476,9 @@ function verdict(r: Run): [string, string] {
 function pointsLine(r: Run) {
   const n = r.score();
   if (!r.moved) return '+0 points: the light never moved';
-  return r.outcome!.kind === 'reached' ? `+${n} points for the goal and the time left` : `+${n} points for the distance you covered`;
+  const kind = r.outcome!.kind;
+  if (kind === 'reached') return `+${n} points for the goal and the time left`;
+  return kind === 'caught' ? `+${n} points: half the distance, as you were seen` : `+${n} points for the distance, plus ${UNSEEN_BONUS} unseen`;
 }
 // the latest events that fit the room left, in order, and the game's end last; a long one wraps under its text
 function timeline(L: LevelData, room: number) {

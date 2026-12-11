@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Run, Walk, Track, RC, NWC, LevelData } from '../web/src/engine';
+import { Run, Walk, Track, RC, NWC, LevelData, PROGRESS_POINTS, UNSEEN_BONUS } from '../web/src/engine';
 
 const DATA = path.join(__dirname, '..', 'web', 'public', 'data');
 const hasData = fs.existsSync(path.join(DATA, 'index.json')) && fs.existsSync(path.join(DATA, 'walk.bin'));
@@ -218,11 +218,43 @@ describe('scoring', () => {
     while (!r.outcome) { r.step(-1, 0); track(); }                  // then back out until the time is up
     expect(r.outcome.kind).toBe('time');
     expect(r.score()).toBeGreaterThan(0);
-    expect(r.score()).toBeLessThanOrEqual(Math.round(600 * (1 - closest / d0)));
+    expect(r.score()).toBeLessThanOrEqual(Math.round(PROGRESS_POINTS * (1 - closest / d0)) + UNSEEN_BONUS);
     // walking away again earns nothing more than stopping at the closest point
     const stay = new Run(level([3000, 5000], goal, 6), open);
     hold(stay, 1, 0, 90); hold(stay, 0, 0, 1000);
     expect(r.score()).toBeLessThanOrEqual(stay.score());
     expect(stay.score()).toBeLessThan(1000);
+  });
+
+  // an enemy standing at (6500, 5000) sees the light from x > 6500 - RC
+  const watched = (dur: number) => {
+    const L = level([3000, 5000], [7000, 5000], dur);
+    L.players = [{ name: 'Eye', team: 'enemy', fan: false, samples: [[0, 6500, 5000]], alive: [] }];
+    return L;
+  };
+
+  it('a caught run scores half its progress points', () => {
+    const r = new Run(watched(60), open);
+    hold(r, 1, 0, 1000);
+    expect(r.outcome?.kind).toBe('caught');
+    expect(r.score()).toBe(Math.round(PROGRESS_POINTS * r.progress() / 2));
+  });
+
+  it('unseen at the time limit pays its progress points plus the unseen bonus', () => {
+    const r = new Run(level([3000, 5000], [7000, 5000], 6), open);
+    hold(r, 1, 0, 60); hold(r, 0, 0, 1000);
+    expect(r.outcome?.kind).toBe('time');
+    expect(r.score()).toBe(Math.round(PROGRESS_POINTS * r.progress()) + UNSEEN_BONUS);
+  });
+
+  it('a seen run never scores more than stopping unseen where it was seen', () => {
+    const caught = new Run(watched(60), open);
+    hold(caught, 1, 0, 1000);
+    const frames = caught.frame;
+    // the same moves with nobody watching, stopped one frame short of where it was seen, then still until the time is up
+    const stopped = new Run(level([3000, 5000], [7000, 5000], 60), open);
+    hold(stopped, 1, 0, frames - 1); hold(stopped, 0, 0, 30 * 60);
+    expect(stopped.outcome?.kind).toBe('time');
+    expect(caught.score()).toBeLessThan(stopped.score());
   });
 });
