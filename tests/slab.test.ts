@@ -1,9 +1,13 @@
-// The slab view's geometry: the stone stands exactly where the walk mask blocks (within half a cell, as walls.ts),
-// the sight domes have the engine's radius, the camera keeps the 2D camera's span.
+// The slab view's geometry: the stone stands exactly where the walk mask blocks (within half a cell, as walls.ts), its
+// rounded top edge reaches inward only, the sight domes have the engine's radius, the camera keeps the 2D camera's
+// span, and the film's low play camera keeps every sight near the runner whole on the screen.
 import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { PerspectiveCamera, Vector3 } from 'three';
-import { boardGeometry, simplify, sightRadius, groundCircleError, ribbon, cameraPose, distToSegment, WALL_H, SIMPLIFY } from '../web/src/slabgeo';
+import {
+  boardGeometry, simplify, sightRadius, groundCircleError, ribbon, cameraPose, screenPoint, distToSegment, bevelProfile,
+  blobBevel, fairTilt, circleOnScreen, lookAhead, WALL_H, BEVEL, BEVEL_H, SIMPLIFY, SLAB_FOV, FILM_TILT, FAIR_TILT_MIN,
+} from '../web/src/slabgeo';
 import { wallContours, Pt, Loop } from '../web/src/walls';
 import { drawnCells, narrowOpenings } from './gaps';
 import { RC, RT, WC } from '../web/src/engine';
@@ -34,16 +38,21 @@ function boundary(m: Uint8Array): [Pt, Pt][] {
 
 describe('the board: walls raised as stone', () => {
   const m = mask();
-  const g = boardGeometry(m, N, [0.001, 0.999]);
+  const g = boardGeometry(m, N);
   const P = (k: number): [number, number, number] => [g.position[3 * k], g.position[3 * k + 1], g.position[3 * k + 2]];
   const Nz = (k: number) => g.normal[3 * k + 2];
   const tris: [number, number, number][] = [];
   for (let t = 0; t < g.index.length; t += 3) tris.push([g.index[t], g.index[t + 1], g.index[t + 2]]);
-  const tops = tris.filter(t => t.every(k => P(k)[2] === WALL_H && Nz(k) === 1));
-  const sideVerts = [...new Set(tris.flat())].filter(k => Nz(k) === 0);
+  const stone = tris.filter((_, i) => 3 * i >= g.floorEnd);
+  const tops = stone.filter(t => t.every(k => P(k)[2] === WALL_H && Nz(k) === 1));
+  const sideVerts = [...new Set(stone.flat())].filter(k => Nz(k) === 0);
+  const bevelVerts = [...new Set(stone.flat())].filter(k => Nz(k) > 0 && Nz(k) < 1);
   const inMap = (k: number) => { const [x, y] = P(k); return x >= 0 && x <= N * WC && y >= 0 && y <= N * WC; };
+  // the stone's footprint seen from above: its tops and its rounded edges (the upright sides have no area from above)
+  const twice = ([a, b, c]: number[]) => { const [p, q, r] = [P(a), P(b), P(c)]; return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); };
+  const fromAbove = stone.filter(t => P(t[0])[2] > 0 && Math.abs(twice(t)) > 1e-3);
 
-  const covered = (x: number, y: number) => tops.some(([a, b, c]) => {
+  const covered = (x: number, y: number, by = tops) => by.some(([a, b, c]) => {
     const [p, q, r] = [P(a), P(b), P(c)];
     const s = (u: number[], v: number[]) => (v[0] - u[0]) * (y - u[1]) - (v[1] - u[1]) * (x - u[0]);
     const d1 = s(p, q), d2 = s(q, r), d3 = s(r, p);
@@ -56,10 +65,18 @@ describe('the board: walls raised as stone', () => {
     }
   });
 
-  it('stands about 220 map units tall: tops at the wall height, sides from the floor to it', () => {
+  it('rounds the top edge inward only: no stone, rounded edge included, over any open cell', () => {
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+      if (open(m, i, j)) expect(covered((i + 0.5) * WC, (j + 0.5) * WC, fromAbove), `cell ${i},${j}`).toBe(false);
+    }
+    expect(bevelVerts.length).toBeGreaterThan(0);
+  });
+
+  it('stands about 220 map units tall: tops at the wall height, upright sides from the floor to the rounded edge', () => {
     expect(WALL_H).toBe(220);
     expect(tops.length).toBeGreaterThan(0);
-    for (const k of sideVerts) expect([0, WALL_H]).toContain(P(k)[2]);
+    for (const k of sideVerts) expect([0, WALL_H - BEVEL_H]).toContain(P(k)[2]);
+    for (const k of bevelVerts) { expect(P(k)[2]).toBeGreaterThan(WALL_H - BEVEL_H); expect(P(k)[2]).toBeLessThanOrEqual(WALL_H); }
   });
 
   it('puts the stone edge within half a cell of where the engine blocks', () => {
@@ -89,13 +106,35 @@ describe('the board: walls raised as stone', () => {
     }
   });
 
-  it('textures the floor and the stone tops with the whole map (tops and rim are painted in it), the sides with one texel', () => {
-    const floorUv = [...new Set(tris.flat())].filter(k => P(k)[2] === 0 && Nz(k) === 1).map(k => [g.uv[2 * k], g.uv[2 * k + 1]]);
+  it('keeps the floor first and maps every point to the board texture over the whole map', () => {
+    expect(tris.slice(0, g.floorEnd / 3).every(t => t.every(k => P(k)[2] === 0 && Nz(k) === 1))).toBe(true);
+    const floorUv = [...new Set(tris.slice(0, g.floorEnd / 3).flat())].map(k => [g.uv[2 * k], g.uv[2 * k + 1]]);
     expect(Math.min(...floorUv.map(u => u[0]))).toBe(0); expect(Math.max(...floorUv.map(u => u[1]))).toBe(1);
-    for (const k of new Set(tops.flat())) {
+    for (const k of new Set(stone.flat())) {
       expect(g.uv[2 * k]).toBeCloseTo(P(k)[0] / (N * WC), 5); expect(g.uv[2 * k + 1]).toBeCloseTo(P(k)[1] / (N * WC), 5);
     }
-    for (const k of sideVerts) { expect(g.uv[2 * k]).toBeCloseTo(0.001); expect(g.uv[2 * k + 1]).toBeCloseTo(0.999); }
+  });
+});
+
+describe('the rounded top edge', () => {
+  it('climbs from the upright side to the top, its normals turning from the floor to straight up', () => {
+    const rings = bevelProfile();
+    expect(rings[0]).toEqual([0, 0, 1, 0]);
+    expect(rings[1]).toEqual([0, WALL_H - BEVEL_H, 1, 0]);
+    const last = rings[rings.length - 1];
+    expect(last[0]).toBeCloseTo(1, 9); expect(last[1]).toBeCloseTo(WALL_H, 9); expect(last[2]).toBeCloseTo(0, 9); expect(last[3]).toBeCloseTo(1, 9);
+    for (let i = 1; i < rings.length; i++) {
+      expect(rings[i][0]).toBeGreaterThanOrEqual(rings[i - 1][0]);
+      expect(rings[i][1]).toBeGreaterThanOrEqual(rings[i - 1][1]);
+      expect(rings[i][3]).toBeGreaterThanOrEqual(rings[i - 1][3]);
+      expect(Math.hypot(rings[i][2], rings[i][3])).toBeCloseTo(1, 9);
+    }
+  });
+  it('is smaller on a small blob of stone, so it never turns it inside out', () => {
+    const square = (s: number): Loop => [[0, 0], [s, 0], [s, s], [0, s]];
+    expect(blobBevel(square(10))).toBe(BEVEL);
+    expect(blobBevel(square(0.4))).toBeCloseTo(0.05, 9);
+    expect(blobBevel(square(0.4))).toBeLessThan(0.4 / 2);
   });
 });
 
@@ -183,5 +222,48 @@ describe('the slab camera keeps the 2D span', () => {
     expect(project(pose, cam.cx, cam.cy + 1000)[1]).toBeLessThan(H / 2);
     const [px, py, pz] = pose.position;
     expect(Math.atan2(Math.hypot(px - cam.cx, py - cam.cy), pz) * 180 / Math.PI).toBeCloseTo(30, 6);
+  });
+
+  it('projects map points as three.js does', () => {
+    const pose = cameraPose(cam.cx, cam.cy, cam.span, FILM_TILT, 0.4, SLAB_FOV);
+    for (const [x, y, z] of [[6000, 4000, 0], [7000, 5200, 220], [5200, 3500, 60]]) {
+      const [a, b] = project(pose, x, y, z), [c, d] = screenPoint(pose, SLAB_FOV, x, y, z)!;
+      expect(Math.abs(a - c)).toBeLessThan(0.01); expect(Math.abs(b - d)).toBeLessThan(0.01);
+    }
+  });
+});
+
+describe("the film's play camera", () => {
+  const span = 7600, runner: Pt = [6000, 4000], at = lookAhead(runner[0], runner[1], span);
+  const deg = (r: number) => r * 180 / Math.PI;
+
+  it('sits 35 degrees above the table and looks a little ahead (north) of the runner', () => {
+    expect(deg(FILM_TILT)).toBeCloseTo(55, 9);
+    expect(at[0]).toBe(runner[0]); expect(at[1]).toBeGreaterThan(runner[1]);
+    const pose = cameraPose(at[0], at[1], span, FILM_TILT, 0, SLAB_FOV);
+    const [, y] = screenPoint(pose, SLAB_FOV, runner[0], runner[1])!;
+    expect(y).toBeGreaterThan(H / 2);   // the runner below the middle: more of the table ahead
+    expect(y).toBeLessThan(H - 150);    // and well clear of the bottom edge
+  });
+
+  it('stays low with no sight near the runner', () => {
+    expect(fairTilt(runner, at, span, [])).toBe(FILM_TILT);
+    expect(fairTilt(runner, at, span, [[runner[0] + 9000, runner[1], RC]])).toBe(FILM_TILT);
+  });
+
+  it('rises just enough to keep a nearby sight whole on the screen, never above 30 degrees', () => {
+    const behind: [number, number, number] = [runner[0] + 600, runner[1] - 1700, RC];
+    expect(circleOnScreen(cameraPose(at[0], at[1], span, FILM_TILT, 0, SLAB_FOV), behind)).toBe(false);
+    const tilt = fairTilt(runner, at, span, [behind]);
+    expect(tilt).toBeLessThan(FILM_TILT);
+    expect(tilt).toBeGreaterThanOrEqual(FAIR_TILT_MIN);
+    expect(circleOnScreen(cameraPose(at[0], at[1], span, tilt, 0, SLAB_FOV), behind)).toBe(true);
+    // one 5 degree step lower would cut it
+    expect(circleOnScreen(cameraPose(at[0], at[1], span, tilt + 5 * Math.PI / 180, 0, SLAB_FOV), behind)).toBe(false);
+  });
+
+  it('falls back to 30 degrees when nothing lower shows the sight whole', () => {
+    const huge: [number, number, number] = [runner[0], runner[1], 20000];
+    expect(fairTilt(runner, at, span, [huge])).toBe(FAIR_TILT_MIN);
   });
 });

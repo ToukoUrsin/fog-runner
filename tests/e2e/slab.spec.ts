@@ -1,5 +1,6 @@
-// The slab view on the screen: the 3D board renders, the runner is a light, a sight dome's ground circle sits at the
-// engine's radius (checked by projecting the engine's own position), and ?view=flat keeps the 2D drawing.
+// The slab view on the screen: the 3D board renders at the full tier within its draw budget, the runner is a light, a
+// sight dome's ground circle sits at the engine's radius (checked by projecting the engine's own position), a slow
+// device steps full -> lite -> flat for that load only, and ?view=flat keeps the 2D drawing.
 // Runs in the "slab" Playwright project against the test build (npm run build:test); skips without level data.
 import { test, expect, Page } from '@playwright/test';
 import { existsSync } from 'node:fs';
@@ -167,28 +168,57 @@ test('the slab view draws every floor cell clearly brighter than every stone top
   expect(Math.min(...floor), `darkest floor vs brightest stone top ${Math.max(...stone)}`).toBeGreaterThan(Math.max(...stone) + FLOOR_OVER_STONE);
 });
 
+test('the slab view boots at the full tier and draws a play frame in at most 40 draw calls', async ({ page }) => {
+  await playOnFilmClock(page);
+  const seen = await page.evaluate(() => {
+    const f = (window as any).__fog;
+    f.tick(1);
+    return { tier: f.tier(), calls: f.drawCalls(), session: sessionStorage.getItem('fog-tier') };
+  });
+  expect(seen.tier).toBe('full');
+  expect(seen.session).toBe('full');
+  expect(seen.calls, 'draw calls, shadow and focus passes included').toBeGreaterThan(0);
+  expect(seen.calls).toBeLessThanOrEqual(40);
+});
+
 // a weak booth laptop: every frame takes 60 ms of busy work once play starts; the guard watches attract and play all
-// along, so the flat view takes over within 3 s, and a flat view that is still slow draws at a lower resolution
-test('the slab view on a slow device: flat within 3 s of play, then a lower resolution', async ({ page }) => {
+// along and steps down one tier at most every 3 s: lite, then the flat view, then a lower flat resolution. The step is
+// for this load only: localStorage is untouched, and a reload starts at full again.
+test('the slab view on a slow device: full, then lite, then flat; a reload starts at full again', async ({ page }) => {
   await page.goto('/');
   await page.waitForFunction(() => (window as any).__fog?.state().state === 'attract', null, { timeout: 30000 });
-  expect(await page.evaluate(() => (window as any).__fog.slab())).toBe(true);
+  expect(await page.evaluate(() => (window as any).__fog.tier())).toBe('full');
   await page.keyboard.press('ArrowRight');
   await page.waitForFunction(() => (window as any).__fog.state().state === 'intro');
   await page.keyboard.press('ArrowRight');
   await page.waitForFunction(() => (window as any).__fog.state().state === 'play');
   await page.evaluate(() => (window as any).__fog.slow(60));
-  // the switch itself happens on the next frame or two; tearing down the software WebGL context then blocks the page
-  // once for several seconds under SwiftShader (7.5 s measured), so the wait is wall clock with room for that
-  await page.waitForFunction(() => !(window as any).__fog.slab(), null, { timeout: 15000 });
+  await page.waitForFunction(() => (window as any).__fog.tier() === 'lite', null, { timeout: 10000 });
+  expect(await page.evaluate(() => (window as any).__fog.slab())).toBe(true);
+  // tearing down the software WebGL context blocks the page once for several seconds under SwiftShader (7.5 s
+  // measured), so the wait is wall clock with room for that
+  await page.waitForFunction(() => !(window as any).__fog.slab(), null, { timeout: 20000 });
+  expect(await page.evaluate(() => (window as any).__fog.tier())).toBe('flat');
   await expect(page.locator('#slab')).toBeHidden();
-  expect(await page.evaluate(() => localStorage.getItem('fog-view'))).toBe('flat');
-  await page.waitForFunction(() => (window as any).__fog.resStep() > 0, null, { timeout: 6000 });
+  await page.waitForFunction(() => (window as any).__fog.resStep() > 0, null, { timeout: 8000 });
   expect((await page.evaluate(() => (window as any).__fog.state())).state).toBe('play');
+  expect(await page.evaluate(() => [sessionStorage.getItem('fog-tier'), localStorage.getItem('fog-view')])).toEqual(['flat', null]);
+
+  await page.reload();
+  await page.waitForFunction(() => (window as any).__fog?.state().state === 'attract', null, { timeout: 30000 });
+  expect(await page.evaluate(() => [(window as any).__fog.tier(), (window as any).__fog.slab()])).toEqual(['full', true]);
+});
+
+test('?film always draws the full tier, however slow the device', async ({ page }) => {
+  await page.goto('/?film');
+  await page.waitForFunction(() => (window as any).__fog?.state().state === 'attract', null, { timeout: 30000 });
+  await page.evaluate(() => (window as any).__fog.slow(60));
+  await page.waitForTimeout(5000);
+  expect(await page.evaluate(() => [(window as any).__fog.tier(), (window as any).__fog.slab()])).toEqual(['full', true]);
 });
 
 test('?view=flat keeps the 2D drawing in the slab view project', async ({ page }) => {
   await playOnFilmClock(page, '/?view=flat');
-  expect(await page.evaluate(() => (window as any).__fog.slab())).toBe(false);
+  expect(await page.evaluate(() => [(window as any).__fog.slab(), (window as any).__fog.tier()])).toEqual([false, 'flat']);
   await expect(page.locator('#slab')).toBeHidden();
 });
