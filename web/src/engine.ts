@@ -1,5 +1,7 @@
 // The game rules. pipeline/lib.py implements the same rules for the bots and the oracle;
 // tests/engine.test.ts replays the oracle's winning path through this engine.
+// server/server.mjs imports this file as it is (Node type stripping): types only, no TypeScript-only syntax
+// such as parameter properties or enums, and no imports.
 
 export const SPEED = 345;      // the light, map units per second
 export const RC = 1150;        // sight of an enemy player (no wards in the data: sight = distance)
@@ -61,7 +63,8 @@ export class Track {
 }
 
 export class Walk {
-  constructor(public m: Uint8Array) {}
+  m: Uint8Array;
+  constructor(m: Uint8Array) { this.m = m; }
   ok(x: number, y: number): boolean {
     if (!(x >= 0 && x < MAPN && y >= 0 && y < MAPN)) return false;
     const i = Math.min(NWC - 1, Math.floor(x / WC)), j = Math.min(NWC - 1, Math.floor(y / WC));
@@ -113,7 +116,10 @@ export class Run {
   path: [number, number, number][] = [];
   best: number;        // closest distance to the goal so far
   moved = false;       // the light ever left its start
-  constructor(public L: LevelData, public walk: Walk) {
+  L: LevelData;
+  walk: Walk;
+  constructor(L: LevelData, walk: Walk) {
+    this.L = L; this.walk = walk;
     this.x = L.start[0]; this.y = L.start[1];
     this.tracks = L.players.map(p => new Track(p));
     this.enemies = []; this.allies = [];

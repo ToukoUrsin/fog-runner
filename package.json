@@ -4,11 +4,15 @@
   "version": "0.1.0",
   "type": "module",
   "license": "MIT",
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
     "dev": "vite web",
     "build": "vite build web",
     "build:test": "VITE_TEST=1 vite build web --outDir dist-test",
     "start": "node server/server.mjs",
+    "booth": "npm run build && node scripts/booth.mjs",
     "test": "vitest run",
     "typecheck": "tsc -p web/tsconfig.json",
     "e2e": "playwright test"

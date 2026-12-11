@@ -7,7 +7,10 @@ RUN npx vite build web
 
 FROM node:22-alpine
 WORKDIR /app
+COPY package.json ./
 COPY server/ server/
+# the server replays runs through the game's own rules (Node type stripping, Node 22.18+)
+COPY web/src/engine.ts web/src/record.ts web/src/daily.ts web/src/
 COPY --from=build /app/web/dist web/dist
 ENV PORT=8080 WEB_ROOT=/app/web/dist DATA_DIR=/data
 EXPOSE 8080
