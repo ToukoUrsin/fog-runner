@@ -25,37 +25,30 @@ async function operatorCombo(page: Page, holdMs = 0) {
   await page.keyboard.up('Shift');
 }
 
-// attract -> three levels, played with the keys, up to the final screen
+// attract -> three levels, played with the keys, up to the final screen. Driven by the screen the game shows, not by
+// a count of levels: at 30x one frame is up to 3 s of game time, so an arrow can land on the frame after a screen
+// moved on by itself (result -> intro -> play) and start the next level early, as a real press at that moment would.
+const ARROWS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 async function playLevels(page: Page, i: number) {
   await waitState(page, 'attract');
   await tap(page);
   await waitState(page, 'intro');
-  for (let lvl = 0; lvl < 3; lvl++) {
-    await page.waitForFunction(() => (window as any).__fog.state().stateT > 0.7);
-    await tap(page);
-    await waitState(page, 'play');
-    // a restless fan: random arrows until the level ends
-    const keys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
-    let held: string | null = null;
-    while ((await st(page)).state === 'play') {
-      if (held) await page.keyboard.up(held);
-      held = keys[(i * 7 + lvl * 3 + Math.floor(Math.random() * 4)) % 4];
-      await page.keyboard.down(held);
-      await page.waitForTimeout(40);
-    }
-    if (held) await page.keyboard.up(held);
-    await settle(page);   // the last arrow may still be waiting for its frame: read the state it leads to
-    // at 10x the restless fan's last arrow can land 0.8 s of game time into the result screen and move on, as a real press would
-    await page.waitForFunction(() => ['result', 'intro', 'final'].includes((window as any).__fog.state().state));
-    if ((await st(page)).state === 'result') {
+  for (let s = await st(page); s.state !== 'final'; s = await st(page)) {
+    expect(['intro', 'play', 'result'], 'the session is still on').toContain(s.state);
+    if (s.state === 'intro' && s.stateT > 0.7) { await tap(page); await settle(page); }
+    else if (s.state === 'play') await restless(page, ARROWS[(i * 7 + s.level * 3 + Math.floor(Math.random() * 4)) % 4]);
+    else if (s.state === 'result' && s.stateT > 2.3) {
       // the fan pressed to start the level, so one press moves on even when the light was seen before it moved
-      expect((await st(page)).asking, 'a fan who started the level is not asked whether still playing').toBe(false);
-      await page.waitForFunction(() => (window as any).__fog.state().stateT > 2.3);
-      await tap(page);
-    }
-    if (lvl < 2) await waitState(page, 'intro');
+      expect(s.asking, 'a fan who started the level is not asked whether still playing').toBe(false);
+      await tap(page); await settle(page);
+    } else await page.waitForTimeout(10);
   }
-  await waitState(page, 'final');
+}
+// a restless fan: one random arrow held for 40 ms
+async function restless(page: Page, key: string) {
+  await page.keyboard.down(key);
+  await page.waitForTimeout(40);
+  await page.keyboard.up(key);
 }
 
 async function playSession(page: Page, i: number) {
