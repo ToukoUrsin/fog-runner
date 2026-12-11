@@ -18,6 +18,9 @@ for l in ix["levels"]:
 def rate(k): return [l["stats"][k]["rate"] for l in levels if l["stats"].get(k)]
 series = sorted({l["series"] for l in levels} | {feat["series"]})
 fan_death = next((e for e in feat["events"] if e["kind"] == "death" and e["text"].startswith(feat["fan"] + " ")), None)
+# whole booth sessions played headless by the pipeline's bots (scripts/runlength.mjs): median and p90 seconds per player
+run_length = json.loads(subprocess.run(["node", str(ROOT / "scripts/runlength.mjs"), str(data), "--json"],
+                                       capture_output=True, text=True, check=True).stdout)
 commit = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
 print(json.dumps({
     "commit": commit,
@@ -36,4 +39,5 @@ print(json.dumps({
                  "caught_text": fan_death and fan_death["text"], "winner": feat["winner"], "game_end": feat["game_end"],
                  "oracle_arrival_s": feat["stats"]["oracle"]["arrival_s"], "casual": feat["stats"]["casual"],
                  "sharp": feat["stats"]["sharp"], "random": feat["stats"]["random"]},
+    "run_length_s": run_length,
 }, indent=1))

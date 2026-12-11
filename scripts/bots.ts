@@ -1,0 +1,112 @@
+// The pipeline's three bots (pipeline/lib.py sim()), ported to play one fan's level through web/src/engine.ts:
+// casual = greedy with heading noise and a reaction delay, sharp = greedy without either, random = a goal-biased walk.
+// The same costs, decision rate and noise as the pipeline; the engine moves the light and decides catches, so a run here
+// is a run at the booth. Differences: one bot from the exact start (the pipeline starts many, jittered by up to 150
+// units), and this file's own random numbers. Node type stripping imports this file: types only, no TypeScript-only syntax.
+import { Run, SPEED, FPS, RC, RT } from '../web/src/engine.ts';
+import type { LevelData, Walk } from '../web/src/engine.ts';
+
+export type BotKind = 'casual' | 'sharp' | 'random';
+export const BOTS: BotKind[] = ['casual', 'sharp', 'random'];
+type Vec = [number, number];
+type Greedy = { sigma: number; margin: number; react: number };
+type Seen = { now: Vec; ahead: Vec };
+
+const GREEDY: Record<string, Greedy> = {
+  casual: { sigma: 25, margin: 300, react: 0.25 },
+  sharp: { sigma: 0, margin: 400, react: 0 },
+};
+const DECIDE = Math.floor(0.25 * FPS);   // frames between decisions
+const LOOKAHEAD = 1;                     // seconds the greedy bot looks ahead
+const NEAR = 0.25;                       // seconds to the near point that must be walkable
+const TRACK = Math.floor(0.5 * FPS);     // frames over which an enemy's velocity is read
+const TOO_FAST = 800;                    // an enemy faster than this blinked: no velocity
+const DIRS: Vec[] = [...Array.from({ length: 16 }, (_, i): Vec => [Math.cos(i * Math.PI / 8), Math.sin(i * Math.PI / 8)]), [0, 0]];
+
+// seeded random numbers in [0, 1) (mulberry32)
+export function random(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function gauss(rand: () => number): number {
+  return Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI * rand());
+}
+
+// one bot plays one level from its start until it is reached, caught or out of time
+export function playLevel(L: LevelData, walk: Walk, kind: BotKind, rand: () => number): Run {
+  const run = new Run(L, walk);
+  let h: Vec = [0, 0];
+  for (let f = 0; !run.outcome; f++) {
+    if (f % DECIDE === 0) h = decide(kind, run, f, h, rand);
+    run.step(h[0], h[1]);
+  }
+  return run;
+}
+
+function decide(kind: BotKind, run: Run, f: number, h: Vec, rand: () => number): Vec {
+  if (kind === 'random') return f % FPS === 0 ? randomHeading(run, rand) : h;
+  return greedyHeading(run, f, GREEDY[kind], rand);
+}
+
+// toward the goal, turned by up to 100 degrees either way
+function randomHeading(run: Run, rand: () => number): Vec {
+  const [gx, gy] = run.L.goal;
+  const a = Math.atan2(gy - run.y, gx - run.x) + (rand() * 200 - 100) * Math.PI / 180;
+  return [Math.cos(a), Math.sin(a)];
+}
+
+// the cheapest of 16 headings (or standing still), as seen REACT seconds ago, turned by the heading noise
+function greedyHeading(run: Run, f: number, b: Greedy, rand: () => number): Vec {
+  const fr = Math.max(0, f - Math.floor(b.react * FPS));
+  const enemies = enemiesSeen(run, fr, Math.max(0, fr - TRACK));
+  const towers = run.enemyTowersAt(0);
+  let best = 0, bestCost = Infinity;
+  DIRS.forEach((d, k) => {
+    const c = headingCost(run, d, enemies, towers, b.margin);
+    if (c < bestCost) { bestCost = c; best = k; }
+  });
+  const noise = gauss(rand) * b.sigma * Math.PI / 180;
+  const [dx, dy] = DIRS[best];
+  if (dx === 0 && dy === 0) return [0, 0];
+  const a = Math.atan2(dy, dx) + noise;
+  return [Math.cos(a), Math.sin(a)];
+}
+
+// every living enemy at frame fr, and where it will be LOOKAHEAD seconds on at the speed it had since frame fr2
+function enemiesSeen(run: Run, fr: number, fr2: number): Seen[] {
+  const out: Seen[] = [];
+  for (const e of run.enemies) {
+    const t = fr / FPS;
+    const now = e.tr.at(t);
+    if (Number.isNaN(now[0]) || !e.tr.isAlive(t)) continue;
+    out.push({ now, ahead: ahead(now, fr > fr2 ? e.tr.at(fr2 / FPS) : now, (fr - fr2) / FPS) });
+  }
+  return out;
+}
+function ahead(now: Vec, before: Vec, dt: number): Vec {
+  if (dt <= 0 || Number.isNaN(before[0])) return now;
+  const vx = (now[0] - before[0]) / dt, vy = (now[1] - before[1]) / dt;
+  if (Math.hypot(vx, vy) > TOO_FAST) return now;
+  return [now[0] + vx * LOOKAHEAD, now[1] + vy * LOOKAHEAD];
+}
+
+// distance left to the goal plus how deep the heading's points go into any sight (with a margin); a wall near is out
+function headingCost(run: Run, d: Vec, enemies: Seen[], towers: { x: number; y: number }[], margin: number): number {
+  const cx = run.x + d[0] * SPEED * LOOKAHEAD, cy = run.y + d[1] * SPEED * LOOKAHEAD;
+  const nx = run.x + d[0] * SPEED * NEAR, ny = run.y + d[1] * SPEED * NEAR;
+  let c = Math.hypot(cx - run.L.goal[0], cy - run.L.goal[1]);
+  for (const e of enemies) {
+    for (const [qx, qy] of [e.now, e.ahead]) {
+      c += 4 * Math.max(0, RC + margin - Math.hypot(cx - qx, cy - qy));
+      c += 8 * Math.max(0, RC + margin - Math.hypot(nx - qx, ny - qy));
+    }
+  }
+  for (const w of towers) c += 4 * Math.max(0, RT + margin - Math.hypot(cx - w.x, cy - w.y));
+  if (!run.walk.ok(nx, ny)) c += 1e7;
+  return c;
+}
