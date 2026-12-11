@@ -10,7 +10,7 @@ import { LEVELS_PER_RUN, pickLevels as pickDaily, today } from './daily';
 import { Recorder } from './record';
 import { Bump, nextBump } from './bump';
 import { Route, replayRoute } from './route';
-import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard } from './scores';
+import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, mergeSigned } from './scores';
 import { cacheForOffline } from './offline';
 import { lesson, clockAt } from './lesson';
 import { startView, guarded, FrameWindow, backingScale, RES_STEPS, VIEW_KEY } from './speed';
@@ -131,9 +131,19 @@ async function fetchBoard() {
   const b = await loadBoard();
   board = b.scores; boardOffline = b.offline;
 }
+// the signed row shows at once; the server's board, when it answers, is merged around it
 async function submitScore(ini: string, score: number) {
+  const row: Entry = { initials: ini, score };
+  showBoard(withRow(board, row), row);
   await signRun({ initials: ini, levels: session!.ids, inputs: session!.inputs }, score);
-  await fetchBoard();
+  const b = await loadBoard();
+  boardOffline = b.offline;
+  if (state === 'board') showBoard(mergeSigned(b.scores, row), row);
+  else board = b.scores;
+}
+function showBoard(list: Entry[], row: Entry) {
+  board = list;
+  lastRank = list.findIndex(b => b.initials === row.initials && b.score === row.score) + 1;
 }
 
 // the service worker keeps the game and today's level files; the test build starts it only when a test asks (offline)
@@ -338,11 +348,8 @@ guardBack();
 
 // leaves the initials screen at once, so a second press or the countdown can never sign twice
 async function finish(ini: string) {
-  const sc = total();
-  lastRank = 0;
   go('board');
-  await submitScore(ini, sc);
-  lastRank = board.findIndex(b => b.initials === ini && b.score === sc) + 1;
+  await submitScore(ini, total());
 }
 // the countdown ran out: keep the run if the fan picked any letter, else let it go
 function signOrLetGo() {
@@ -842,6 +849,8 @@ if (TEST) {
     view: (cx: number, cy: number, span: number) => { cam = { cx, cy, span }; draw(); },
     // the slab view: whether it is on, and a map point (map units, z up) on the 1920x1080 screen as last drawn
     slab: () => !!slab,
+    // TODAY'S BOARD as the game holds it, "INI score" per row
+    boardList: () => board.map(b => `${b.initials} ${b.score}`),
     // a slow device: busy work every frame, with the speed guard on; and the flat view's resolution step
     slow: (ms: number) => { busyMs = ms; watching = true; },
     resStep: () => resStep,

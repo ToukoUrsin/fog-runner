@@ -491,6 +491,28 @@ test.describe('quick presses', () => {
   });
 });
 
+// the reviewer's empty board: right after signing, the game's TODAY'S BOARD has the signed row at once, and keeps it
+// when a slow server answers with a board that does not list it yet
+test.describe('the board after signing', () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+  test('the signed row shows at once and is never lost to a slow server', async ({ page }) => {
+    await page.route('**/api/scores', async r => {
+      if (r.request().method() === 'POST') await new Promise(x => setTimeout(x, 2500));
+      await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ scores: [] }) });
+    });
+    await toInitials(page);
+    await tap(page, 'ArrowUp');                   // B
+    for (let i = 0; i < 3; i++) await tap(page, 'ArrowRight');
+    await page.waitForFunction(() => (window as any).__fog.state().state === 'board', null, { timeout: 2000 });
+    const rows = async () => (await page.evaluate(() => (window as any).__fog.boardList())) as string[];
+    expect((await rows()).some(r => r.startsWith('BAA ')), 'the signed row, before the server answers').toBe(true);
+    for (let t = 0; t < 8; t++) {               // through the slow POST and the board fetched after it
+      await page.waitForTimeout(500);
+      expect((await rows()).some(r => r.startsWith('BAA ')), `the signed row at ${(t + 1) * 0.5} s`).toBe(true);
+    }
+  });
+});
+
 // a kiosk: Back stays in the game, and TODAY'S BEST survives the server going away
 test.describe('kiosk', () => {
   test('browser Back does not leave the game', async ({ page }) => {

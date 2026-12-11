@@ -63,6 +63,26 @@ describe('loadBoard', () => {
   });
 });
 
+// the game's TODAY'S BOARD right after signing: the signed row at once, never an empty board
+describe('the board after signing', () => {
+  const row = { initials: 'ZZZ', score: 700 };
+  it('puts the row on an empty board at once', () => {
+    expect(S.withRow([], row)).toEqual([row]);
+  });
+  it('puts the row in its place by score', () => {
+    const list = [{ initials: 'AAA', score: 900 }, { initials: 'BBB', score: 400 }];
+    expect(S.withRow(list, row).map(e => e.initials)).toEqual(['AAA', 'ZZZ', 'BBB']);
+  });
+  it("takes the server's board as it is once it lists the row", () => {
+    const server = [{ initials: 'AAA', score: 900 }, { initials: 'ZZZ', score: 700, at: 5 }];
+    expect(S.mergeSigned(server, row)).toBe(server);
+  });
+  it("keeps the row on a server board that does not list it yet, or on an empty answer", () => {
+    expect(S.mergeSigned([{ initials: 'AAA', score: 900 }], row).map(e => e.initials)).toEqual(['AAA', 'ZZZ']);
+    expect(S.mergeSigned([], row)).toEqual([row]);
+  });
+});
+
 describe('clearDeviceBoard', () => {
   it("clears today's board and the kept server board on this device, and nothing else", () => {
     store.set(localKey(), '[]');
