@@ -42,15 +42,29 @@ function buildMapLayer() {
   const floor = loopsPath(wallContours(walkMask, NWC), side);
   const walls = new Path2D();
   walls.rect(0, 0, side, side); walls.addPath(floor);
-  w.fillStyle = FLOOR; w.fillRect(0, 0, side, side);
-  w.globalCompositeOperation = 'lighten'; w.drawImage(mapImg, 0, 0, side, side);
-  w.globalCompositeOperation = 'source-over';
+  floorArt(w, mapImg, side);
   w.fillStyle = WALL; w.fill(walls, 'evenodd');
   innerShadow(w, walls, floor);
   w.strokeStyle = 'rgba(205,225,255,0.4)'; w.lineWidth = 2; w.lineJoin = 'round'; w.stroke(floor);
   mapLayer = c;
 }
+// the footprint art lifted to at least FLOOR
+function floorArt(w: CanvasRenderingContext2D, img: HTMLImageElement, side: number) {
+  w.fillStyle = FLOOR; w.fillRect(0, 0, side, side);
+  w.globalCompositeOperation = 'lighten'; w.drawImage(img, 0, 0, side, side);
+  w.globalCompositeOperation = 'source-over';
+}
 const mapArt = () => mapLayer ?? mapImg;
+// The slab view's board texture: the floor art alone, at the layer's size. The slab raises the walls as stone, so the
+// 2D wall fill, inner shadow and edge would show as a second outline beside every stone. Null until the art and the
+// mask are both in.
+export function floorLayerCanvas() {
+  if (!mapLayer || !mapImg) return null;
+  const c = document.createElement('canvas');
+  c.width = mapLayer.width; c.height = mapLayer.height;
+  floorArt(c.getContext('2d')!, mapImg, c.width);
+  return c;
+}
 // loops in walk cells (y up) to layer pixels (y down)
 function loopsPath(loops: Loop[], side: number) {
   const p = new Path2D();
@@ -184,6 +198,32 @@ export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: numb
   if (labels) placeLabels(g, tags, r, fs, opts.avoid ?? []);
 }
 
+// The slab view's labels on the 2D canvas over it: the goal's name and the name tags, each at its point on the slab
+// (project: map point and height to 1920x1080 screen; s: screen pixels per map unit at the camera's target).
+export type Project = (x: number, y: number, z?: number) => [number, number];
+export function drawSlabLabels(g: CanvasRenderingContext2D, project: Project, s: number, run: Run, t: number, tagZ: number, avoid: Box[]) {
+  const L = run.L;
+  const [gx, gy] = project(L.goal[0], L.goal[1] + GOALR);
+  g.fillStyle = COL.goal; g.font = `700 ${Math.max(18, 26 * s / 0.135)}px ${FONT.ui}`; g.textAlign = 'center';
+  g.fillText(goalLabel(L), gx, gy - 14);
+  const r = Math.max(7, 120 * s), fs = Math.max(15, 22 * s / 0.135);
+  g.font = `600 ${fs}px ${FONT.ui}`;
+  const tags: { s: string; x: number; y: number }[] = [];
+  for (const p of [...run.allies, ...run.enemies.map(e => ({ ...e, fan: false }))]) {
+    if (!p.tr.isAlive(t)) continue;
+    const [px, py] = p.tr.at(t); if (Number.isNaN(px)) continue;
+    const [x, y] = project(px, py, tagZ);
+    tags.push({ s: p.name + (p.fan ? ' (real)' : ''), x, y });
+  }
+  placeLabels(g, tags, r, fs, avoid);
+}
+// "YOU" under the runner's light on the slab
+export function drawSlabYou(g: CanvasRenderingContext2D, project: Project, s: number, x: number, y: number) {
+  const [sx, sy] = project(x, y);
+  g.font = `800 ${Math.max(16, 24 * s / 0.135)}px ${FONT.ui}`; g.fillStyle = COL.gold; g.textAlign = 'center';
+  g.fillText('YOU', sx, sy + Math.max(10, 150 * s) * 2.6 + 14);
+}
+
 // name tags that never sit on top of each other or on the boxes to avoid: try above, below, right, left;
 // drop the tag if all four collide
 function placeLabels(g: CanvasRenderingContext2D, tags: { s: string; x: number; y: number }[], r: number, fs: number, avoid: Box[]) {
@@ -205,10 +245,10 @@ function placeLabels(g: CanvasRenderingContext2D, tags: { s: string; x: number; 
 }
 
 // the wall stopped the light: a light ring at the contact point that grows and fades out
-export function drawBump(g: CanvasRenderingContext2D, c: Cam, b: Bump | null, t: number) {
+export function drawBump(g: CanvasRenderingContext2D, c: Cam, b: Bump | null, t: number, project: Project = (x, y) => toScreen(c, x, y)) {
   const k = bumpAge(b, t);
   if (k < 0) return;
-  const [x, y] = toScreen(c, b!.x, b!.y);
+  const [x, y] = project(b!.x, b!.y);
   const s = H / c.span;
   g.strokeStyle = `rgba(235,242,255,${(0.9 * (1 - k)).toFixed(3)})`; g.lineWidth = 5 - 3 * k;
   g.beginPath(); g.arc(x, y, Math.max(14, 90 * s) + Math.max(26, 260 * s) * k, 0, Math.PI * 2); g.stroke();
