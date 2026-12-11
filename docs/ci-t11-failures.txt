@@ -1,0 +1,39 @@
+   ✓ persistence > writes DATA_DIR/scores-YYYY-MM-DD.json and survives a restart 455ms
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  tests/slab.test.ts > the board: walls raised as stone > winds every stone top to face up
+AssertionError: expected -0.0030517578125 to be greater than or equal to 0
+ ❯ tests/slab.test.ts:85:77
+     83|     for (const [a, b, c] of tops) {
+     84|       const [p, q, r] = [P(a), P(b), P(c)];
+     85|       expect((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p…
+       |                                                                             ^
+     86|     }
+     87|   });
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+ Test Files  1 failed | 12 passed (13)
+      Tests  1 failed | 580 passed (581)
+   Start at  11:15:20
+   Duration  4.54s (transform 398ms, setup 0ms, collect 752ms, tests 7.16s, environment 3ms, prepare 1.00s)
+Running 26 tests using 2 workers
+  ✓   1 [flat] › tests/e2e/board.spec.ts:45:3 › second-monitor board › a run signed in the game appears on /board within 2 s (6.4s)
+  -   3 [flat] › tests/e2e/walls.spec.ts:15:1 › a small wall blob is drawn as dark as the big walls, and both clearly darker than the floor
+--
+  ✘  25 [slab] › tests/e2e/slab.spec.ts:57:1 › the slab view draws a dome's ground circle within one cell of the engine radius (11.5s)
+  ✓  26 [slab] › tests/e2e/slab.spec.ts:97:1 › ?view=flat keeps the 2D drawing in the slab view project (556ms)
+  1) [slab] › tests/e2e/slab.spec.ts:57:1 › the slab view draws a dome's ground circle within one cell of the engine radius 
+    Error: expect(received).toBeLessThanOrEqual(expected)
+    Expected: <= 100
+    Received:    245
+      92 |   const { edges, RC, WC } = found!;
+      93 |   expect(edges.length, 'the ground circle shows on open floor somewhere around the enemy').toBeGreaterThan(0);
+    > 94 |   for (const d of edges) expect(Math.abs(d - RC)).toBeLessThanOrEqual(WC);
+         |                                                   ^
+      95 | });
+      96 |
+      97 | test('?view=flat keeps the 2D drawing in the slab view project', async ({ page }) => {
+        at /home/daytona/w/tests/e2e/slab.spec.ts:94:51
+    Error Context: test-results/slab-the-slab-view-draws-a-38721-e-cell-of-the-engine-radius-slab/error-context.md
+  1 failed
+    [slab] › tests/e2e/slab.spec.ts:57:1 › the slab view draws a dome's ground circle within one cell of the engine radius 
+  1 skipped
+  24 passed (2.3m)

@@ -1,0 +1,33 @@
+  1) [flat] › tests/e2e/booth.spec.ts:119:3 › signing › a fan who walks off without picking a letter: not signed, back to attract 
+    Test timeout of 120000ms exceeded.
+    Error: page.waitForFunction: Test timeout of 120000ms exceeded.
+       9 | async function st(page: Page) { return page.evaluate(() => (window as any).__fog.state()); }
+      10 | async function waitState(page: Page, s: string, ms = 120000) {
+    > 11 |   await page.waitForFunction(x => (window as any).__fog?.state().state === x, s, { timeout: ms });
+         |              ^
+      12 | }
+      13 | async function tap(page: Page, key = 'ArrowRight') { await page.keyboard.down(key); await page.keyboard.up(key); }
+      14 | // staff combo: hold Shift, press R twice, optionally keep the second R held
+        at waitState (/home/daytona/w/tests/e2e/booth.spec.ts:11:14)
+        at playLevels (/home/daytona/w/tests/e2e/booth.spec.ts:51:24)
+        at /home/daytona/w/tests/e2e/booth.spec.ts:123:5
+    Error Context: test-results/booth-signing-a-fan-who-wa-610af--not-signed-back-to-attract-flat/error-context.md
+  2) [slab] › tests/e2e/slab.spec.ts:57:1 › the slab view draws a dome's ground circle within one cell of the engine radius 
+    Error: expect(received).toBeLessThanOrEqual(expected)
+    Expected: <= 100
+    Received:    265
+       98 |   const { edges, RC, WC } = found!;
+       99 |   expect(edges.length, 'the ground circle shows on open floor somewhere around the enemy').toBeGreaterThan(0);
+    > 100 |   for (const d of edges) expect(Math.abs(d - RC)).toBeLessThanOrEqual(WC);
+          |                                                   ^
+      101 | });
+      102 |
+      103 | test('?view=flat keeps the 2D drawing in the slab view project', async ({ page }) => {
+        at /home/daytona/w/tests/e2e/slab.spec.ts:100:51
+    Error Context: test-results/slab-the-slab-view-draws-a-38721-e-cell-of-the-engine-radius-slab/error-context.md
+  2 failed
+    [flat] › tests/e2e/booth.spec.ts:119:3 › signing › a fan who walks off without picking a letter: not signed, back to attract 
+    [slab] › tests/e2e/slab.spec.ts:57:1 › the slab view draws a dome's ground circle within one cell of the engine radius 
+  1 skipped
+  23 passed (3.7m)
+drun: exit 1
