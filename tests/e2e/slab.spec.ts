@@ -67,8 +67,10 @@ test("the slab view draws a dome's ground circle within one cell of the engine r
     const copy = document.createElement('canvas'); copy.width = c.width; copy.height = c.height;
     const g = copy.getContext('2d')!; g.drawImage(c, 0, 0);
     const k = c.width / 1920;
-    // how much redder than green a map point (z = 0) is drawn
+    // how much redder than green a map point (z = 0) is drawn; null where it is off screen, or not open floor with
+    // open floor on its camera side too (a stone 220 tall, seen 30° from the south, hides up to ~130 units of floor)
     const red = (x: number, y: number) => {
+      if (!r.walk.ok(x, y) || !r.walk.ok(x, y - 200)) return null;
       const [sx, sy] = f.project(x, y, 0);
       if (sx < 0 || sx >= 1920 || sy < 0 || sy >= 1080) return null;
       const p = g.getImageData(Math.round(sx * k), Math.round(sy * k), 1, 1).data;
@@ -83,7 +85,8 @@ test("the slab view draws a dome's ground circle within one cell of the engine r
       let best = 0, at = -1, prev: number | null = null;
       for (let d = RC - 300; d <= RC + 300; d += 10) {
         const v = red(ex + ux * d, ey + uy * d);
-        if (v !== null && prev !== null && prev - v > best) { best = prev - v; at = d - 5; }
+        if (v === null) { prev = null; continue; }
+        if (prev !== null && prev - v > best) { best = prev - v; at = d - 5; }
         prev = v;
       }
       if (best > 25) edges.push(at);
