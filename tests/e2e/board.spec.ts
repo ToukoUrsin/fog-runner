@@ -12,8 +12,8 @@ async function waitState(page: Page, s: string, ms = 120000) {
 }
 async function tap(page: Page, key = 'ArrowRight') { await page.keyboard.down(key); await page.keyboard.up(key); }
 
-// three levels holding one arrow, then the final screen; the clock runs fast
-async function playToFinal(page: Page) {
+// three levels holding one arrow, then the final screen, which moves on to initials by itself; the clock runs fast
+async function playToInitials(page: Page) {
   await waitState(page, 'attract', 30000);
   await page.evaluate(() => (window as any).__fog.setSpeed(30));
   await tap(page);
@@ -28,13 +28,11 @@ async function playToFinal(page: Page) {
     await page.waitForFunction(() => (window as any).__fog.state().stateT > 2.3);
     await tap(page);
   }
-  await waitState(page, 'final');
-}
-// A + 3 = D, A + 2 = C, A + 1 = B
-async function sign(page: Page) {
-  await page.waitForFunction(() => (window as any).__fog.state().stateT > 1.3);
-  await tap(page);
   await waitState(page, 'initials');
+  await page.evaluate(() => (window as any).__fog.setSpeed(1));   // the 30 s signing window in real time
+}
+// A + 3 = D, A + 2 = C, A + 1 = B; the third right signs
+async function sign(page: Page) {
   for (let k = 0; k < 3; k++) {
     for (let u = 0; u < 3 - k; u++) await tap(page, 'ArrowUp');
     await tap(page, 'ArrowRight');
@@ -55,10 +53,11 @@ test.describe('second-monitor board', () => {
 
     await game.goto('/');
     await game.bringToFront();                  // the board takes its pushes in the background, like a second screen
-    await playToFinal(game);
+    await playToInitials(game);
     const score: number = (await st(game)).score;
     await sign(game);
     const signedAt = Date.now();
+    expect((await st(game)).state).toBe('board');
 
     await board.waitForFunction(
       ([ini, sc]) => (window as any).__board.rows().some((e: any) => e.initials === ini && e.score === sc),
