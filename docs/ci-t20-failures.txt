@@ -1,0 +1,87 @@
+transforming...
+
+fonts/InterTT-SemiBold.ttf referenced in fonts/InterTT-SemiBold.ttf didn't resolve at build time, it will remain unchanged to be resolved at runtime
+
+fonts/InterTT-Bold.ttf referenced in fonts/InterTT-Bold.ttf didn't resolve at build time, it will remain unchanged to be resolved at runtime
+
+fonts/IBMPlexMono-Medium.ttf referenced in fonts/IBMPlexMono-Medium.ttf didn't resolve at build time, it will remain unchanged to be resolved at runtime
+✓ 31 modules transformed.
+rendering chunks...
+computing gzip size...
+dist-test/board.html                   1.06 kB │ gzip:   0.54 kB
+dist-test/index.html                   1.81 kB │ gzip:   0.90 kB
+dist-test/sw.js                        1.21 kB │ gzip:   0.61 kB
+dist-test/assets/board-hZP8kRGg.js     2.38 kB │ gzip:   1.37 kB
+dist-test/assets/scores-DHiO5jlU.js   26.21 kB │ gzip:  10.06 kB
+dist-test/assets/main-DtURjtbp.js    545.06 kB │ gzip: 145.14 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 1.37s
+
+ RUN  v2.1.9 <repo>
+
+ ✓ tests/server.test.ts (93 tests) 4180ms
+   ✓ persistence > writes DATA_DIR/scores-YYYY-MM-DD.json and survives a restart 435ms
+
+ Test Files  1 passed (1)
+      Tests  93 passed (93)
+   Start at  21:30:01
+   Duration  4.64s (transform 119ms, setup 0ms, collect 172ms, tests 4.18s, environment 0ms, prepare 60ms)
+
+..............................................................           [100%]
+62 passed in 11.68s
+
+ RUN  v2.1.9 <repo>
+
+ ❯ tests/slab.test.ts (23 tests | 1 failed) 152ms
+   × the film's play camera > rises just enough to keep a nearby sight whole on the screen, never above 30 degrees 9ms
+     → expected true to be false // Object.is equality
+ ✓ tests/engine.test.ts (299 tests) 870ms
+ ✓ tests/walls.test.ts (16 tests) 484ms
+ ✓ tests/labels.test.ts (20 tests) 11ms
+ ✓ tests/guide.test.ts (14 tests) 19ms
+ ✓ tests/speed.test.ts (20 tests) 199ms
+ ✓ tests/scores.test.ts (10 tests) 21ms
+ ✓ tests/lesson.test.ts (8 tests) 29ms
+ ✓ tests/daily.test.ts (7 tests) 27ms
+ ✓ tests/session.test.ts (8 tests) 40ms
+ ✓ tests/touch.test.ts (13 tests) 10ms
+ ✓ tests/record.test.ts (9 tests) 49ms
+ ✓ tests/pad.test.ts (10 tests) 7ms
+ ✓ tests/route.test.ts (7 tests) 1998ms
+   ✓ the route that existed, on every shipped level > starts at the start, stays on the floor and unseen, and ends in the goal ring 1965ms
+ ✓ tests/text.test.ts (9 tests) 7ms
+ ✓ tests/bump.test.ts (5 tests) 15ms
+ ✓ tests/presses.test.ts (8 tests) 6ms
+ ✓ tests/parity.test.ts (130 tests) 339ms
+ ✓ tests/server.test.ts (93 tests) 4832ms
+   ✓ persistence > writes DATA_DIR/scores-YYYY-MM-DD.json and survives a restart 512ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/slab.test.ts > the film's play camera > rises just enough to keep a nearby sight whole on the screen, never above 30 degrees
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ tests/slab.test.ts:256:92
+    254|   it('rises just enough to keep a nearby sight whole on the screen, ne…
+    255|     const behind: [number, number, number] = [runner[0] + 600, runner[…
+    256|     expect(circleOnScreen(cameraPose(at[0], at[1], span, FILM_TILT, 0,…
+       |                                                                                            ^
+    257|     const tilt = fairTilt(runner, at, span, [behind]);
+    258|     expect(tilt).toBeLessThan(FILM_TILT);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+ Test Files  1 failed | 18 passed (19)
+      Tests  1 failed | 708 passed (709)
+   Start at  21:30:19
+   Duration  5.37s (transform 615ms, setup 0ms, collect 1.14s, tests 9.12s, environment 5ms, prepare 1.31s)

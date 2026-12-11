@@ -1,0 +1,87 @@
+TimeoutError: page.waitForFunction: Timeout 2000ms exceeded.
+
+      610 |       await page.waitForTimeout(20);
+      611 |     }
+    > 612 |     await page.waitForFunction(() => (window as any).__fog.state().initials === 'DAA', null, { timeout: 2000 });
+          |                ^
+      613 |     await page.waitForTimeout(300);              // and no press is counted twice
+      614 |     expect((await st(page)).initials).toBe('DAA');
+      615 |   });
+        at <repo>/tests/e2e/booth.spec.ts:612:16
+
+    Error Context: test-results/booth-quick-presses-3-pres-8b29c-ach-move-the-letter-3-times-flat/error-context.md
+
+  2) [flat] › tests/e2e/booth.spec.ts:642:3 › the board after signing › the signed row shows at once and is never lost to a slow server 
+
+    TimeoutError: page.waitForFunction: Timeout 2000ms exceeded.
+
+      648 |     await tap(page, 'ArrowUp');                   // B
+      649 |     for (let i = 0; i < 3; i++) await tap(page, 'ArrowRight');
+    > 650 |     await page.waitForFunction(() => (window as any).__fog.state().state === 'board', null, { timeout: 2000 });
+          |                ^
+      651 |     const rows = async () => (await page.evaluate(() => (window as any).__fog.boardList())) as string[];
+      652 |     expect((await rows()).some(r => r.startsWith('BAA ')), 'the signed row, before the server answers').toBe(true);
+      653 |     for (let t = 0; t < 8; t++) {               // through the slow POST and the board fetched after it
+        at <repo>/tests/e2e/booth.spec.ts:650:16
+
+    Error Context: test-results/booth-the-board-after-sign-4e0aa-never-lost-to-a-slow-server-flat/error-context.md
+
+  3) [flat] › tests/e2e/booth.spec.ts:759:3 › gamepad › 3 d-pad presses of 20 ms each move the letter 3 times 
+
+    TimeoutError: page.waitForFunction: Timeout 2000ms exceeded.
+
+      765 |       await page.waitForTimeout(20);
+      766 |     }
+    > 767 |     await page.waitForFunction(() => (window as any).__fog.state().initials === 'DAA', null, { timeout: 2000 });
+          |                ^
+      768 |     await page.waitForTimeout(300);
+      769 |     expect((await st(page)).initials).toBe('DAA');
+      770 |   });
+        at <repo>/tests/e2e/booth.spec.ts:767:16
+
+    Error Context: test-results/booth-gamepad-3-d-pad-pres-25618-ach-move-the-letter-3-times-flat/error-context.md
+
+  4) [flat] › tests/e2e/booth.spec.ts:910:5 › labels in the first seconds at 1920x1080 › no two labels intersect, and none sits on the HUD, on all three daily levels 
+
+    Error: 2911111-g2-2446-blaber-pit: intro sampled
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      934 |           return out;
+      935 |         });
+    > 936 |         expect(frames.some(s => s.state === 'intro'), `${id}: intro sampled`).toBe(true);
+          |                                                                               ^
+      937 |         expect(frames.some(s => s.state === 'play'), `${id}: play sampled`).toBe(true);
+      938 |         for (const s of frames) {
+      939 |           const at = `${id} ${s.state} ${s.t.toFixed(1)} s`;
+        at <repo>/tests/e2e/booth.spec.ts:936:79
+
+    Error Context: test-results/booth-labels-in-the-first--151d2-D-on-all-three-daily-levels-flat/error-context.md
+
+  5) [flat] › tests/e2e/booth.spec.ts:977:3 › initials hint › "Pick a letter to keep your score" until a letter is picked 
+
+    TimeoutError: page.waitForFunction: Timeout 2000ms exceeded.
+
+      979 |     expect((await st(page)).hint).toBe('Pick a letter to keep your score');
+      980 |     await tap(page, 'ArrowUp');
+    > 981 |     await page.waitForFunction(() => (window as any).__fog.state().initials === 'BAA', null, { timeout: 2000 });
+          |                ^
+      982 |     expect((await st(page)).hint).toBe('');
+      983 |   });
+      984 | });
+        at <repo>/tests/e2e/booth.spec.ts:981:16
+
+    Error Context: test-results/booth-initials-hint-Pick-a-c0896-re-until-a-letter-is-picked-flat/error-context.md
+
+  5 failed
+    [flat] › tests/e2e/booth.spec.ts:604:3 › quick presses › 3 presses of 20 ms each move the letter 3 times 
+    [flat] › tests/e2e/booth.spec.ts:642:3 › the board after signing › the signed row shows at once and is never lost to a slow server 
+    [flat] › tests/e2e/booth.spec.ts:759:3 › gamepad › 3 d-pad presses of 20 ms each move the letter 3 times 
+    [flat] › tests/e2e/booth.spec.ts:910:5 › labels in the first seconds at 1920x1080 › no two labels intersect, and none sits on the HUD, on all three daily levels 
+    [flat] › tests/e2e/booth.spec.ts:977:3 › initials hint › "Pick a letter to keep your score" until a letter is picked 
+  1 skipped
+  7 did not run
+  55 passed (4.5m)

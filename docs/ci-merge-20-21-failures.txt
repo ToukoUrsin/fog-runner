@@ -1,0 +1,88 @@
+-   7 [flat] › tests/e2e/walls.spec.ts:15:1 › a small wall blob is drawn as dark as the big walls, and both clearly darker than the floor
+  ✓   8 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowUp from start, the runner is never still for more than half a second with floor ahead (3.5s)
+  ✓   9 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowDown from start, the runner is never still for more than half a second with floor ahead (3.6s)
+  ✓  10 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowLeft from start, the runner is never still for more than half a second with floor ahead (3.5s)
+  ✓  11 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowRight from start, the runner is never still for more than half a second with floor ahead (3.5s)
+  ✓  12 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowUp from 1/4 to goal, the runner is never still for more than half a second with floor ahead (3.5s)
+  ✓  13 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowDown from 1/4 to goal, the runner is never still for more than half a second with floor ahead (3.8s)
+  ✓  14 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowLeft from 1/4 to goal, the runner is never still for more than half a second with floor ahead (720ms)
+  ✓  15 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowRight from 1/4 to goal, the runner is never still for more than half a second with floor ahead (3.4s)
+  ✓  16 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowUp from 1/2 to goal, the runner is never still for more than half a second with floor ahead (724ms)
+  ✓  17 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowDown from 1/2 to goal, the runner is never still for more than half a second with floor ahead (3.5s)
+  ✓  18 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowLeft from 1/2 to goal, the runner is never still for more than half a second with floor ahead (668ms)
+  ✓  19 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowRight from 1/2 to goal, the runner is never still for more than half a second with floor ahead (3.5s)
+  ✓  20 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowUp from 3/4 to goal, the runner is never still for more than half a second with floor ahead (695ms)
+  ✓  21 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowDown from 3/4 to goal, the runner is never still for more than half a second with floor ahead (703ms)
+  ✓  22 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowLeft from 3/4 to goal, the runner is never still for more than half a second with floor ahead (675ms)
+  ✓  23 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowRight from 3/4 to goal, the runner is never still for more than half a second with floor ahead (661ms)
+SOAK {"sessions":20,"seconds":111,"heap_after_2":3502204,"heap_end":3834908,"heap_samples":[3763924,3872896],"errors":[]}
+  ✓   2 [flat] › tests/e2e/booth.spec.ts:80:1 › booth loop: clean reset across sessions, no leaks (1.9m)
+  ✓  24 [flat] › tests/e2e/booth.spec.ts:111:1 › a fan who walks away: the booth returns to attract by itself (1.4s)
+  ✓  25 [flat] › tests/e2e/booth.spec.ts:126:3 › signing › a fan who walks off after picking a letter keeps the run: it signs itself (17.3s)
+  ✓  26 [flat] › tests/e2e/booth.spec.ts:141:3 › signing › a fan who walks off without picking a letter: not signed, back to attract (14.5s)
+  ✓  27 [flat] › tests/e2e/booth.spec.ts:158:3 › operator keys › Shift+R twice returns to attract from any screen (2.0s)
+  ✓  28 [flat] › tests/e2e/booth.spec.ts:176:3 › operator keys › held for three seconds on attract clears today's board on this device only (7.5s)
+  ✓  29 [flat] › tests/e2e/booth.spec.ts:220:3 › the route that existed › a caught level shows the route label in the verdict panel (1.1s)
+  ✓  30 [flat] › tests/e2e/booth.spec.ts:269:5 › result screen at 1366x768 › wraps every line, keeps the panel off the gold path, and fits the window (1.3s)
+  ✓  31 [flat] › tests/e2e/booth.spec.ts:269:5 › result screen at 1280x720 › wraps every line, keeps the panel off the gold path, and fits the window (1.2s)
+  ✓  32 [flat] › tests/e2e/booth.spec.ts:293:3 › result prompt › the next level is one arrow away within 1 s of the result (9.3s)
+  ✓  33 [flat] › tests/e2e/booth.spec.ts:341:3 › no input bleed › after a result the next intro waits for a press, and no press cuts its countdown short (11.4s)
+  ✓  34 [flat] › tests/e2e/booth.spec.ts:363:3 › no input bleed › a waiting intro starts its countdown by itself after 6 s, for the booth (11.5s)
+  ✓  35 [flat] › tests/e2e/booth.spec.ts:380:3 › no input bleed › an arrow held from the level before does not steer until it is released (11.5s)
+  ✓  36 [flat] › tests/e2e/booth.spec.ts:403:3 › no input bleed › the initials screen ignores presses for its first 0.5 s (12.8s)
+  ✓  37 [flat] › tests/e2e/booth.spec.ts:434:3 › intro press › an arrow on the intro card starts play at once and moves the light that way (520ms)
+  ✓  38 [flat] › tests/e2e/booth.spec.ts:486:3 › still playing? › nobody answers: back to attract after 10 s, not before (964ms)
+  ✓  39 [flat] › tests/e2e/booth.spec.ts:496:3 › still playing? › the staff combo on "Still playing?" leaves no press behind (1.2s)
+  ✓  40 [flat] › tests/e2e/booth.spec.ts:511:3 › still playing? › any key continues the run where it was (1.0s)
+  ✓  41 [flat] › tests/e2e/booth.spec.ts:530:3 › still playing? › a fan who presses to skip the intro and then nothing is asked (876ms)
+  ✓  42 [flat] › tests/e2e/booth.spec.ts:553:3 › still playing? › one start press, then nothing: "Still playing?" at the end of level 1 (1.0s)
+  ✓  43 [flat] › tests/e2e/booth.spec.ts:578:3 › still playing? after a tap that only started the level › asked, then back to attract, never the next level (658ms)
+  ✓  44 [flat] › tests/e2e/booth.spec.ts:629:3 › quick presses › 3 presses of 20 ms each move the letter 3 times (6.2s)
+  ✓  45 [flat] › tests/e2e/booth.spec.ts:647:3 › first load › at most 8 data requests before the attract screen (1.5s)
+  ✓  46 [flat] › tests/e2e/booth.spec.ts:667:3 › the board after signing › the signed row shows at once and is never lost to a slow server (9.8s)
+  ✓  47 [flat] › tests/e2e/booth.spec.ts:687:3 › kiosk › browser Back does not leave the game (1.6s)
+  ✓  48 [flat] › tests/e2e/booth.spec.ts:703:3 › kiosk › with the server gone, TODAY'S BEST shows the last board it saw, marked offline (441ms)
+  ✓  49 [flat] › tests/e2e/booth.spec.ts:748:3 › gamepad › a pad alone plays from attract into level 1 (2.4s)
+  ✓  50 [flat] › tests/e2e/booth.spec.ts:784:3 › gamepad › 3 d-pad presses of 20 ms each move the letter 3 times (6.1s)
+  ✓  51 [flat] › tests/e2e/booth.spec.ts:803:3 › touch › a touch-first device says TAP / SWIPE from the first screen, before any touch (377ms)
+  ✓  52 [flat] › tests/e2e/booth.spec.ts:810:3 › touch › taps start the game and a held finger steers the light (1.6s)
+  ✓  53 [flat] › tests/e2e/booth.spec.ts:841:3 › touch › the stick knob never covers the runner (588ms)
+  ✓  54 [flat] › tests/e2e/booth.spec.ts:866:3 › keyboard booth › a desk with a mouse and keys says ARROW KEY, not TAP (412ms)
+  ✓  55 [flat] › tests/e2e/booth.spec.ts:898:3 › phone landscape › labels and HUD fit the screen on the intro card and at the start of play (768ms)
+  ✓  56 [flat] › tests/e2e/booth.spec.ts:915:3 › phone landscape › no HUD text under 12 CSS px; the minimap has no legend and is at least 110 CSS px (384ms)
+  ✓  57 [flat] › tests/e2e/booth.spec.ts:935:5 › labels in the first seconds at 1920x1080 › no two labels intersect, and none sits on the HUD, on all three daily levels (1.9s)
+  ✓  58 [flat] › tests/e2e/booth.spec.ts:935:5 › labels in the first seconds at 1280x720 › no two labels intersect, and none sits on the HUD, on all three daily levels (1.6s)
+  ✓  59 [flat] › tests/e2e/booth.spec.ts:935:5 › labels in the first seconds at 844x390 › no two labels intersect, and none sits on the HUD, on all three daily levels (1.4s)
+  ✓  60 [flat] › tests/e2e/booth.spec.ts:986:3 › the runner on the screen › the flat view draws the runner at least 28 px across (1.1s)
+  ✓  61 [flat] › tests/e2e/booth.spec.ts:1002:3 › initials hint › "Pick a letter to keep your score" until a letter is picked (5.7s)
+  ✓  62 [flat] › tests/e2e/booth.spec.ts:1013:3 › portrait phone › asks to turn the phone sideways (155ms)
+  ✓  63 [slab] › tests/e2e/slab.spec.ts:30:1 › the slab view renders: a lit board, and the runner brighter than the stone around it (19.8s)
+  ✓  65 [slab] › tests/e2e/slab.spec.ts:59:1 › the slab view draws the runner at least 28 px across at 1080p, with YOU above it (12.8s)
+  ✓  66 [slab] › tests/e2e/slab.spec.ts:73:1 › the slab view draws a dome's ground circle within one cell of the engine radius (17.4s)
+  ✓  67 [slab] › tests/e2e/slab.spec.ts:129:1 › the slab view draws every floor cell clearly brighter than every stone top (13.8s)
+  ✓  68 [slab] › tests/e2e/slab.spec.ts:182:1 › the slab view boots at the full tier and draws a play frame in at most 40 draw calls (6.7s)
+  ✘  69 [slab] › tests/e2e/slab.spec.ts:200:1 › the slab view on a slow device: full, then lite, then flat; a reload starts at full again (1.0m)
+  ✓  70 [slab] › tests/e2e/slab.spec.ts:235:1 › ?view=flat keeps the 2D drawing in the slab view project (893ms)
+SOAK {"sessions":3,"seconds":138,"heap_after_2":5491824,"heap_end":5550108,"heap_samples":[],"errors":[]}
+  ✓  64 [slab] › tests/e2e/booth.spec.ts:80:1 › booth loop: clean reset across sessions, no leaks (2.4m)
+
+
+  1) [slab] › tests/e2e/slab.spec.ts:200:1 › the slab view on a slow device: full, then lite, then flat; a reload starts at full again 
+
+    TimeoutError: page.waitForFunction: Timeout 8000ms exceeded.
+
+      216 |   expect(await page.evaluate(() => (window as any).__fog.tier())).toBe('flat');
+      217 |   await expect(page.locator('#slab')).toBeHidden();
+    > 218 |   await page.waitForFunction(() => (window as any).__fog.resStep() > 0, null, { timeout: 8000 });
+          |              ^
+      219 |   expect((await page.evaluate(() => (window as any).__fog.state())).state).toBe('play');
+      220 |   expect(await page.evaluate(() => [sessionStorage.getItem('fog-tier'), localStorage.getItem('fog-view')])).toEqual(['flat', null]);
+      221 |
+        at <repo>/tests/e2e/slab.spec.ts:218:14
+
+    Error Context: test-results/slab-the-slab-view-on-a-sl-e4b3e-reload-starts-at-full-again-slab/error-context.md
+
+  1 failed
+    [slab] › tests/e2e/slab.spec.ts:200:1 › the slab view on a slow device: full, then lite, then flat; a reload starts at full again 
+  1 skipped
+  68 passed (7.0m)

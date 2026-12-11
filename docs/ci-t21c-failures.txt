@@ -1,0 +1,88 @@
+✓   4 [flat] › tests/e2e/offline.spec.ts:29:1 › with the worker active, /?view=flat and /?x=1 load online (813ms)
+  ✓   5 [flat] › tests/e2e/offline.spec.ts:34:1 › with the worker active and the network gone, /?view=flat and /?x=1 load from the cached game page (810ms)
+  ✓   6 [flat] › tests/e2e/sample.spec.ts:9:1 › with no data folder the game boots on the sample level and plays it (3.4s)
+  -   7 [flat] › tests/e2e/walls.spec.ts:15:1 › a small wall blob is drawn as dark as the big walls, and both clearly darker than the floor
+  ✓   8 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowUp from start, the runner is never still for more than half a second with floor ahead (3.5s)
+  ✓   9 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowDown from start, the runner is never still for more than half a second with floor ahead (3.6s)
+  ✓  10 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowLeft from start, the runner is never still for more than half a second with floor ahead (3.5s)
+  ✓  11 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowRight from start, the runner is never still for more than half a second with floor ahead (3.6s)
+  ✓  12 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowUp from 1/4 to goal, the runner is never still for more than half a second with floor ahead (3.5s)
+  ✓  13 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowDown from 1/4 to goal, the runner is never still for more than half a second with floor ahead (3.6s)
+  ✓  14 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowLeft from 1/4 to goal, the runner is never still for more than half a second with floor ahead (652ms)
+  ✓  15 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowRight from 1/4 to goal, the runner is never still for more than half a second with floor ahead (3.5s)
+  ✓  16 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowUp from 1/2 to goal, the runner is never still for more than half a second with floor ahead (696ms)
+  ✓  17 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowDown from 1/2 to goal, the runner is never still for more than half a second with floor ahead (3.5s)
+  ✓  18 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowLeft from 1/2 to goal, the runner is never still for more than half a second with floor ahead (641ms)
+  ✓  19 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowRight from 1/2 to goal, the runner is never still for more than half a second with floor ahead (3.6s)
+  ✓  20 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowUp from 3/4 to goal, the runner is never still for more than half a second with floor ahead (692ms)
+  ✓  21 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowDown from 3/4 to goal, the runner is never still for more than half a second with floor ahead (716ms)
+  ✓  22 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowLeft from 3/4 to goal, the runner is never still for more than half a second with floor ahead (673ms)
+  ✓  23 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowRight from 3/4 to goal, the runner is never still for more than half a second with floor ahead (725ms)
+SOAK {"sessions":20,"seconds":112,"heap_after_2":3503992,"heap_end":3813544,"heap_samples":[3815248,3845116],"errors":[]}
+  ✓   2 [flat] › tests/e2e/booth.spec.ts:80:1 › booth loop: clean reset across sessions, no leaks (1.9m)
+  ✓  24 [flat] › tests/e2e/booth.spec.ts:108:1 › a fan who walks away: the booth returns to attract by itself (1.4s)
+  ✓  25 [flat] › tests/e2e/booth.spec.ts:123:3 › signing › a fan who walks off after picking a letter keeps the run: it signs itself (13.9s)
+  ✓  26 [flat] › tests/e2e/booth.spec.ts:138:3 › signing › a fan who walks off without picking a letter: not signed, back to attract (13.8s)
+  ✓  27 [flat] › tests/e2e/booth.spec.ts:155:3 › operator keys › Shift+R twice returns to attract from any screen (2.0s)
+  ✓  28 [flat] › tests/e2e/booth.spec.ts:173:3 › operator keys › held for three seconds on attract clears today's board on this device only (7.6s)
+  ✓  29 [flat] › tests/e2e/booth.spec.ts:217:3 › the route that existed › a caught level shows the route label in the verdict panel (1.2s)
+  ✓  30 [flat] › tests/e2e/booth.spec.ts:266:5 › result screen at 1366x768 › wraps every line, keeps the panel off the gold path, and fits the window (1.3s)
+  ✓  31 [flat] › tests/e2e/booth.spec.ts:266:5 › result screen at 1280x720 › wraps every line, keeps the panel off the gold path, and fits the window (1.2s)
+  ✓  32 [flat] › tests/e2e/booth.spec.ts:290:3 › result prompt › the next level is one arrow away within 1 s of the result (9.6s)
+  ✓  33 [flat] › tests/e2e/booth.spec.ts:338:3 › no input bleed › after a result the next intro waits for a press, and no press cuts its countdown short (11.7s)
+  ✓  34 [flat] › tests/e2e/booth.spec.ts:360:3 › no input bleed › a waiting intro starts its countdown by itself after 6 s, for the booth (11.8s)
+  ✓  35 [flat] › tests/e2e/booth.spec.ts:377:3 › no input bleed › an arrow held from the level before does not steer until it is released (11.6s)
+  ✓  36 [flat] › tests/e2e/booth.spec.ts:400:3 › no input bleed › the initials screen ignores presses for its first 0.5 s (13.1s)
+  ✘  37 [flat] › tests/e2e/booth.spec.ts:431:3 › intro press › an arrow on the intro card starts play at once and moves the light that way (607ms)
+  ✓  38 [flat] › tests/e2e/booth.spec.ts:481:3 › still playing? › nobody answers: back to attract after 10 s, not before (995ms)
+  ✓  39 [flat] › tests/e2e/booth.spec.ts:491:3 › still playing? › the staff combo on "Still playing?" leaves no press behind (1.2s)
+  ✓  40 [flat] › tests/e2e/booth.spec.ts:506:3 › still playing? › any key continues the run where it was (990ms)
+  ✓  41 [flat] › tests/e2e/booth.spec.ts:525:3 › still playing? › a fan who presses to skip the intro and then nothing is asked (853ms)
+  ✓  42 [flat] › tests/e2e/booth.spec.ts:548:3 › still playing? › one start press, then nothing: "Still playing?" at the end of level 1 (988ms)
+  ✓  43 [flat] › tests/e2e/booth.spec.ts:573:3 › still playing? after a tap that only started the level › asked, then back to attract, never the next level (644ms)
+  ✓  44 [flat] › tests/e2e/booth.spec.ts:624:3 › quick presses › 3 presses of 20 ms each move the letter 3 times (6.2s)
+  ✓  45 [flat] › tests/e2e/booth.spec.ts:642:3 › first load › at most 8 data requests before the attract screen (1.4s)
+  ✓  46 [flat] › tests/e2e/booth.spec.ts:662:3 › the board after signing › the signed row shows at once and is never lost to a slow server (9.8s)
+  ✓  47 [flat] › tests/e2e/booth.spec.ts:682:3 › kiosk › browser Back does not leave the game (1.6s)
+  ✓  48 [flat] › tests/e2e/booth.spec.ts:698:3 › kiosk › with the server gone, TODAY'S BEST shows the last board it saw, marked offline (420ms)
+  ✓  49 [flat] › tests/e2e/booth.spec.ts:743:3 › gamepad › a pad alone plays from attract into level 1 (2.4s)
+  ✓  50 [flat] › tests/e2e/booth.spec.ts:779:3 › gamepad › 3 d-pad presses of 20 ms each move the letter 3 times (6.2s)
+  ✓  51 [flat] › tests/e2e/booth.spec.ts:798:3 › touch › a touch-first device says TAP / SWIPE from the first screen, before any touch (359ms)
+  ✓  52 [flat] › tests/e2e/booth.spec.ts:805:3 › touch › taps start the game and a held finger steers the light (1.6s)
+  ✓  53 [flat] › tests/e2e/booth.spec.ts:836:3 › touch › the stick knob never covers the runner (559ms)
+  ✓  54 [flat] › tests/e2e/booth.spec.ts:861:3 › keyboard booth › a desk with a mouse and keys says ARROW KEY, not TAP (357ms)
+  ✓  55 [flat] › tests/e2e/booth.spec.ts:893:3 › phone landscape › labels and HUD fit the screen on the intro card and at the start of play (763ms)
+  ✓  56 [flat] › tests/e2e/booth.spec.ts:910:3 › phone landscape › no HUD text under 12 CSS px; the minimap has no legend and is at least 110 CSS px (364ms)
+  ✓  57 [flat] › tests/e2e/booth.spec.ts:930:5 › labels in the first seconds at 1920x1080 › no two labels intersect, and none sits on the HUD, on all three daily levels (2.0s)
+  ✓  58 [flat] › tests/e2e/booth.spec.ts:930:5 › labels in the first seconds at 1280x720 › no two labels intersect, and none sits on the HUD, on all three daily levels (1.6s)
+  ✓  59 [flat] › tests/e2e/booth.spec.ts:930:5 › labels in the first seconds at 844x390 › no two labels intersect, and none sits on the HUD, on all three daily levels (1.5s)
+  ✓  60 [flat] › tests/e2e/booth.spec.ts:981:3 › the runner on the screen › the flat view draws the runner at least 28 px across (1.2s)
+  ✓  61 [flat] › tests/e2e/booth.spec.ts:997:3 › initials hint › "Pick a letter to keep your score" until a letter is picked (5.8s)
+  ✓  62 [flat] › tests/e2e/booth.spec.ts:1008:3 › portrait phone › asks to turn the phone sideways (171ms)
+
+
+  1) [flat] › tests/e2e/booth.spec.ts:431:3 › intro press › an arrow on the intro card starts play at once and moves the light that way 
+
+    Error: pressed long before the intro would end
+
+    expect(received).toBeLessThan(expected)
+
+    Expected: < 0.1
+    Received:   0.10006666666666664
+
+      454 |     const dist = (p: number[]) => Math.hypot(s.goal[0] - p[0], s.goal[1] - p[1]);
+      455 |     expect(s.intro.state).toBe('intro');
+    > 456 |     expect(s.intro.stateT, 'pressed long before the intro would end').toBeLessThan(0.1);
+          |                                                                       ^
+      457 |     expect(s.started.state).toBe('play');
+      458 |     expect(dist(s.to), 'the tap moved the light toward the goal').toBeLessThan(dist(s.from));
+      459 |     expect(s.later, 'one step for one tap, then it stays').toEqual(s.to);
+        at <repo>/tests/e2e/booth.spec.ts:456:71
+
+    Error Context: test-results/booth-intro-press-an-arrow-6d111-nd-moves-the-light-that-way-flat/error-context.md
+
+  1 failed
+    [flat] › tests/e2e/booth.spec.ts:431:3 › intro press › an arrow on the intro card starts play at once and moves the light that way 
+  1 skipped
+  7 did not run
+  60 passed (4.4m)
