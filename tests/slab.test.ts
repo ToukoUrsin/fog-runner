@@ -79,10 +79,11 @@ describe('the board: walls raised as stone', () => {
     expect(faces.filter(Boolean).length / faces.length).toBeGreaterThan(0.95);
   });
 
-  it('winds every stone top to face up', () => {
+  it('winds every stone top to face up, with no sliver triangles', () => {
     for (const [a, b, c] of tops) {
       const [p, q, r] = [P(a), P(b), P(c)];
-      expect((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])).toBeGreaterThanOrEqual(0);
+      // twice the area as stored (float32): at least 1 map unit², so the winding cannot flip in rounding
+      expect((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])).toBeGreaterThanOrEqual(1);
     }
   });
 

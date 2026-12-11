@@ -74,16 +74,20 @@ function parents(loops: Loop[]): number[] {
   });
 }
 
+// Winding is judged on the points as stored (float32), and slivers thinner than MIN_TWICE_AREA are dropped: such a
+// triangle covers no visible stone, and its winding can flip when the points are rounded.
+const MIN_TWICE_AREA = 1;           // map units², twice the triangle's area
 function top(b: Builder, outer: Loop, holes: Loop[], stoneUv: Pt) {
-  const v = (l: Loop) => l.map(([x, y]) => new Vector2(x * WC, y * WC));
+  const v = (l: Loop) => l.map(([x, y]) => new Vector2(Math.fround(x * WC), Math.fround(y * WC)));
   const contour = v(outer), hs = holes.map(v);
   const all = [contour, ...hs].flat();
   const first = b.pos.length / 3;
   for (const p of all) b.vertex([p.x, p.y, WALL_H], [0, 0, 1], stoneUv);
   for (const [i, j, k] of ShapeUtils.triangulateShape(contour, hs)) {
     const [p, q, r] = [all[i], all[j], all[k]];
-    const up = (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x) >= 0;
-    if (up) b.tri(first + i, first + j, first + k); else b.tri(first + i, first + k, first + j);
+    const twice = (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+    if (Math.abs(twice) < MIN_TWICE_AREA) continue;
+    if (twice > 0) b.tri(first + i, first + j, first + k); else b.tri(first + i, first + k, first + j);
   }
 }
 
