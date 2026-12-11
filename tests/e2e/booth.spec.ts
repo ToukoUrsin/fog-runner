@@ -322,6 +322,7 @@ test.describe('still playing?', () => {
     await idleLevel(page);
     await page.evaluate(() => (window as any).__fog.tick(5 * 60));
     await tap(page, 'Space');                     // not an arrow: any key counts here
+    await page.waitForFunction(() => !(window as any).__fog.state().asking);   // presses are answered on the next frame
     let s = await st(page);
     expect(s.state).toBe('result');
     expect(s.asking).toBe(false);
@@ -341,7 +342,7 @@ test.describe('still playing?', () => {
     await waitState(page, 'intro');
     await page.evaluate(() => { const f = (window as any).__fog; f.manual(true); f.tick(60); });
     await tap(page);                              // GO, then not a single arrow in play
-    expect((await st(page)).state).toBe('play');
+    await waitState(page, 'play', 2000);          // presses are answered on the next frame
     const s = await page.evaluate(() => {
       const f = (window as any).__fog;
       while (f.state().state === 'play') f.tick(30);
@@ -353,6 +354,45 @@ test.describe('still playing?', () => {
     await tap(page);
     await page.evaluate(() => (window as any).__fog.tick(1));
     expect((await st(page)).state).toBe('intro');
+  });
+});
+
+// attract -> three levels -> initials on the film-capture clock, nobody steering; the clock stays frozen there, so the
+// 30 s signing countdown waits while the test presses (presses are still answered every animation frame)
+async function toInitials(page: Page) {
+  await page.goto('/');
+  await waitState(page, 'attract', 30000);
+  await tap(page);
+  await waitState(page, 'intro');
+  const s = await page.evaluate(() => {
+    const f = (window as any).__fog;
+    f.manual(true);
+    for (let i = 0; i < 5000 && f.state().state !== 'initials'; i++) {
+      const now = f.state();
+      if (now.state === 'result' && now.stateT > 1) { f.press('ArrowRight'); f.release('ArrowRight'); }
+      f.tick(30);
+    }
+    return f.state();
+  });
+  expect(s.state).toBe('initials');
+  expect(s.initials).toBe('AAA');
+}
+
+// every press counts once, however short: a fan taps fast on the initials screen
+test.describe('quick presses', () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+
+  test('3 presses of 20 ms each move the letter 3 times', async ({ page }) => {
+    await toInitials(page);
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.down('ArrowUp');
+      await page.waitForTimeout(20);
+      await page.keyboard.up('ArrowUp');
+      await page.waitForTimeout(20);
+    }
+    await page.waitForFunction(() => (window as any).__fog.state().initials === 'DAA', null, { timeout: 2000 });
+    await page.waitForTimeout(300);              // and no press is counted twice
+    expect((await st(page)).initials).toBe('DAA');
   });
 });
 
@@ -388,7 +428,7 @@ test.describe('kiosk', () => {
 });
 
 // a pad on the table instead of a keyboard: a fake standard-mapping pad the page polls every frame
-const PAD_A = 0, PAD_RIGHT = 15;
+const PAD_A = 0, PAD_UP = 12, PAD_RIGHT = 15;
 async function setPad(page: Page, s: { axes?: number[]; buttons?: number[] }) {
   await page.evaluate(s => {
     const p = (window as any).__pad;
@@ -453,6 +493,19 @@ test.describe('gamepad', () => {
     }
     expect(moved).toBe(true);
     expect(errors).toEqual([]);
+  });
+
+  test('3 d-pad presses of 20 ms each move the letter 3 times', async ({ page }) => {
+    await toInitials(page);
+    for (let i = 0; i < 3; i++) {
+      await setPad(page, { buttons: [PAD_UP] });
+      await page.waitForTimeout(20);
+      await setPad(page, {});
+      await page.waitForTimeout(20);
+    }
+    await page.waitForFunction(() => (window as any).__fog.state().initials === 'DAA', null, { timeout: 2000 });
+    await page.waitForTimeout(300);
+    expect((await st(page)).initials).toBe('DAA');
   });
 });
 

@@ -3,6 +3,7 @@ import { W, H, COL, FONT, Cam, Box, Project, drawMap, drawWorld, drawFan, drawBu
 import { Slab, createSlab, PUCK_H } from './slab';
 import { sfx, unlock, startDrone, stopDrone } from './audio';
 import { Dir, PadInput, readPads } from './pad';
+import { Press, PressQueue, padPresses } from './presses';
 import { touchDirs, touchEnd, stickKnob } from './touch';
 import { LEVELS_PER_RUN, pickLevels as pickDaily, today } from './daily';
 import { Recorder } from './record';
@@ -108,11 +109,16 @@ async function submitScore(ini: string, score: number) {
 
 // ---------- flow ----------
 function pickLevels(day = today()): string[] { return pickDaily(index, featured, day); }
+let starting = false;   // two presses in one frame on attract start one session, not two
 async function newSession() {
-  const ids = pickLevels();
-  session = { ids, levels: await Promise.all(ids.map(loadLevel)), i: 0, scores: [], outcomes: [], inputs: [] };
-  sessions++;
-  startLevel();
+  if (starting) return;
+  starting = true;
+  try {
+    const ids = pickLevels();
+    session = { ids, levels: await Promise.all(ids.map(loadLevel)), i: 0, scores: [], outcomes: [], inputs: [] };
+    sessions++;
+    startLevel();
+  } finally { starting = false; }
 }
 function startLevel() {
   run = new Run(session!.levels[session!.i], walk);
@@ -135,18 +141,26 @@ function go(s: State) {
 function total() { return session ? session.scores.reduce((a, b) => a + b, 0) : 0; }
 
 // ---------- input: arrow keys (WASD also works), a gamepad or a finger ----------
+// Held arrows steer (held()). Presses go through a queue: every keydown, pad button or tap counts once, however short,
+// and the screen answers it on the next frame (actOnPresses), in the order the presses came.
 const DIRK: Record<string, Dir> = { ArrowUp: 'u', ArrowDown: 'd', ArrowLeft: 'l', ArrowRight: 'r', KeyW: 'u', KeyS: 'd', KeyA: 'l', KeyD: 'r' };
+const presses = new PressQueue();
 function press(code: string) {
   const k = DIRK[code];
   if (!k) return;
   words = 'keys';
   keys.add(k);
-  act(k);
+  queuePress(k);
 }
-// one press from any device; 'a' is the pad's A button or a tap, which only counts where a screen just needs a press
-function act(k: Dir | 'a') {
+// what the browser only allows inside an input event (sound, the Back guard) happens now; the screen's answer next frame
+function queuePress(p: Press) {
   unlock();
   guardBackOnce();
+  presses.push(p);
+}
+function actOnPresses() { for (const p of presses.take()) act(p); }
+// one press from any device; 'a' is the pad's A button or a tap, which only counts where a screen just needs a press
+function act(k: Press) {
   idleT = 0;
   if (state === 'intro' || state === 'play') touched = true;   // a fan who presses to start a level is there
   if (state === 'attract') { sfx.blip(); newSession(); return; }
@@ -169,25 +183,25 @@ window.addEventListener('keydown', e => {
   if (e.repeat) return;
   if (e.code === 'KeyR' && e.shiftKey) operatorR(performance.now());
   else if (DIRK[e.code]) press(e.code);
-  else if (asking) act('a');   // "Still playing? Press any key": any key at all
+  else if (asking) queuePress('a');   // "Still playing? Press any key": any key at all
 });
 window.addEventListener('keyup', e => { if (e.code === 'KeyR' || e.key === 'Shift') operatorRelease(); release(e.code); });
 window.addEventListener('blur', () => { keys.clear(); touchCancel(); operatorRelease(); });
 
-// the pad is polled once a frame; a new direction or A is a press, a held stick or d-pad steers like a held arrow
+// the pad is polled every PAD_POLL_MS, more often than a slow frame, so a short tap is never missed between two
+// readings; a new direction or A is a press, a held stick or d-pad steers like a held arrow
+const PAD_POLL_MS = 8;
 let pad: PadInput = { dirs: new Set(), a: false, connected: false };
 // prompts name the device in hand; a touch-first device (phone, tablet) says TAP / SWIPE from the first screen
 let words: 'keys' | 'pad' | 'touch' = window.matchMedia('(pointer: coarse)').matches ? 'touch' : 'keys';
 function pollPad() {
   const now = readPads(navigator.getGamepads?.() ?? []);
-  if (now.connected && !pad.connected) words = 'pad';
-  const fresh = [...now.dirs].filter(d => !pad.dirs.has(d));
-  const pressA = now.a && !pad.a;
+  const fresh = padPresses(pad, now);
+  if ((now.connected && !pad.connected) || fresh.length) words = 'pad';
   pad = now;
-  if (fresh.length || pressA) words = 'pad';
-  for (const d of fresh) act(d);
-  if (pressA) act('a');
+  for (const p of fresh) queuePress(p);
 }
+setInterval(pollPad, PAD_POLL_MS);
 
 // a finger: held, it steers like held arrows toward where it moved from its first touch; lifted, a tap is a press
 // and a swipe is an arrow (the initials screen takes swipes)
@@ -199,7 +213,7 @@ function touchStart(e: TouchEvent) {
   if (finger) return;
   const t = e.changedTouches[0];
   finger = { id: t.identifier, x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY, farthest: 0 };
-  if (state === 'play') act('a');
+  if (state === 'play') queuePress('a');
 }
 function fingerOffset(e: TouchEvent): [number, number] | null {
   const t = [...e.changedTouches].find(c => c.identifier === finger?.id);
@@ -221,7 +235,7 @@ function touchFinish(e: TouchEvent) {
   const end = touchEnd(d[0], d[1], Math.max(finger.farthest, Math.hypot(d[0], d[1])));
   finger = null; fingerDirs.clear();
   if (state === 'play' || !end) return;
-  act(end === 'tap' ? 'a' : end);
+  queuePress(end === 'tap' ? 'a' : end);
 }
 function touchCancel() { finger = null; fingerDirs.clear(); }
 cv.addEventListener('touchstart', touchStart, { passive: false });
@@ -307,7 +321,7 @@ let speed = 1;   // test builds may run the clock faster
 let manual = false;   // film capture: the host steps the clock frame by frame
 function frame(now: number) {
   let dt = Math.min(0.1, (now - last) / 1000); last = now;
-  pollPad();
+  actOnPresses();
   if (!manual) { update(dt * speed); draw(); }
   requestAnimationFrame(frame);
 }
@@ -733,14 +747,15 @@ window.addEventListener('resize', fit); fit();
 // ---------- test hooks (only in the test build) ----------
 if (TEST) {
   (window as any).__fog = {
-    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText(), words, route: shownRoute?.label ?? '', asking, offline: boardOffline }),
+    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText(), words, route: shownRoute?.label ?? '', asking, offline: boardOffline, initials: initials.join('') }),
     // the result panel's box and lines, and the gold path on screen (1920x1080 canvas units)
     result: () => resultView && run?.outcome ? { box: resultView.box, lines: resultView.lines.map(l => l.s), gold: goldPath(run).map(([x, y]) => toScreen(cam, x, y)) } : null,
-    press: (code: string) => press(code), release: (code: string) => release(code),
+    // a key press from a test acts at once, as if a frame had passed
+    press: (code: string) => { press(code); actOnPresses(); }, release: (code: string) => release(code),
     setSpeed: (s: number) => { speed = s; },
     // film capture: freeze the wall clock, then advance n frames of 1/fps seconds and draw once
     manual: (on: boolean) => { manual = on; },
-    tick: (n = 1, fps = 60) => { for (let i = 0; i < n; i++) update(1 / fps); draw(); return state; },
+    tick: (n = 1, fps = 60) => { actOnPresses(); for (let i = 0; i < n; i++) update(1 / fps); draw(); return state; },
     // look checks: point the camera at a map spot (map units) and draw once, with the clock frozen (manual)
     view: (cx: number, cy: number, span: number) => { cam = { cx, cy, span }; draw(); },
     // the slab view: whether it is on, and a map point (map units, z up) on the 1920x1080 screen as last drawn
