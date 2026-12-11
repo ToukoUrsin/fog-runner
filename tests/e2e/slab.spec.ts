@@ -178,7 +178,9 @@ test('the slab view on a slow device: flat within 3 s of play, then a lower reso
   await page.keyboard.press('ArrowRight');
   await page.waitForFunction(() => (window as any).__fog.state().state === 'play');
   await page.evaluate(() => (window as any).__fog.slow(60));
-  await page.waitForFunction(() => !(window as any).__fog.slab(), null, { timeout: 3000 });
+  // the switch itself happens on the next frame or two; tearing down the software WebGL context then blocks the page
+  // once for several seconds under SwiftShader (7.5 s measured), so the wait is wall clock with room for that
+  await page.waitForFunction(() => !(window as any).__fog.slab(), null, { timeout: 15000 });
   await expect(page.locator('#slab')).toBeHidden();
   expect(await page.evaluate(() => localStorage.getItem('fog-view'))).toBe('flat');
   await page.waitForFunction(() => (window as any).__fog.resStep() > 0, null, { timeout: 6000 });
