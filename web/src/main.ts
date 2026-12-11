@@ -685,14 +685,21 @@ function canvasAt(px: number, py: number): [number, number] {
   const b = cv.getBoundingClientRect();
   return [(px - b.left) * W / b.width, (py - b.top) * H / b.height];
 }
-// the goal off the screen: the gold arrow at the edge, pointing the way the ground goes from the runner (engine.ts
-// downhill(), on the screen as drawn); its name is placed with the other words
+// the goal off the screen: the gold arrow at the edge, pointing the way the ground goes from the runner; its name is
+// placed with the other words
 function goalArrow(r: Run): EdgeArrow | null {
-  const onScreen = (x: number, y: number) => (slab ? onSlab(x, y, 0) : toScreen(cam, x, y));
-  const ahead = downhill(r.field, r.x, r.y);
-  const from = onScreen(r.x, r.y), to = ahead ? onScreen(ahead[0], ahead[1]) : null;
-  return edgeArrow(onScreen(r.L.goal[0], r.L.goal[1]), undefined, to ? [to[0] - from[0], to[1] - from[1]] : null);
+  const [gx, gy] = r.L.goal;
+  return edgeArrow(onScreen(gx, gy), undefined, goalWay(r));
 }
+// the way the ground goes from the runner toward the goal (engine.ts downhill()), as a direction on the screen as drawn;
+// null where the way is empty
+function goalWay(r: Run): [number, number] | null {
+  const ahead = downhill(r.field, r.x, r.y);
+  if (!ahead) return null;
+  const from = onScreen(r.x, r.y), to = onScreen(ahead[0], ahead[1]);
+  return [to[0] - from[0], to[1] - from[1]];
+}
+function onScreen(x: number, y: number) { return slab ? onSlab(x, y, 0) : toScreen(cam, x, y); }
 // frozen at the end of the level: every actor where it stood, the paths up to that moment
 function drawResult() {
   const r = run!, o = r.outcome!, view = resultView!;
@@ -844,6 +851,8 @@ if (TEST) {
     // start a session whose first level is this one (the day's others after it), as a fan pressing on the attract loop
     playFirst: (id: string) => newSession([id, ...pickLevels().filter(x => x !== id)].slice(0, LEVELS_PER_RUN)),
     run: () => run,
+    // the screen direction the gold goal arrow points (also while the goal is on screen and the arrow is not drawn)
+    goalWay: () => (run ? goalWay(run) : null),
     // the words drawn over the map in the last frame (YOU, the goal's name, name tags) and the play HUD's boxes
     labels: () => ({ words: drawnLabels(), hud: playHud() }),
     // the play HUD's smallest text in CSS px, and the minimap's size in CSS px (0 when hidden)
