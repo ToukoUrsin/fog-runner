@@ -11,6 +11,7 @@ import { Route, replayRoute } from './route';
 import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard } from './scores';
 import { cacheForOffline } from './offline';
 import { lesson, clockAt } from './lesson';
+import { startView, guarded, verdict, VIEW_KEY } from './speed';
 
 type IndexEntry = { id: string; tier: number; title: string };
 type State = 'loading' | 'attract' | 'intro' | 'play' | 'result' | 'final' | 'initials' | 'unsigned' | 'board';
@@ -18,10 +19,14 @@ type State = 'loading' | 'attract' | 'intro' | 'play' | 'result' | 'final' | 'in
 const TEST = import.meta.env.VITE_TEST === '1';
 const cv = document.getElementById('c') as HTMLCanvasElement;
 const g = cv.getContext('2d')!;
-// The slab view (slab.ts) draws attract, intro, play and result in 3D under #c; ?view=flat (or no WebGL2) keeps the
-// 2D drawing. The test build also takes the flat view from localStorage, so the Playwright flat project needs no URL.
+// The slab view (slab.ts) draws attract, intro, play and result in 3D under #c; ?view=flat, a device the speed guard
+// found too slow (speed.ts, remembered in localStorage) or no WebGL2 keeps the 2D drawing. The Playwright flat project
+// sets the same localStorage key, so it needs no URL. The test build runs no guard: its software WebGL is slow on purpose.
 const slabCv = document.getElementById('slab') as HTMLCanvasElement;
-const FLAT = new URLSearchParams(location.search).get('view') === 'flat' || (TEST && localStorage.getItem('fog-view') === 'flat');
+const VIEW = new URLSearchParams(location.search).get('view');
+const FLAT = startView(VIEW, localStorage.getItem(VIEW_KEY)) === 'flat';
+const GUARD = !TEST && guarded(VIEW);
+let slabFrames: number[] | null = null;   // the slab's frame times (ms) until the guard's verdict
 const SLAB_TILT = Math.PI / 6;   // play and intro: 30 degrees from straight down
 const ORBIT = Math.PI * 2 / 150;  // attract: one slow turn every 150 s
 let slab: Slab | null = null;
@@ -93,7 +98,23 @@ function startSlab() {
   if (!slab) return;
   slabCv.style.display = 'block';
   cv.style.background = 'transparent';
+  if (GUARD) slabFrames = [];
   fit();
+}
+// the speed guard: the slab's frames in attract and play until a verdict; too slow, and the flat view takes over
+function watchSpeed(ms: number) {
+  if (!slab || !slabFrames || (state !== 'attract' && state !== 'play')) return;
+  slabFrames.push(ms);
+  const v = verdict(slabFrames);
+  if (v) slabFrames = null;
+  if (v === 'slow') goFlat();
+}
+function goFlat() {
+  localStorage.setItem(VIEW_KEY, 'flat');
+  slab!.dispose();
+  slab = null;
+  slabCv.style.display = 'none';
+  cv.style.background = '';
 }
 
 // ---------- leaderboard (server, with a local fallback so a booth works offline; see scores.ts) ----------
@@ -305,9 +326,10 @@ let last = performance.now();
 let speed = 1;   // test builds may run the clock faster
 let manual = false;   // film capture: the host steps the clock frame by frame
 function frame(now: number) {
-  let dt = Math.min(0.1, (now - last) / 1000); last = now;
+  const ms = now - last;
+  let dt = Math.min(0.1, ms / 1000); last = now;
   pollPad();
-  if (!manual) { update(dt * speed); draw(); }
+  if (!manual) { watchSpeed(ms); update(dt * speed); draw(); }
   requestAnimationFrame(frame);
 }
 function update(dt: number) {

@@ -94,6 +94,12 @@ export class Slab {
     this.renderer.compile(this.scene, this.camera);
   }
 
+  // the speed guard gave up on the slab: free the GPU for the flat view
+  dispose() {
+    this.renderer.dispose();
+    this.renderer.forceContextLoss();
+  }
+
   resize(cssW: number, cssH: number, dpr: number) {
     this.renderer.setPixelRatio(Math.min(dpr, MAX_DPR));
     this.renderer.setSize(cssW, cssH);
