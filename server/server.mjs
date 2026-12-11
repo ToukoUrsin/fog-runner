@@ -1,28 +1,36 @@
-// Static files plus a daily leaderboard. Scores live in DATA_DIR (a Fly volume) or in memory.
+// Static files plus a daily leaderboard. Scores live in DATA_DIR (a Fly volume, ./booth-data at a booth) or in memory.
+// A score is never taken from the client: the server replays each run's recorded input through the game's own
+// engine (web/src/*.ts, loaded by Node's type stripping, so plain "node server/server.mjs" on Node 22.18+).
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Walk } from '../web/src/engine.ts';
+import { replay, isInput } from '../web/src/record.ts';
+import { LEVELS_PER_RUN, pickLevels, today } from '../web/src/daily.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(process.env.WEB_ROOT || path.join(HERE, '..', 'web', 'dist'));
 const ROOT_PREFIX = ROOT.endsWith(path.sep) ? ROOT : ROOT + path.sep;
+const LEVELS = path.join(ROOT, 'data');
 const DATA = process.env.DATA_DIR || '';
 const PORT = +(process.env.PORT || 8080);
+const HOST = process.env.HOST || undefined;
 // Fly's proxy sets fly-client-ip; anywhere else that header is just the client's own claim.
 const TRUST_FLY_IP = !!process.env.FLY_APP_NAME;
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png',
   '.ttf': 'font/ttf', '.bin': 'application/octet-stream', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webp': 'image/webp', '.mp4': 'video/mp4' };
-const MAX_BODY_BYTES = 1024;
-const MAX_SCORE = 6000;
+const MAX_BODY_BYTES = 20 * 1024;   // three recorded levels (record.ts MAX_INPUT_CHARS each) and the rest
 const BOARD_SIZE = 10;
 const KEPT_PER_DAY = 200;
 const RATE_WINDOW_MS = 60000;
 const RATE_MAX_POSTS = 30;
+const RUN_ID = /^[a-z0-9]{8,40}$/;
+const MAX_WATCHERS = 100;
+const PUSH_EVERY_MS = 30000;
 
 // ---------- scores ----------
 const mem = new Map();
-const today = () => new Date().toISOString().slice(0, 10);
 const scoreFile = day => path.join(DATA, `scores-${day}.json`);
 const isEntry = e => !!e && typeof e.initials === 'string' && Number.isInteger(e.score);
 const byScore = (a, b) => b.score - a.score;
@@ -48,14 +56,70 @@ function save(day, s) {
     fs.renameSync(tmp, scoreFile(day));
   } catch (e) { console.error('save', e.message); }
 }
-function parseEntry(body) {
+function boardNow() {
+  const day = today();
+  return { day, scores: load(day).slice(0, BOARD_SIZE).map(({ initials, score, at }) => ({ initials, score, at })) };
+}
+
+// ---------- runs: { initials, levels: today's three ids, inputs: one record.ts string per level, id? } ----------
+const isList = (v, ok) => Array.isArray(v) && v.length === LEVELS_PER_RUN && v.every(ok);
+function parseRun(body) {
   let v;
   try { v = JSON.parse(body); } catch { return null; }
   if (!v || typeof v !== 'object') return null;
-  const { initials, score } = v;
+  const { initials, levels, inputs, id } = v;
   if (typeof initials !== 'string' || !/^[A-Za-z]{3}$/.test(initials)) return null;
-  if (!Number.isInteger(score) || score < 0 || score > MAX_SCORE) return null;
-  return { initials: initials.toUpperCase(), score };
+  if (!isList(levels, l => typeof l === 'string') || !isList(inputs, isInput)) return null;
+  if (id !== undefined && !(typeof id === 'string' && RUN_ID.test(id))) return null;
+  return { initials: initials.toUpperCase(), levels, inputs, id };
+}
+const readJson = f => JSON.parse(fs.readFileSync(f, 'utf8'));
+let todays = { day: '', ids: [], levels: [] };
+let walk = null;
+// today's three levels from WEB_ROOT/data, read once a day (throws when the data is missing)
+function todaysLevels(day) {
+  if (todays.day !== day) {
+    const ix = readJson(path.join(LEVELS, 'index.json'));
+    const ids = pickLevels(ix.levels, ix.featured ?? null, day);
+    todays = { day, ids, levels: ids.map(id => readJson(path.join(LEVELS, 'levels', `${id}.json`))) };
+  }
+  return todays;
+}
+function walkMask() {
+  walk ??= new Walk(new Uint8Array(fs.readFileSync(path.join(LEVELS, 'walk.bin'))));
+  return walk;
+}
+// the run's score as the engine replays it, or null when the run is not on today's three levels
+function replayedScore(run, day) {
+  const { ids, levels } = todaysLevels(day);
+  if (run.levels.some((id, i) => id !== ids[i])) return null;
+  const w = walkMask();
+  return levels.reduce((sum, L, i) => sum + replay(L, w, run.inputs[i]).score(), 0);
+}
+// a run sent twice (an offline booth retrying) is stored once
+function storeRun(day, run, score) {
+  const kept = load(day);
+  const seen = run.id && kept.find(e => e.run === run.id);
+  if (seen) return { ok: true, rank: kept.indexOf(seen) + 1, score: seen.score };
+  const row = { initials: run.initials, score, at: Date.now(), ...(run.id ? { run: run.id } : {}) };
+  const s = [...kept, row].sort(byScore);
+  save(day, s.slice(0, KEPT_PER_DAY));
+  pushToWatchers();
+  return { ok: true, rank: s.indexOf(row) + 1, score };
+}
+
+// ---------- live board: Server-Sent Events, the list on connect, on each new score and every PUSH_EVERY_MS ----------
+const watchers = new Set();
+function pushBoard(res) { res.write(`data: ${JSON.stringify(boardNow())}\n\n`); }
+function pushToWatchers() { for (const res of watchers) pushBoard(res); }
+setInterval(pushToWatchers, PUSH_EVERY_MS).unref();
+function streamScores(req, res) {
+  if (watchers.size >= MAX_WATCHERS) return send(res, 503, { error: 'busy' });
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
+  res.write('retry: 3000\n\n');
+  watchers.add(res);
+  req.on('close', () => watchers.delete(res));
+  pushBoard(res);
 }
 
 // ---------- rate limit: at most RATE_MAX_POSTS per IP in any RATE_WINDOW_MS ----------
@@ -85,20 +149,16 @@ function readBody(req, done) {
   req.on('end', () => done(size > MAX_BODY_BYTES ? null : Buffer.concat(chunks).toString('utf8')));
   req.on('error', () => {});
 }
-function getScores(res) {
-  const day = today();
-  send(res, 200, { day, scores: load(day).slice(0, BOARD_SIZE) });
-}
 function postScore(req, res) {
   if (limited(clientIp(req))) return send(res, 429, { error: 'slow down' });
   readBody(req, body => {
-    const entry = body === null ? null : parseEntry(body);
-    if (!entry) return send(res, 400, { error: 'bad score' });
+    const run = body === null ? null : parseRun(body);
+    if (!run) return send(res, 400, { error: 'bad run' });
     const day = today();
-    const row = { ...entry, at: Date.now() };
-    const s = [...load(day), row].sort(byScore);
-    save(day, s.slice(0, KEPT_PER_DAY));
-    send(res, 200, { ok: true, rank: s.indexOf(row) + 1 });
+    let score;
+    try { score = replayedScore(run, day); } catch (e) { console.error('levels', e.message); return send(res, 503, { error: 'no level data' }); }
+    if (score === null) return send(res, 400, { error: "not today's levels" });
+    send(res, 200, storeRun(day, run, score));
   });
 }
 function serveStatic(pathname, res) {
@@ -111,21 +171,23 @@ function serveStatic(pathname, res) {
   fs.stat(f, (err, st) => {
     if (err || !st.isFile()) return send(res, 404, 'not found', 'text/plain');
     const ext = path.extname(f);
-    res.writeHead(200, { 'content-type': TYPES[ext] || 'application/octet-stream', 'cache-control': ext === '.html' ? 'no-cache' : 'public, max-age=3600' });
+    const fresh = ext === '.html' || path.basename(f) === 'sw.js';
+    res.writeHead(200, { 'content-type': TYPES[ext] || 'application/octet-stream', 'cache-control': fresh ? 'no-cache' : 'public, max-age=3600' });
     fs.createReadStream(f).on('error', () => res.destroy()).pipe(res);
   });
 }
 function route(req, res) {
   const { pathname } = new URL(req.url, 'http://x');
   if (pathname === '/healthz') return send(res, 200, { ok: true });
+  if (pathname === '/api/scores/stream') return req.method === 'GET' ? streamScores(req, res) : send(res, 405, { error: 'method' });
   if (pathname === '/api/scores') {
-    if (req.method === 'GET') return getScores(res);
+    if (req.method === 'GET') return send(res, 200, boardNow());
     if (req.method === 'POST') return postScore(req, res);
     return send(res, 405, { error: 'method' });
   }
-  serveStatic(pathname, res);
+  serveStatic(pathname === '/board' ? '/board.html' : pathname, res);
 }
 const server = http.createServer((req, res) => {
   try { route(req, res); } catch { if (res.headersSent) res.destroy(); else send(res, 400, { error: 'bad request' }); }
 });
-server.listen(PORT, () => console.log('fog-runner on', server.address().port, 'root', ROOT, 'data', DATA || '(memory)'));
+server.listen(PORT, HOST, () => console.log('fog-runner on', server.address().port, 'root', ROOT, 'data', DATA || '(memory)'));

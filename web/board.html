@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fog Runner: today's board</title>
+<style>
+@font-face { font-family: "Inter"; src: url(fonts/InterTT-SemiBold.ttf) format("truetype"); font-weight: 400 650; font-display: block; }
+@font-face { font-family: "Inter"; src: url(fonts/InterTT-Bold.ttf) format("truetype"); font-weight: 651 900; font-display: block; }
+@font-face { font-family: "Plex Mono"; src: url(fonts/IBMPlexMono-Medium.ttf) format("truetype"); font-weight: 100 900; font-display: block; }
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
+body { display: grid; place-items: center; }
+canvas { display: block; background: #03050a; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1920" height="1080" aria-label="Fog Runner: today's top 10"></canvas>
+<script type="module" src="/src/board.ts"></script>
+</body>
+</html>

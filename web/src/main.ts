@@ -2,6 +2,10 @@ import { LevelData, Run, Walk, FPS, RC, MAPN } from './engine';
 import { W, H, COL, FONT, Cam, drawMap, drawWorld, drawFan, vignette, minimap, text, panel, setMap, goalLabel, toScreen } from './render';
 import { sfx, unlock, startDrone, stopDrone } from './audio';
 import { Dir, PadInput, readPads } from './pad';
+import { LEVELS_PER_RUN, pickLevels as pickDaily, today } from './daily';
+import { Recorder } from './record';
+import { Entry, loadBoard, signRun, keepSending } from './scores';
+import { cacheForOffline } from './offline';
 
 type IndexEntry = { id: string; tier: number; title: string };
 type State = 'loading' | 'attract' | 'intro' | 'play' | 'result' | 'final' | 'initials' | 'board';
@@ -9,7 +13,6 @@ type State = 'loading' | 'attract' | 'intro' | 'play' | 'result' | 'final' | 'in
 const TEST = import.meta.env.VITE_TEST === '1';
 const cv = document.getElementById('c') as HTMLCanvasElement;
 const g = cv.getContext('2d')!;
-const LEVELS_PER_RUN = 3;
 const IDLE_S = 10;
 
 let state: State = 'loading';
@@ -19,13 +22,15 @@ let index: IndexEntry[] = [];
 let featured: string | null = null;   // the real moment every run ends on
 const cache = new Map<string, LevelData>();
 let walk: Walk;
-let session: { levels: LevelData[]; i: number; scores: number[]; outcomes: string[] } | null = null;
+// ids and inputs (one record.ts string per level) are what the server replays to score the run
+let session: { ids: string[]; levels: LevelData[]; i: number; scores: number[]; outcomes: string[]; inputs: string[] } | null = null;
 let run: Run | null = null;
+let recorder = new Recorder();
 let attractRun: Run | null = null;
 let cam: Cam = { cx: 7500, cy: 7500, span: 15600 };
 let acc = 0;
 let initials = ['A', 'A', 'A']; let initPos = 0;
-let board: { initials: string; score: number }[] = [];
+let board: Entry[] = [];
 let lastRank = 0;
 const keys = new Set<Dir>();
 let sessions = 0;
@@ -51,55 +56,29 @@ async function boot() {
   for (const l of index) loadLevel(l.id);   // warm the cache
   if (featured) loadLevel(featured);
   await fetchBoard();
+  keepSending();
+  if (import.meta.env.PROD && !TEST) cacheForOffline(['data/index.json', ...pickLevels().map(id => `data/levels/${id}.json`)]);
   go('attract');
 }
 
-// ---------- leaderboard (server, with a local fallback so a booth works offline) ----------
-const today = () => new Date().toISOString().slice(0, 10);
-async function fetchBoard() {
-  try {
-    const r = await fetch('api/scores', { cache: 'no-store' });
-    if (!r.ok) throw new Error();
-    board = (await r.json()).scores;
-  } catch {
-    board = JSON.parse(localStorage.getItem('fog-board-' + today()) || '[]');
-  }
-}
+// ---------- leaderboard (server, with a local fallback so a booth works offline; see scores.ts) ----------
+async function fetchBoard() { board = await loadBoard(); }
 async function submitScore(ini: string, score: number) {
-  const local: { initials: string; score: number }[] = JSON.parse(localStorage.getItem('fog-board-' + today()) || '[]');
-  local.push({ initials: ini, score }); local.sort((a, b) => b.score - a.score);
-  localStorage.setItem('fog-board-' + today(), JSON.stringify(local.slice(0, 50)));
-  if (!TEST) {
-    try { await fetch('api/scores', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ initials: ini, score }) }); } catch { /* offline booth */ }
-  }
+  await signRun({ initials: ini, levels: session!.ids, inputs: session!.inputs }, score);
   await fetchBoard();
-  if (TEST) board = local.slice(0, 10);
 }
 
 // ---------- flow ----------
-// Everyone plays the same three levels on the same day, so today's board is a fair race:
-// a rookie level and a pro level drawn from the date, then the real moment.
-function daySeed(day: string) { let h = 2166136261; for (const c of day) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; }
-function pickLevels(day = today()): string[] {
-  const out: string[] = [];
-  let s = daySeed(day);
-  for (let tier = 1; tier <= LEVELS_PER_RUN; tier++) {
-    if (tier === LEVELS_PER_RUN && featured) { out.push(featured); break; }
-    const pool = index.filter(l => l.tier === tier);
-    const p = pool.length ? pool : index;
-    s = Math.imul(s ^ (s >>> 15), 2246822519) >>> 0;
-    out.push(p[s % p.length].id);
-  }
-  return out;
-}
+function pickLevels(day = today()): string[] { return pickDaily(index, featured, day); }
 async function newSession() {
   const ids = pickLevels();
-  session = { levels: await Promise.all(ids.map(loadLevel)), i: 0, scores: [], outcomes: [] };
+  session = { ids, levels: await Promise.all(ids.map(loadLevel)), i: 0, scores: [], outcomes: [], inputs: [] };
   sessions++;
   startLevel();
 }
 function startLevel() {
   run = new Run(session!.levels[session!.i], walk);
+  recorder = new Recorder();
   touched = false;
   cam = { cx: run.x, cy: run.y, span: 15600 };
   acc = 0;
@@ -236,10 +215,11 @@ function update(dt: number) {
       acc -= 1 / FPS;
       const dx = (held('r') ? 1 : 0) - (held('l') ? 1 : 0), dy = (held('u') ? 1 : 0) - (held('d') ? 1 : 0);
       run.step(dx, dy);
+      recorder.push(dx, dy);
     }
     sfx.danger(nearestMargin(run), dt);
     if (run.outcome) {
-      session!.scores.push(run.score()); session!.outcomes.push(run.outcome.kind);
+      session!.scores.push(run.score()); session!.outcomes.push(run.outcome.kind); session!.inputs.push(recorder.text());
       if (run.outcome.kind === 'caught') sfx.caught(); else if (run.outcome.kind === 'reached') sfx.reached(); else sfx.timeout();
       go('result');
     }

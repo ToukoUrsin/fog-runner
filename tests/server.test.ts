@@ -1,21 +1,28 @@
 // The booth scoreboard server (server/server.mjs), run as a real child process on a free port.
 // Each block gets its own server and DATA_DIR, so one block's POSTs never count against another's rate limit.
 // The server's clock is pinned by tests/support/clock.cjs, so "today" never rolls over mid-test.
+// A score is a recorded run the server replays: most blocks use three made-up open-field levels (no GRID data),
+// and one block replays the oracle's winning path on the real levels when they are present.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { fork, ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { Run, Walk, LevelData, NWC } from '../web/src/engine.ts';
+import { Recorder, replay, MAX_INPUT_CHARS } from '../web/src/record.ts';
+import { pickLevels } from '../web/src/daily.ts';
 
 const SERVER = path.join(__dirname, '..', 'server', 'server.mjs');
 const CLOCK = path.join(__dirname, 'support', 'clock.cjs');
+const REAL_ROOT = path.join(__dirname, '..', 'web', 'public');
 const DAY = '2026-03-14';
 const NEXT_DAY = '2026-03-15';
 const NOON = `${DAY}T12:00:00.000Z`;
 const SECRET = 'TOP SECRET, NOT FOR THE BOOTH';
 
 type Entry = { initials: string; score: number };
+type RunBody = { initials: string; levels: string[]; inputs: string[]; id?: string; score?: number };
 type Server = {
   url: string;
   port: number;
@@ -32,23 +39,47 @@ function tempDir(name: string): string {
 }
 afterAll(() => { for (const d of temps) fs.rmSync(d, { recursive: true, force: true }); });
 
-// A web root with two files, a secret next to it and a sibling folder whose name starts with the root's name.
-function makeSite(): { webRoot: string } {
+// ---------- three open-field levels: no players, no towers, the goal 2000 units right of the start ----------
+const IDS = ['open-1', 'open-2', 'open-3'];
+const OPEN_WALK = new Uint8Array(NWC * NWC).fill(1);
+function openLevel(id: string): LevelData {
+  return { id, start: [1000, 1000], goal: [3000, 1000], dur: 20, players: [], towers: [], events: [], oracle_path: null } as unknown as LevelData;
+}
+function writeLevels(webRoot: string) {
+  const data = path.join(webRoot, 'data');
+  fs.mkdirSync(path.join(data, 'levels'), { recursive: true });
+  const levels = IDS.map((id, i) => ({ id, tier: i + 1, title: id }));
+  fs.writeFileSync(path.join(data, 'index.json'), JSON.stringify({ levels, featured: null, attract: IDS[0] }));
+  fs.writeFileSync(path.join(data, 'walk.bin'), OPEN_WALK);
+  for (const id of IDS) fs.writeFileSync(path.join(data, 'levels', `${id}.json`), JSON.stringify(openLevel(id)));
+}
+// what the server should store for these inputs on the open levels
+const openScore = (inputs: string[]) => inputs.reduce((sum, s, i) => sum + replay(openLevel(IDS[i]), new Walk(OPEN_WALK), s).score(), 0);
+const WIN = '200f';      // straight right: reaches the goal at frame 148, the rest is ignored
+const run = (initials: string, inputs: string[], extra: Partial<RunBody> = {}): RunBody => ({ initials, levels: IDS, inputs, ...extra });
+// a run that walks right for `frames` frames on each level and stands still after: 3.45 points a frame per level
+const walked = (initials: string, frames: number, extra: Partial<RunBody> = {}) => run(initials, Array(3).fill(frames ? `${frames}f` : ''), extra);
+const pts = (frames: number) => openScore(walked('', frames).inputs);
+
+// A web root with two files, the open levels, a secret next to it and a sibling folder whose name starts with the root's name.
+function makeSite(withLevels: boolean): { webRoot: string } {
   const top = tempDir('site');
   const webRoot = path.join(top, 'web');
   fs.mkdirSync(webRoot);
   fs.mkdirSync(path.join(webRoot, 'sub'));
   fs.writeFileSync(path.join(webRoot, 'index.html'), '<h1>fog runner</h1>');
+  fs.writeFileSync(path.join(webRoot, 'board.html'), '<h1>today on the board</h1>');
   fs.writeFileSync(path.join(webRoot, 'app.js'), 'export const ok = 1;');
   fs.writeFileSync(path.join(top, 'secret.txt'), SECRET);
   fs.mkdirSync(path.join(top, 'web-private'));
   fs.writeFileSync(path.join(top, 'web-private', 'secret.txt'), SECRET);
+  if (withLevels) writeLevels(webRoot);
   return { webRoot };
 }
-const SITE = makeSite();
+const SITE = makeSite(true);
 
-async function startServer(dataDir: string, now = NOON): Promise<Server> {
-  const env: NodeJS.ProcessEnv = { ...process.env, PORT: '0', DATA_DIR: dataDir, WEB_ROOT: SITE.webRoot, FAKE_NOW: now };
+async function startServer(dataDir: string, now = NOON, webRoot = SITE.webRoot): Promise<Server> {
+  const env: NodeJS.ProcessEnv = { ...process.env, PORT: '0', DATA_DIR: dataDir, WEB_ROOT: webRoot, FAKE_NOW: now };
   delete env.FLY_APP_NAME;
   const child: ChildProcess = fork(SERVER, [], { env, execArgv: ['--require', CLOCK], silent: true });
   const port = await new Promise<number>((resolve, reject) => {
@@ -114,10 +145,35 @@ function rawGet(s: Server, rawPath: string): Promise<{ status: number; body: str
     req.on('error', reject);
   });
 }
-// A JSON score body padded to exactly `bytes` bytes.
+// A JSON run body padded to exactly `bytes` bytes.
 function paddedBody(bytes: number): string {
-  const base = JSON.stringify({ initials: 'PAD', score: 1, pad: '' });
+  const base = JSON.stringify({ ...walked('PAD', 10), pad: '' });
   return base.replace('"pad":""', `"pad":"${'x'.repeat(bytes - base.length)}"`);
+}
+const LIMIT = 20 * 1024;
+// GET /api/scores/stream through node:http; next(n) waits for the n-th board pushed
+function watch(s: Server) {
+  const boards: { day: string; scores: Entry[] }[] = [];
+  let wake = () => {};
+  let type = '';
+  const req = http.get({ host: '127.0.0.1', port: s.port, path: '/api/scores/stream', agent: false }, res => {
+    type = res.headers['content-type'] ?? '';
+    let buf = '';
+    res.on('data', (d: Buffer) => {
+      buf += d.toString();
+      for (let i = buf.indexOf('\n\n'); i >= 0; i = buf.indexOf('\n\n')) {
+        const data = buf.slice(0, i).split('\n').find(l => l.startsWith('data: '));
+        buf = buf.slice(i + 2);
+        if (data) { boards.push(JSON.parse(data.slice(6))); wake(); }
+      }
+    });
+  });
+  req.on('error', () => {});
+  const next = (n: number) => new Promise<{ day: string; scores: Entry[] }>(resolve => {
+    const check = () => { if (boards.length >= n) resolve(boards[n - 1]); else wake = check; };
+    check();
+  });
+  return { next, type: () => type, close: () => req.destroy() };
 }
 
 describe('GET /api/scores', () => {
@@ -130,21 +186,25 @@ describe('GET /api/scores', () => {
   });
 
   it("returns today's top 10, high to low", async () => {
-    const scores = [100, 5000, 0, 2500, 6000, 1, 999, 3000, 42, 4200, 77, 1500];
-    for (const [i, score] of scores.entries()) {
-      const r = await post(s, { initials: 'ABCDEFGHIJKL'.slice(i, i + 1).repeat(3), score });
+    const frames = [10, 100, 0, 50, 140, 1, 30, 70, 5, 120, 20, 60];
+    for (const [i, f] of frames.entries()) {
+      const r = await post(s, walked('ABCDEFGHIJKL'.slice(i, i + 1).repeat(3), f));
       expect(r.status).toBe(200);
     }
     const b = await board(s);
     expect(b.day).toBe(DAY);
-    expect(b.scores.map(e => e.score)).toEqual([...scores].sort((a, c) => c - a).slice(0, 10));
-    expect(b.scores[0]).toMatchObject({ initials: 'EEE', score: 6000 });
+    expect(b.scores.map(e => e.score)).toEqual(frames.map(pts).sort((a, c) => c - a).slice(0, 10));
+    expect(b.scores[0]).toMatchObject({ initials: 'EEE', score: pts(140) });
   });
 
-  it('reports the rank of a new score', async () => {
-    const r = await post(s, { initials: 'RNK', score: 4500 });
+  it('reports the rank and the replayed score of a new run', async () => {
+    const r = await post(s, walked('RNK', 130));
     expect(r.status).toBe(200);
-    expect(JSON.parse(r.body)).toEqual({ ok: true, rank: 3 });
+    expect(JSON.parse(r.body)).toEqual({ ok: true, rank: 3, score: pts(130) });
+  });
+
+  it('shows initials, score and time only', async () => {
+    for (const e of (await board(s)).scores) expect(Object.keys(e).sort()).toEqual(['at', 'initials', 'score']);
   });
 
   it('answers other methods with 405', async () => {
@@ -160,31 +220,50 @@ describe('POST /api/scores validation', () => {
   beforeAll(async () => { s = await startServer(dataDir); });
   afterAll(() => s.stop());
 
+  const win = openScore([WIN, WIN, WIN]);
   it('accepts three letters and uppercases them', async () => {
-    expect((await post(s, { initials: 'abc', score: 0 })).status).toBe(200);
-    expect((await post(s, { initials: 'XyZ', score: 6000 })).status).toBe(200);
-    expect(plain((await board(s)).scores)).toEqual([{ initials: 'XYZ', score: 6000 }, { initials: 'ABC', score: 0 }]);
+    expect((await post(s, walked('abc', 0))).status).toBe(200);
+    expect((await post(s, run('XyZ', [WIN, WIN, WIN]))).status).toBe(200);
+    expect(plain((await board(s)).scores)).toEqual([{ initials: 'XYZ', score: win }, { initials: 'ABC', score: 0 }]);
   });
 
+  const ok = { levels: IDS, inputs: ['10f', '10f', '10f'] };
+  const inputs = (one: unknown) => ({ ...ok, initials: 'INP', inputs: ['10f', one, '10f'] });
   const bad: [string, unknown][] = [
-    ['two letters', { initials: 'AB', score: 10 }],
-    ['four letters', { initials: 'ABCD', score: 10 }],
-    ['a digit', { initials: 'A1C', score: 10 }],
-    ['a space', { initials: 'A C', score: 10 }],
-    ['padding around letters', { initials: ' AB', score: 10 }],
-    ['punctuation', { initials: 'AB?', score: 10 }],
-    ['a non-ASCII letter', { initials: 'ÄBC', score: 10 }],
-    ['empty initials', { initials: '', score: 10 }],
-    ['numeric initials', { initials: 123, score: 10 }],
-    ['null initials', { initials: null, score: 10 }],
-    ['missing initials', { score: 10 }],
-    ['a negative score', { initials: 'NEG', score: -1 }],
-    ['a score over 6000', { initials: 'BIG', score: 6001 }],
-    ['a fractional score', { initials: 'FRC', score: 12.5 }],
-    ['a score as a string', { initials: 'STR', score: '100' }],
-    ['a null score', { initials: 'NUL', score: null }],
-    ['a boolean score', { initials: 'BOO', score: true }],
-    ['a missing score', { initials: 'MIS' }],
+    ['two letters', { ...ok, initials: 'AB' }],
+    ['four letters', { ...ok, initials: 'ABCD' }],
+    ['a digit', { ...ok, initials: 'A1C' }],
+    ['a space', { ...ok, initials: 'A C' }],
+    ['padding around letters', { ...ok, initials: ' AB' }],
+    ['punctuation', { ...ok, initials: 'AB?' }],
+    ['a non-ASCII letter', { ...ok, initials: 'ÄBC' }],
+    ['empty initials', { ...ok, initials: '' }],
+    ['numeric initials', { ...ok, initials: 123 }],
+    ['null initials', { ...ok, initials: null }],
+    ['missing initials', ok],
+    ['a score and no run', { initials: 'OLD', score: 100 }],
+    ['missing levels', { initials: 'LVL', inputs: ok.inputs }],
+    ['levels as a string', { ...ok, initials: 'LVL', levels: IDS.join(',') }],
+    ['two levels', { ...ok, initials: 'LVL', levels: IDS.slice(0, 2) }],
+    ['four levels', { ...ok, initials: 'LVL', levels: [...IDS, IDS[0]] }],
+    ['a numeric level id', { ...ok, initials: 'LVL', levels: [IDS[0], 2, IDS[2]] }],
+    ['missing inputs', { initials: 'INP', levels: IDS }],
+    ['two inputs', { ...ok, initials: 'INP', inputs: ['10f', '10f'] }],
+    ['a numeric input', inputs(10)],
+    ['a null input', inputs(null)],
+    ['an unknown direction', inputs('10x')],
+    ['an uppercase direction', inputs('10F')],
+    ['a zero count', inputs('0f')],
+    ['a leading zero', inputs('05f')],
+    ['a count over 9999', inputs('10000f')],
+    ['a direction without a count', inputs('f')],
+    ['a count without a direction', inputs('10')],
+    ['a negative count', inputs('-5f')],
+    ['spaces', inputs('10 f')],
+    [`an input over ${MAX_INPUT_CHARS} characters`, inputs('1e1f'.repeat(MAX_INPUT_CHARS / 4 + 1))],
+    ['a short run id', { ...ok, initials: 'IDS', id: 'abc' }],
+    ['an uppercase run id', { ...ok, initials: 'IDS', id: 'ABCDEFGH12' }],
+    ['a numeric run id', { ...ok, initials: 'IDS', id: 12345678 }],
   ];
   for (const [name, body] of bad) {
     it(`rejects ${name} with 400`, async () => {
@@ -192,10 +271,66 @@ describe('POST /api/scores validation', () => {
     });
   }
 
-  it('stores none of the rejected scores', async () => {
-    const expected = [{ initials: 'XYZ', score: 6000 }, { initials: 'ABC', score: 0 }];
+  it('stores none of the rejected runs', async () => {
+    const expected = [{ initials: 'XYZ', score: win }, { initials: 'ABC', score: 0 }];
     expect(plain((await board(s)).scores)).toEqual(expected);
     expect(stored(dataDir)).toEqual(expected);
+  });
+});
+
+describe('replayed scores', () => {
+  const dataDir = tempDir('replay');
+  let s: Server;
+  beforeAll(async () => { s = await startServer(dataDir); });
+  afterAll(() => s.stop());
+  const win = openScore([WIN, WIN, WIN]);
+
+  it("stores the score the server replays, never the client's", async () => {
+    const r = await post(s, run('WIN', [WIN, WIN, WIN], { score: 6000 }));
+    expect(r.status).toBe(200);
+    expect(win).toBeGreaterThan(3000);
+    expect(JSON.parse(r.body)).toEqual({ ok: true, rank: 1, score: win });
+    expect(stored(dataDir)).toEqual([{ initials: 'WIN', score: win }]);
+  });
+
+  it('a tampered input gives the replayed, lower score', async () => {
+    const tampered = [WIN, '200d', WIN];
+    const r = await post(s, run('TMP', tampered, { score: win }));
+    expect(r.status).toBe(200);
+    expect(JSON.parse(r.body).score).toBe(openScore(tampered));
+    expect(openScore(tampered)).toBeLessThan(win);
+  });
+
+  it('input after the level ended changes nothing', async () => {
+    const r = await post(s, run('PAS', ['148f9999d', WIN, WIN]));
+    expect(JSON.parse(r.body).score).toBe(win);
+  });
+
+  it("refuses level ids that are not today's three with 400", async () => {
+    for (const levels of [['open-1', 'open-2', 'nope'], [...IDS].reverse(), ['open-1', 'open-1', 'open-1']]) {
+      expect((await post(s, run('IDS', [WIN, WIN, WIN], { levels }))).status).toBe(400);
+    }
+    expect(plain((await board(s)).scores).some(e => e.initials === 'IDS')).toBe(false);
+  });
+
+  it('stores a run sent twice (an offline booth retrying) once', async () => {
+    const body = walked('TWC', 40, { id: 'retry0001' });
+    const first = JSON.parse((await post(s, body)).body);
+    const again = JSON.parse((await post(s, body)).body);
+    expect(again).toEqual(first);
+    expect(stored(dataDir).filter(e => e.initials === 'TWC')).toHaveLength(1);
+  });
+});
+
+describe('a server without level data', () => {
+  let s: Server;
+  beforeAll(async () => { s = await startServer(tempDir('nolevels'), NOON, makeSite(false).webRoot); });
+  afterAll(() => s.stop());
+
+  it('answers a run with 503, stores nothing and stays up', async () => {
+    expect((await post(s, walked('NOD', 10))).status).toBe(503);
+    expect((await board(s)).scores).toEqual([]);
+    await healthy(s);
   });
 });
 
@@ -211,24 +346,29 @@ describe('POST /api/scores bodies', () => {
     });
   }
 
-  it('accepts a body of exactly 1 KB', async () => {
-    const body = paddedBody(1024);
-    expect(Buffer.byteLength(body)).toBe(1024);
+  it('the limit fits three of the longest inputs', () => {
+    const longest = run('MAX', Array(3).fill('1e1f'.repeat(MAX_INPUT_CHARS / 4)), { id: 'x'.repeat(40) });
+    expect(Buffer.byteLength(JSON.stringify(longest))).toBeLessThan(LIMIT);
+  });
+
+  it('accepts a body of exactly 20 KB', async () => {
+    const body = paddedBody(LIMIT);
+    expect(Buffer.byteLength(body)).toBe(LIMIT);
     expect((await post(s, body)).status).toBe(200);
   });
 
-  it('answers a body over 1 KB with 400', async () => {
-    const body = paddedBody(1025);
-    expect(Buffer.byteLength(body)).toBe(1025);
+  it('answers a body over 20 KB with 400', async () => {
+    const body = paddedBody(LIMIT + 1);
+    expect(Buffer.byteLength(body)).toBe(LIMIT + 1);
     expect((await post(s, body)).status).toBe(400);
   });
 
   it('answers a very large body with 400', async () => {
-    expect((await post(s, paddedBody(200000))).status).toBe(400);
+    expect((await post(s, paddedBody(2000000))).status).toBe(400);
   });
 
-  it('stored only the 1 KB score and is still up', async () => {
-    expect(stored(dataDir)).toEqual([{ initials: 'PAD', score: 1 }]);
+  it('stored only the 20 KB run and is still up', async () => {
+    expect(stored(dataDir)).toEqual([{ initials: 'PAD', score: pts(10) }]);
     await healthy(s);
   });
 });
@@ -240,12 +380,12 @@ describe('POST /api/scores rate limit', () => {
   afterAll(() => s.stop());
 
   it('allows 30 POSTs a minute from one IP and answers the 31st with 429', async () => {
-    for (let i = 0; i < 30; i++) expect((await post(s, { initials: 'OKA', score: i })).status).toBe(200);
-    expect((await post(s, { initials: 'ZZZ', score: 5999 })).status).toBe(429);
+    for (let i = 0; i < 30; i++) expect((await post(s, walked('OKA', i))).status).toBe(200);
+    expect((await post(s, run('ZZZ', [WIN, WIN, WIN]))).status).toBe(429);
   });
 
   it('is not fooled by a forged fly-client-ip header off Fly', async () => {
-    expect((await post(s, { initials: 'ZZZ', score: 5999 }, { 'fly-client-ip': '10.1.2.3' })).status).toBe(429);
+    expect((await post(s, run('ZZZ', [WIN, WIN, WIN]), { 'fly-client-ip': '10.1.2.3' })).status).toBe(429);
   });
 
   it('stores nothing that was refused, and reads still work', async () => {
@@ -260,11 +400,11 @@ describe('persistence', () => {
   it(`writes DATA_DIR/scores-YYYY-MM-DD.json and survives a restart`, async () => {
     const dataDir = tempDir('persist');
     const first = await startServer(dataDir);
-    for (const [initials, score] of [['ONE', 100], ['TWO', 2000], ['SIX', 600]] as const) {
-      expect((await post(first, { initials, score })).status).toBe(200);
+    for (const [initials, frames] of [['ONE', 10], ['TWO', 100], ['SIX', 60]] as const) {
+      expect((await post(first, walked(initials, frames))).status).toBe(200);
     }
     await first.stop();
-    const expected = [{ initials: 'TWO', score: 2000 }, { initials: 'SIX', score: 600 }, { initials: 'ONE', score: 100 }];
+    const expected = [{ initials: 'TWO', score: pts(100) }, { initials: 'SIX', score: pts(60) }, { initials: 'ONE', score: pts(10) }];
     expect(stored(dataDir)).toEqual(expected);
 
     const second = await startServer(dataDir);
@@ -279,13 +419,13 @@ describe('persistence', () => {
     const dataDir = tempDir('midnight');
     const s = await startServer(dataDir, `${DAY}T23:59:00.000Z`);
     try {
-      expect((await post(s, { initials: 'OLD', score: 900 })).status).toBe(200);
+      expect((await post(s, walked('OLD', 90))).status).toBe(200);
       await s.setClock(`${NEXT_DAY}T00:00:05.000Z`);
       expect(await board(s)).toEqual({ day: NEXT_DAY, scores: [] });
-      expect((await post(s, { initials: 'NEW', score: 10 })).status).toBe(200);
-      expect(plain((await board(s)).scores)).toEqual([{ initials: 'NEW', score: 10 }]);
-      expect(stored(dataDir, DAY)).toEqual([{ initials: 'OLD', score: 900 }]);
-      expect(stored(dataDir, NEXT_DAY)).toEqual([{ initials: 'NEW', score: 10 }]);
+      expect((await post(s, walked('NEW', 10))).status).toBe(200);
+      expect(plain((await board(s)).scores)).toEqual([{ initials: 'NEW', score: pts(10) }]);
+      expect(stored(dataDir, DAY)).toEqual([{ initials: 'OLD', score: pts(90) }]);
+      expect(stored(dataDir, NEXT_DAY)).toEqual([{ initials: 'NEW', score: pts(10) }]);
     } finally {
       await s.stop();
     }
@@ -308,8 +448,8 @@ describe('persistence', () => {
     const s = await startServer(dataDir);
     try {
       expect(await board(s)).toEqual({ day: DAY, scores: [] });
-      expect((await post(s, { initials: 'FIX', score: 5 })).status).toBe(200);
-      expect(stored(dataDir)).toEqual([{ initials: 'FIX', score: 5 }]);
+      expect((await post(s, walked('FIX', 5))).status).toBe(200);
+      expect(stored(dataDir)).toEqual([{ initials: 'FIX', score: pts(5) }]);
       await healthy(s);
     } finally {
       await s.stop();
@@ -331,6 +471,13 @@ describe('static files and health', () => {
     expect(r.status).toBe(200);
     expect(r.headers.get('content-type')).toContain('text/html');
     expect(await r.text()).toContain('fog runner');
+  });
+
+  it('serves the second-monitor board at /board', async () => {
+    const r = await fetch(s.url + '/board');
+    expect(r.status).toBe(200);
+    expect(r.headers.get('content-type')).toContain('text/html');
+    expect(await r.text()).toContain('today on the board');
   });
 
   it('serves other files with their type', async () => {
@@ -371,4 +518,86 @@ describe('static files and health', () => {
       await healthy(s);
     });
   }
+});
+
+describe('GET /api/scores/stream', () => {
+  let s: Server;
+  beforeAll(async () => { s = await startServer(tempDir('stream')); });
+  afterAll(() => s.stop());
+
+  it('pushes the board on connect and again on each new score', async () => {
+    const w = watch(s);
+    try {
+      expect(await w.next(1)).toEqual({ day: DAY, scores: [] });
+      expect(w.type()).toBe('text/event-stream');
+      expect((await post(s, walked('SSE', 50))).status).toBe(200);
+      const pushed = await w.next(2);
+      expect(plain(pushed.scores)).toEqual([{ initials: 'SSE', score: pts(50) }]);
+    } finally {
+      w.close();
+    }
+  });
+
+  it('answers other methods with 405 and keeps serving after a watcher leaves', async () => {
+    expect((await fetch(s.url + '/api/scores/stream', { method: 'POST' })).status).toBe(405);
+    expect((await post(s, walked('AFT', 5))).status).toBe(200);
+    await healthy(s);
+  });
+});
+
+// ---------- the real levels: the oracle's winning moves, recorded as the game records a fan ----------
+const REAL_DATA = path.join(REAL_ROOT, 'data');
+const hasRealData = fs.existsSync(path.join(REAL_DATA, 'index.json')) && fs.existsSync(path.join(REAL_DATA, 'walk.bin'));
+const readJson = (f: string) => JSON.parse(fs.readFileSync(f, 'utf8'));
+
+describe.skipIf(!hasRealData)('a recorded run on the real levels', () => {
+  let s: Server;
+  let ids: string[];
+  let levels: LevelData[];
+  let walk: Walk;
+  beforeAll(async () => {
+    const ix = readJson(path.join(REAL_DATA, 'index.json'));
+    ids = pickLevels(ix.levels, ix.featured ?? null, DAY);
+    levels = ids.map(id => readJson(path.join(REAL_DATA, 'levels', `${id}.json`)));
+    walk = new Walk(new Uint8Array(fs.readFileSync(path.join(REAL_DATA, 'walk.bin'))));
+    s = await startServer(tempDir('real'), NOON, REAL_ROOT);
+  });
+  afterAll(() => s?.stop());
+
+  // each oracle move is held for 7 engine frames (as in tests/engine.test.ts), recorded until the level ends
+  function oracleInput(L: LevelData): string {
+    const r = new Run(L, walk), rec = new Recorder();
+    for (const [dx, dy] of L.oracle_path ?? []) {
+      for (let k = 0; k < 7 && !r.outcome; k++) { r.step(dx, dy); rec.push(dx, dy); }
+      if (r.outcome) break;
+    }
+    return rec.text();
+  }
+  const replayed = (inputs: string[]) => levels.reduce((sum, L, i) => sum + replay(L, walk, inputs[i]).score(), 0);
+
+  it('accepts the winning run with the replayed score', async () => {
+    for (const L of levels) expect(L.oracle_path, `oracle path of ${L.id}`).toBeTruthy();
+    const inputs = levels.map(oracleInput);
+    levels.forEach((L, i) => expect(replay(L, walk, inputs[i]).outcome?.kind, L.id).toBe('reached'));
+    const r = await post(s, { initials: 'ORC', levels: ids, inputs, score: 1 });
+    expect(r.status).toBe(200);
+    expect(JSON.parse(r.body)).toMatchObject({ ok: true, score: replayed(inputs) });
+    expect(replayed(inputs)).toBeGreaterThanOrEqual(3000);
+  });
+
+  it('a tampered input gives the replayed, lower score', async () => {
+    const inputs = levels.map(oracleInput);
+    inputs[0] = inputs[0].replace(/[a-i]/g, 'e');     // the first level stood still from start to end
+    const r = await post(s, { initials: 'TMP', levels: ids, inputs, score: 6000 });
+    expect(r.status).toBe(200);
+    const score = JSON.parse(r.body).score;
+    expect(score).toBe(replayed(inputs));
+    expect(score).toBeLessThan(replayed(levels.map(oracleInput)));
+  });
+
+  it("refuses level ids that are not today's with 400", async () => {
+    const inputs = levels.map(oracleInput);
+    expect((await post(s, { initials: 'IDS', levels: ids.map(id => id + '-x'), inputs })).status).toBe(400);
+    expect((await post(s, { initials: 'IDS', levels: [ids[0], ids[1], ids[0] + '-x'], inputs })).status).toBe(400);
+  });
 });
