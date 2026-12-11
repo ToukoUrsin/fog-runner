@@ -70,7 +70,7 @@ def test_route_moves_the_same_under_the_game_wall_rule(found, route):
         if n:
             H /= n
         for _ in range(found['step_frames']):
-            P = lib.move(P, H); out.append(P[0])
+            P, _ = lib.move(P, H); out.append(P[0])
     assert np.array_equal(np.array(out), route)
 
 def test_route_replayed_frame_by_frame_is_never_seen(route, open_level):

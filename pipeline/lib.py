@@ -13,7 +13,7 @@ MAPN = 15000.0
 WC = 100.0         # walk-mask cell
 NWC = int(MAPN // WC)
 LOOK = 8           # steps of open floor compared on each side when a wall turns the light
-AROUND = 18        # steps looked across, on each side, for a way past a small wall blob (about 2 walk cells)
+AROUND = 35        # steps looked across, on each side, for a way past an obstacle (4 walk cells)
 C45 = math.sqrt(0.5)
 
 TOW = {'blue-turret-top-1': (981, 10441), 'blue-turret-top-2': (1512, 6699), 'blue-turret-top-3': (1169, 4287),
@@ -39,68 +39,113 @@ def walkable(p):
     inb = (p[..., 0] >= 0) & (p[..., 0] < MAPN) & (p[..., 1] >= 0) & (p[..., 1] < MAPN)
     return WALK[i, j] & inb
 
-def open_floor(P, D, st):
-    """How many steps in a row are walkable from each row of P along unit direction D, up to LOOK."""
-    k = np.zeros(len(P), int); run = np.ones(len(P), bool)
-    for i in range(1, LOOK + 1):
-        run &= walkable(P + D * st * i)
-        k += run
-    return k
+def ok(x, y):
+    """walkable() for one point, computed the way web/src/engine.ts Walk.ok computes it."""
+    if not (0 <= x < MAPN and 0 <= y < MAPN):
+        return False
+    return bool(WALK[min(NWC - 1, math.floor(x / WC)), min(NWC - 1, math.floor(y / WC))])
 
-def move(P, H, st=SPEED / FPS):
-    """One frame of movement for each row of P with unit heading H (or zero), as web/src/engine.ts slide() moves the light:
-    the straight step; if a wall blocks it, the same step turned 45 degrees toward the side with more open floor, then the
-    other turn; then the heading's axis parts; then, when one side is clearly more open, the axis parts of that turn;
-    then the step across toward the side whose way around a small blob is nearer (around_side), then its axis parts;
-    else stay."""
+def move(P, H, W=None, st=SPEED / FPS):
+    """One frame of movement for each row of P with unit heading H (or zero), as web/src/engine.ts slide() moves the light.
+    W per row is the step across move() returned last frame for the same heading (zeros, or None, after a change), the
+    memory engine.ts Run keeps. Returns the new positions and the new W. The open straight step is taken for all rows
+    at once; the rows a wall blocks go through slide_one()."""
     P = np.asarray(P, float); H = np.asarray(H, float)
-    hx, hy = H[:, 0], H[:, 1]
-    a = np.stack([hx * C45 - hy * C45, hx * C45 + hy * C45], 1)
-    b = np.stack([hx * C45 + hy * C45, -hx * C45 + hy * C45], 1)
-    ga, gb = open_floor(P, np.stack([-hy, hx], 1), st), open_floor(P, np.stack([hy, -hx], 1), st)
-    pick_b = (gb > ga)[:, None]
-    t1, t2 = np.where(pick_b, b, a), np.where(pick_b, a, b)
-    zero = np.zeros(len(P))
-    side = ga != gb
-    tries = [(H, True), (t1, True), (t2, True), (np.stack([hx, zero], 1), True), (np.stack([zero, hy], 1), True),
-             (np.stack([t1[:, 0], zero], 1), side), (np.stack([zero, t1[:, 1]], 1), side)]
-    out = P.copy(); done = ~((hx != 0) | (hy != 0))
-    for U, allowed in tries:
-        Q = P + U * st
-        take = ~done & allowed & ((U[:, 0] != 0) | (U[:, 1] != 0)) & walkable(Q)
-        out[take] = Q[take]; done |= take
-    stuck = np.flatnonzero(~done)
-    if len(stuck):
-        out[stuck] = go_around(P[stuck], H[stuck], st)
-    return out
+    W = np.zeros_like(P) if W is None else np.asarray(W, float).copy()
+    still = (H[:, 0] == 0) & (H[:, 1] == 0)
+    Q = P + H * st
+    free = ~still & walkable(Q)
+    out = np.where(free[:, None], Q, P)
+    W[still | free] = 0
+    for i in np.flatnonzero(~still & ~free):
+        x, y, w = slide_one(P[i, 0], P[i, 1], (H[i, 0], H[i, 1]), (W[i, 0], W[i, 1]), st)
+        out[i] = (x, y); W[i] = w
+    return out, W
 
-def go_around(P, H, st):
-    """Rows blocked every other way: the step straight across toward around_side, then its axis parts, else stay."""
-    s = around_side(P, H, st)
-    D = np.stack([-s * H[:, 1], s * H[:, 0]], 1)
-    zero = np.zeros(len(P))
-    out = P.copy(); done = s == 0
-    for U in (D, np.stack([D[:, 0], zero], 1), np.stack([zero, D[:, 1]], 1)):
-        Q = P + U * st
-        take = ~done & ((U[:, 0] != 0) | (U[:, 1] != 0)) & walkable(Q)
-        out[take] = Q[take]; done |= take
-    return out
+def dot(u, v):
+    return u[0] * v[0] + u[1] * v[1]
 
-def around_side(P, H, st):
-    """Per row, the side (1 left, -1 right) whose way around is nearer: the first point straight across, over open floor,
-    from where the step along H is open, at most AROUND steps away; 0 if neither side has one; left wins a tie."""
-    best = np.full(len(P), AROUND + 1); side = np.zeros(len(P))
-    for s in (1, -1):
-        D = np.stack([-s * H[:, 1], s * H[:, 0]], 1)
-        found = np.full(len(P), AROUND + 1); run = np.ones(len(P), bool)
-        for k in range(1, AROUND + 1):
-            Q = P + D * st * k
-            run &= walkable(Q)
-            hit = run & (found > AROUND) & walkable(Q + H * st)
-            found[hit] = k
-        better = found < best
-        best[better] = found[better]; side[better] = s
-    return side
+def slide_one(x, y, h, was, st):
+    """engine.ts slide() for one blocked point: the turns and axis parts ahead (leaving out any that undo last frame's
+    step across), else walk around (around()), the axis parts of the more open turn first when they are not away from
+    the way around; else stay. Returns x, y and the step across."""
+    near, far, side = turns(x, y, h, st)
+    ahead = first_open(x, y, [u for u in (near, far, (h[0], 0.0), (0.0, h[1])) if dot(u, was) >= 0], st)
+    if ahead:
+        return ahead[0], ahead[1], was
+    w = around(x, y, h, was, st)
+    d = w[1] if w else (0.0, 0.0)
+    parts = turn_parts(near, side, h, d) if not w or w[0] is h else []
+    p = first_open(x, y, parts + [d, (d[0], 0.0), (0.0, d[1])], st)
+    if p:
+        return p[0], p[1], d if w else was
+    return x, y, was
+
+def first_open(x, y, tries, st):
+    for ux, uy in tries:
+        if (ux != 0 or uy != 0) and ok(x + ux * st, y + uy * st):
+            return x + ux * st, y + uy * st
+    return None
+
+def turns(x, y, h, st):
+    """The step turned 45 degrees each way, the turn toward the side with more open floor first, and that side
+    (1 left, -1 right, 0 when both are equally open)."""
+    hx, hy = h
+    left = (hx * C45 - hy * C45, hx * C45 + hy * C45); right = (hx * C45 + hy * C45, -hx * C45 + hy * C45)
+    gl, gr = open_floor(x, y, (-hy, hx), st), open_floor(x, y, (hy, -hx), st)
+    if gr > gl:
+        return right, left, -1
+    return left, right, 1 if gl > gr else 0
+
+def turn_parts(near, side, h, d):
+    """The axis parts of the more open turn, unless both sides are equally open or that side is away from step across d."""
+    if side == 0 or dot((-side * h[1], side * h[0]), d) < 0:
+        return []
+    return [(near[0], 0.0), (0.0, near[1])]
+
+def around(x, y, h, was, st):
+    """The way around as (heading, step across, steps): the one going on across the way it went last frame, else the
+    heading's own, else (a diagonal blocked both ways) the nearer of its axis parts' (x first on a tie); None if none."""
+    heads = [h, (math.copysign(1.0, h[0]), 0.0), (0.0, math.copysign(1.0, h[1]))] if h[0] and h[1] else [h]
+    ways = [w for w in (way_around(x, y, a, was, st) for a in heads) if w]
+    for w in ways:
+        if dot(w[1], was) > 0.99:
+            return w
+    if ways and ways[0][0] is h:
+        return ways[0]
+    best = None
+    for w in ways:
+        if best is None or w[2] < best[2]:
+            best = w
+    return best
+
+def way_around(x, y, a, was, st):
+    """For heading a, the step across (left or right) whose way around is nearer: the first point straight across, over
+    open floor, from where the step along a is open, at most AROUND steps away; None if neither side has one; a tie
+    keeps last frame's side (left if none)."""
+    l = (-a[1], a[0]); r = (a[1], -a[0])
+    kl, kr = steps_around(x, y, a, l, st), steps_around(x, y, a, r, st)
+    if kl > AROUND and kr > AROUND:
+        return None
+    if kr < kl or (kr == kl and dot(r, was) > 0):
+        return a, r, kr
+    return a, l, kl
+
+def steps_around(x, y, h, d, st):
+    for k in range(1, AROUND + 1):
+        qx, qy = x + d[0] * st * k, y + d[1] * st * k
+        if not ok(qx, qy):
+            break
+        if ok(qx + h[0] * st, qy + h[1] * st):
+            return k
+    return AROUND + 1
+
+def open_floor(x, y, d, st):
+    """How many steps in a row are walkable from (x, y) along unit direction d, up to LOOK."""
+    k = 0
+    while k < LOOK and ok(x + d[0] * st * (k + 1), y + d[1] * st * (k + 1)):
+        k += 1
+    return k
 
 def load_games(d='/tmp/ex'):
     return [pickle.load(open(f, 'rb')) for f in sorted(glob.glob(d + '/*.pkl'))]
@@ -185,6 +230,7 @@ def sim(bot, lvl, N, seed, sigma=25.0, margin=300.0, L=1.0, react=0.25):
     if N == 0:
         return None
     alive = np.ones(N, bool); won = np.zeros(N, bool); heading = np.zeros((N, 2)); wt = np.full(N, np.nan)
+    across = np.zeros((N, 2)); last = heading.copy()
     step = SPEED / FPS; dec = int(0.25 * FPS); rk = int(react * FPS)
     for f in range(len(times)):
         act = alive & ~won
@@ -216,7 +262,9 @@ def sim(bot, lvl, N, seed, sigma=25.0, margin=300.0, L=1.0, react=0.25):
                 g = goal - P
                 ga = np.arctan2(g[:, 1], g[:, 0]) + np.deg2rad(rng.uniform(-100, 100, N))
                 heading = np.stack([np.cos(ga), np.sin(ga)], 1)
-        P = np.where(act[:, None], move(P, heading, step), P)
+        across[(heading != last).any(1)] = 0; last = heading.copy()   # as engine.ts Run forgets it when the arrows change
+        Q, across = move(P, heading, across, step)
+        P = np.where(act[:, None], Q, P)
         s = seen(P, E[f], A[f], Tw) & act
         alive &= ~s
         w = act & ~s & (np.linalg.norm(P - goal, axis=1) < GOALR)

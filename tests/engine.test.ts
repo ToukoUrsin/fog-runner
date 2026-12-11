@@ -122,11 +122,11 @@ describe('small blobs and corners never stick', () => {
   // blocked cells i0..i1 x j0..j1 (inclusive) inside the open room
   const blob = (i0: number, i1: number, j0: number, j1: number) => room((i, j) => !(i >= i0 && i <= i1 && j >= j0 && j <= j1));
   // frames until the light is past x (or -1), checking every frame that it is on open floor and moved at most one step
-  function framesPast(w: Walk, start: [number, number], x: number, frames: number) {
+  function framesPast(w: Walk, start: [number, number], x: number, frames: number, [dx, dy] = [1, 0]) {
     const r = new Run(level(start, [7500, 7500], 60), w);
     for (let f = 1; f <= frames; f++) {
       const [px, py] = [r.x, r.y];
-      r.step(1, 0);
+      r.step(dx, dy);
       expect(w.ok(r.x, r.y)).toBe(true);
       expect(Math.hypot(r.x - px, r.y - py)).toBeLessThanOrEqual(345 / 30 + 1e-9);
       if (r.x > x) return f;
@@ -145,6 +145,27 @@ describe('small blobs and corners never stick', () => {
     const w = blob(50, 51, 50, 51);                  // x, y 5000..5200
     expect(framesPast(w, [4995, 5100], 5000, 20)).toBeGreaterThan(0);
     expect(framesPast(w, [4995, 5100], 5200, 40)).toBeGreaterThan(0);
+  });
+
+  // frames an unblocked walk from x = a to past x = b takes; "past it within 30 frames" is 30 frames on top of that
+  const straight = (a: number, b: number) => Math.floor((b - a) / (345 / 30)) + 1;
+
+  it('head on into a 3-cell plus: around it within 30 extra frames', () => {
+    const plus = room((i, j) => !((i >= 49 && i <= 51 && j === 50) || (i === 50 && j >= 49 && j <= 51)));   // x, y 4900..5200
+    expect(framesPast(plus, [4895, 5050], 5200, straight(4895, 5200) + 30)).toBeGreaterThan(0);   // dead centre on the arm
+    expect(framesPast(plus, [4895, 5080], 5200, straight(4895, 5200) + 30)).toBeGreaterThan(0);
+  });
+
+  it('head on into a 4-cell blob: around it within 30 extra frames, a tie never dithers', () => {
+    const w = blob(50, 53, 48, 51);                  // x 5000..5400, y 4800..5200
+    expect(framesPast(w, [4995, 5000], 5400, straight(4995, 5400) + 30)).toBeGreaterThan(0);
+    expect(framesPast(w, [4995, 4850], 5400, straight(4995, 5400) + 30)).toBeGreaterThan(0);
+  });
+
+  it('up+right into a concave pocket slides out along the open axis', () => {
+    // a pocket open to the south: inside x 4900..5200, y 5200..5500
+    const pocket = room((i, j) => !((j === 55 && i >= 48 && i <= 52) || ((i === 48 || i === 52) && j >= 52 && j <= 55)));
+    expect(framesPast(pocket, [5150, 5450], 5300, 80, [1, 1])).toBeGreaterThan(0);
   });
 
   it('down+right into a concave corner moves along the open axis, then stops in the corner', () => {
