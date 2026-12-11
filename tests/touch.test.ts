@@ -1,7 +1,7 @@
 // A finger reaches the game as arrow directions: held, it steers in 8 directions past a 24 px dead zone;
 // lifted, it is a tap or a swipe.
 import { describe, it, expect } from 'vitest';
-import { touchDirs, touchEnd, TOUCH_DEAD_ZONE } from '../web/src/touch';
+import { touchDirs, touchEnd, stickKnob, TOUCH_DEAD_ZONE } from '../web/src/touch';
 
 const sorted = (d: Iterable<string>) => [...d].sort();
 const at = (deg: number, r = 100): [number, number] => [r * Math.cos(deg * Math.PI / 180), r * Math.sin(deg * Math.PI / 180)];
@@ -48,5 +48,21 @@ describe('lifted finger', () => {
   });
   it('a finger that wandered off and came back is neither a tap nor a swipe', () => {
     expect(touchEnd(3, 2, 120)).toBeNull();
+  });
+});
+
+describe('virtual stick', () => {
+  it('the knob sits under the finger inside the ring', () => {
+    expect(stickKnob(0, 0, 110)).toEqual([0, 0]);
+    expect(stickKnob(30, -40, 110)).toEqual([30, -40]);
+    expect(stickKnob(110, 0, 110)).toEqual([110, 0]);
+  });
+  it('past the ring the knob stays on it, toward the finger', () => {
+    const [x, y] = stickKnob(300, -400, 110);
+    expect(Math.hypot(x, y)).toBeCloseTo(110, 9);
+    expect(x / y).toBeCloseTo(300 / -400, 9);
+  });
+  it('a broken offset gives a centred knob', () => {
+    expect(stickKnob(NaN, 5, 110)).toEqual([0, 0]);
   });
 });

@@ -41,6 +41,8 @@ async function playLevels(page: Page, i: number) {
     }
     if (held) await page.keyboard.up(held);
     await waitState(page, 'result');
+    // the fan pressed to start the level, so one press moves on even when the light was seen before it moved
+    expect((await st(page)).asking, 'a fan who started the level is not asked whether still playing').toBe(false);
     await page.waitForFunction(() => (window as any).__fog.state().stateT > 2.3);
     await tap(page);
     if (lvl < 2) await waitState(page, 'intro');
@@ -212,6 +214,173 @@ test.describe('the route that existed', () => {
     expect(s.outcome.kind).toBe('caught');
     expect(s.route).toMatch(/^A route existed: \d+\.\d s, unseen\.$/);
     expect(errors).toEqual([]);
+  });
+});
+
+// the result screen on the booth's smaller screens: the panel's words wrap (no ellipsis), the panel stays off the
+// gold path, the canvas fits the window, and the prompt for the next level works within 1 s
+async function playToResult(page: Page) {
+  await waitState(page, 'attract', 30000);
+  await page.evaluate(() => (window as any).__fog.setSpeed(10));
+  await tap(page);
+  await waitState(page, 'intro');
+  await page.waitForFunction(() => (window as any).__fog.state().stateT > 0.7);
+  await tap(page);
+  await waitState(page, 'play');
+  const keys = ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'];
+  for (let i = 0; (await st(page)).state === 'play'; i++) {
+    await page.keyboard.down(keys[i % 4]);
+    await page.waitForTimeout(150);
+    await page.keyboard.up(keys[i % 4]);
+  }
+  await page.evaluate(() => (window as any).__fog.setSpeed(1));
+  expect((await st(page)).state).toBe('result');
+}
+for (const [width, height] of [[1366, 768], [1280, 720]]) {
+  test.describe(`result screen at ${width}x${height}`, () => {
+    test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+    test.use({ viewport: { width, height } });
+
+    test('wraps every line, keeps the panel off the gold path, and fits the window', async ({ page }) => {
+      const errors: string[] = [];
+      page.on('pageerror', e => errors.push(String(e)));
+      await page.goto('/');
+      await playToResult(page);
+      const r = await page.evaluate(() => (window as any).__fog.result());
+      expect(r.lines.length).toBeGreaterThan(3);
+      for (const l of r.lines) expect(l, 'no ellipsis').not.toContain('\u2026');
+      const [x0, y0, x1, y1] = r.box;
+      expect(y1, 'the panel fits the screen').toBeLessThanOrEqual(1080);
+      const under = r.gold.filter(([x, y]: number[]) => x >= x0 && x <= x1 && y >= y0 && y <= y1);
+      expect(under, 'gold path points under the panel').toEqual([]);
+      const c = await page.locator('#c').boundingBox();
+      expect(c!.x).toBeGreaterThanOrEqual(0); expect(c!.y).toBeGreaterThanOrEqual(0);
+      expect(c!.x + c!.width).toBeLessThanOrEqual(width + 0.5); expect(c!.y + c!.height).toBeLessThanOrEqual(height + 0.5);
+      expect(errors).toEqual([]);
+    });
+  });
+}
+
+test.describe('result prompt', () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+  test('the next level is one arrow away within 1 s of the result', async ({ page }) => {
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    await tap(page);
+    await waitState(page, 'intro');
+    // on the film-capture clock: hold the right arrow until the level ends, then wait 0.9 s of game time
+    const s = await page.evaluate(() => {
+      const f = (window as any).__fog;
+      f.manual(true);
+      f.tick(60);
+      f.press('ArrowRight');
+      while (f.state().state === 'play') f.tick(5);
+      f.release('ArrowRight');
+      const atResult = f.state();
+      f.tick(Math.ceil((0.9 - atResult.stateT) * 60));
+      f.press('ArrowLeft'); f.release('ArrowLeft');
+      f.tick(1);
+      return { atResult, after: f.state() };
+    });
+    expect(s.atResult.state).toBe('result');
+    expect(s.atResult.asking).toBe(false);
+    expect(s.after.state).toBe('intro');
+    expect(s.after.level).toBe(1);
+  });
+});
+
+// a level that ends with no input at all asks first; the film-capture clock makes the countdown exact
+test.describe('still playing?', () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+  async function idleLevel(page: Page) {
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    await tap(page);
+    await waitState(page, 'intro');
+    await page.evaluate(() => {
+      const f = (window as any).__fog;
+      f.manual(true);
+      while (f.state().state !== 'result') f.tick(30);
+    });
+    const s = await st(page);
+    expect(s.state).toBe('result');
+    expect(s.asking).toBe(true);
+  }
+
+  test('nobody answers: back to attract after 10 s, not before', async ({ page }) => {
+    await idleLevel(page);
+    const t = (await st(page)).stateT;
+    expect(await page.evaluate(n => (window as any).__fog.tick(n), Math.floor((9.5 - t) * 60))).toBe('result');
+    expect(await page.evaluate(() => (window as any).__fog.tick(0.6 * 60))).toBe('attract');
+    expect((await st(page)).score).toBe(0);
+  });
+
+  test('any key continues the run where it was', async ({ page }) => {
+    await idleLevel(page);
+    await page.evaluate(() => (window as any).__fog.tick(5 * 60));
+    await tap(page, 'Space');                     // not an arrow: any key counts here
+    let s = await st(page);
+    expect(s.state).toBe('result');
+    expect(s.asking).toBe(false);
+    expect(await page.evaluate(() => (window as any).__fog.tick(8 * 60))).toBe('result');   // past the 10 s that would have reset
+    await page.evaluate(() => (window as any).__fog.tick(2));
+    await tap(page);
+    await page.evaluate(() => (window as any).__fog.tick(1));
+    s = await st(page);
+    expect(s.state).toBe('intro');
+    expect(s.level).toBe(1);
+  });
+
+  test('a fan who presses to start the level and is seen before moving is not asked', async ({ page }) => {
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    await tap(page);
+    await waitState(page, 'intro');
+    await page.evaluate(() => { const f = (window as any).__fog; f.manual(true); f.tick(60); });
+    await tap(page);                              // GO, then not a single arrow in play
+    expect((await st(page)).state).toBe('play');
+    const s = await page.evaluate(() => {
+      const f = (window as any).__fog;
+      while (f.state().state === 'play') f.tick(30);
+      return f.state();
+    });
+    expect(s.state).toBe('result');
+    expect(s.asking).toBe(false);
+    await page.evaluate(() => (window as any).__fog.tick(60));
+    await tap(page);
+    await page.evaluate(() => (window as any).__fog.tick(1));
+    expect((await st(page)).state).toBe('intro');
+  });
+});
+
+// a kiosk: Back stays in the game, and TODAY'S BEST survives the server going away
+test.describe('kiosk', () => {
+  test('browser Back does not leave the game', async ({ page }) => {
+    await page.goto('about:blank');
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    const url = page.url();
+    await tap(page);                              // the first press
+    await waitState(page, 'intro');
+    for (let i = 0; i < 2; i++) {
+      await page.evaluate(() => history.back()).catch(() => { /* the page left: checked below */ });
+      await page.waitForTimeout(500);
+      expect(page.url()).toBe(url);
+      expect(await page.evaluate(() => typeof (window as any).__fog)).toBe('object');
+    }
+    expect((await st(page)).state).not.toBe('loading');
+  });
+
+  test("with the server gone, TODAY'S BEST shows the last board it saw, marked offline", async ({ page }) => {
+    await page.addInitScript(() => {
+      const day = new Date().toISOString().slice(0, 10);
+      localStorage.setItem('fog-last-board', JSON.stringify({ day, at: Date.now(), scores: [{ initials: 'OFF', score: 777 }] }));
+    });
+    await page.route('**/api/scores', r => r.abort());
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    await page.waitForFunction(() => (window as any).__fog.state().offline);
+    expect((await st(page)).board).toBe(1);
   });
 });
 

@@ -1,13 +1,16 @@
-// Today's board for the game and the second monitor: the server's when it answers, else this device's own copy.
+// Today's board for the game and the second monitor: the server's when it answers, else the last one it gave today
+// with the runs this device signed since, marked offline.
 // A signed run waits in localStorage until the server has answered for it, so a booth that loses Wi-Fi sends it later, once.
 import { today } from './daily';
 
 export type Entry = { initials: string; score: number; at?: number };
+export type Board = { scores: Entry[]; offline: boolean };
 // what the server replays: today's three level ids and one record.ts input string per level
 export type SignedRun = { id: string; initials: string; levels: string[]; inputs: string[] };
 
 export const CHANNEL = 'fog-board';   // BroadcastChannel from the game window to a board on the same machine
 const OUTBOX = 'fog-outbox';
+const LAST_SEEN = 'fog-last-board';   // { day, at, scores }: the server's board when it last answered
 const RETRY_MS = 30000;
 const SIGN_WAIT_MS = 3000;   // the fan sees the board after this at most; a slow server gets the run later
 const LOCAL_KEPT = 50;
@@ -29,14 +32,33 @@ function addLocal(e: Entry) {
   channel?.postMessage(list.slice(0, 10));
 }
 
-export async function loadBoard(): Promise<Entry[]> {
+export async function loadBoard(): Promise<Board> {
+  let scores: Entry[];
   try {
     const r = await fetch('api/scores', { cache: 'no-store' });
     if (!r.ok) throw new Error();
-    return (await r.json()).scores;
+    scores = (await r.json()).scores;
   } catch {
-    return localBoard();
+    return { scores: offlineBoard(), offline: true };
   }
+  remember(scores);
+  return { scores, offline: false };
+}
+function remember(scores: Entry[]) {
+  try { localStorage.setItem(LAST_SEEN, JSON.stringify({ day: today(), at: Date.now(), scores })); } catch { /* storage full or blocked: keep the older copy */ }
+}
+// the last board the server gave today, with the runs this device signed after it
+function offlineBoard(): Entry[] {
+  let seen: { day?: string; at?: number; scores?: Entry[] } = {};
+  try { seen = JSON.parse(localStorage.getItem(LAST_SEEN) || '{}') ?? {}; } catch { /* unreadable: as if never seen */ }
+  if (seen.day !== today() || !Array.isArray(seen.scores)) return localBoard();
+  const since = localBoard().filter(e => (e.at ?? 0) > (seen.at ?? 0));
+  return [...seen.scores, ...since].sort(byScore).slice(0, 10);
+}
+// the operator's clear: this device's copies only
+export function clearDeviceBoard() {
+  localStorage.removeItem(localKey());
+  localStorage.removeItem(LAST_SEEN);
 }
 
 // the client's own score goes on this device's board only; the server keeps the score it replays
