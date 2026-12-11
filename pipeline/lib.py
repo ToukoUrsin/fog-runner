@@ -13,6 +13,7 @@ MAPN = 15000.0
 WC = 100.0         # walk-mask cell
 NWC = int(MAPN // WC)
 LOOK = 8           # steps of open floor compared on each side when a wall turns the light
+AROUND = 18        # steps looked across, on each side, for a way past a small wall blob (about 2 walk cells)
 C45 = math.sqrt(0.5)
 
 TOW = {'blue-turret-top-1': (981, 10441), 'blue-turret-top-2': (1512, 6699), 'blue-turret-top-3': (1169, 4287),
@@ -50,6 +51,7 @@ def move(P, H, st=SPEED / FPS):
     """One frame of movement for each row of P with unit heading H (or zero), as web/src/engine.ts slide() moves the light:
     the straight step; if a wall blocks it, the same step turned 45 degrees toward the side with more open floor, then the
     other turn; then the heading's axis parts; then, when one side is clearly more open, the axis parts of that turn;
+    then the step across toward the side whose way around a small blob is nearer (around_side), then its axis parts;
     else stay."""
     P = np.asarray(P, float); H = np.asarray(H, float)
     hx, hy = H[:, 0], H[:, 1]
@@ -67,7 +69,38 @@ def move(P, H, st=SPEED / FPS):
         Q = P + U * st
         take = ~done & allowed & ((U[:, 0] != 0) | (U[:, 1] != 0)) & walkable(Q)
         out[take] = Q[take]; done |= take
+    stuck = np.flatnonzero(~done)
+    if len(stuck):
+        out[stuck] = go_around(P[stuck], H[stuck], st)
     return out
+
+def go_around(P, H, st):
+    """Rows blocked every other way: the step straight across toward around_side, then its axis parts, else stay."""
+    s = around_side(P, H, st)
+    D = np.stack([-s * H[:, 1], s * H[:, 0]], 1)
+    zero = np.zeros(len(P))
+    out = P.copy(); done = s == 0
+    for U in (D, np.stack([D[:, 0], zero], 1), np.stack([zero, D[:, 1]], 1)):
+        Q = P + U * st
+        take = ~done & ((U[:, 0] != 0) | (U[:, 1] != 0)) & walkable(Q)
+        out[take] = Q[take]; done |= take
+    return out
+
+def around_side(P, H, st):
+    """Per row, the side (1 left, -1 right) whose way around is nearer: the first point straight across, over open floor,
+    from where the step along H is open, at most AROUND steps away; 0 if neither side has one; left wins a tie."""
+    best = np.full(len(P), AROUND + 1); side = np.zeros(len(P))
+    for s in (1, -1):
+        D = np.stack([-s * H[:, 1], s * H[:, 0]], 1)
+        found = np.full(len(P), AROUND + 1); run = np.ones(len(P), bool)
+        for k in range(1, AROUND + 1):
+            Q = P + D * st * k
+            run &= walkable(Q)
+            hit = run & (found > AROUND) & walkable(Q + H * st)
+            found[hit] = k
+        better = found < best
+        best[better] = found[better]; side[better] = s
+    return side
 
 def load_games(d='/tmp/ex'):
     return [pickle.load(open(f, 'rb')) for f in sorted(glob.glob(d + '/*.pkl'))]

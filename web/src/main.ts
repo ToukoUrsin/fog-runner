@@ -1,10 +1,11 @@
 import { LevelData, EventData, Run, Walk, FPS, RC, MAPN } from './engine';
-import { W, H, COL, FONT, Cam, Box, drawMap, drawWorld, drawFan, vignette, minimap, minimapBox, text, panel, setMap, setWalls, goalLabel, toScreen } from './render';
+import { W, H, COL, FONT, Cam, Box, drawMap, drawWorld, drawFan, drawBump, vignette, minimap, minimapBox, text, panel, setMap, setWalls, goalLabel, toScreen } from './render';
 import { sfx, unlock, startDrone, stopDrone } from './audio';
 import { Dir, PadInput, readPads } from './pad';
 import { touchDirs, touchEnd } from './touch';
 import { LEVELS_PER_RUN, pickLevels as pickDaily, today } from './daily';
 import { Recorder } from './record';
+import { Bump, nextBump } from './bump';
 import { Route, replayRoute } from './route';
 import { Entry, loadBoard, signRun, keepSending } from './scores';
 import { cacheForOffline } from './offline';
@@ -39,6 +40,7 @@ let initials = ['A', 'A', 'A']; let initPos = 0; let initChanged = false;
 let resultCam: Cam = { cx: 7500, cy: 7500, span: 15600 };
 // the unseen route the level search found, drawn green on the result screen (see routeToShow)
 let shownRoute: { route: Route; label: string; legend: string } | null = null;
+let bump: Bump | null = null;   // the last time a wall stopped the light (see bump.ts)
 let board: Entry[] = [];
 let lastRank = 0;
 const keys = new Set<Dir>();
@@ -91,6 +93,7 @@ function startLevel() {
   recorder = new Recorder();
   touched = false;
   shownRoute = null;
+  bump = null;
   cam = { cx: run.x, cy: run.y, span: 15600 };
   acc = 0;
   go('intro');
@@ -275,6 +278,8 @@ function update(dt: number) {
       const dx = (held('r') ? 1 : 0) - (held('l') ? 1 : 0), dy = (held('u') ? 1 : 0) - (held('d') ? 1 : 0);
       run.step(dx, dy);
       recorder.push(dx, dy);
+      const b = nextBump(bump, run.blocked, run.t, run.x, run.y, dx, dy);
+      if (b) { bump = b; sfx.bump(); }
     }
     sfx.danger(nearestMargin(run), dt);
     if (run.outcome) {
@@ -436,6 +441,7 @@ function drawPlay() {
   drawMap(g, cam);
   drawWorld(g, cam, r, t, { runner: [r.x, r.y], avoid: PLAY_HUD });
   drawFan(g, cam, r, r.x, r.y, t);
+  drawBump(g, cam, bump, t);
   const m = nearestMargin(r);
   vignette(g, Math.max(0, Math.min(1, 1 - m / 900)));
   hudLevel(L, clockAt(L, r.t));
@@ -583,6 +589,8 @@ if (TEST) {
     // film capture: freeze the wall clock, then advance n frames of 1/fps seconds and draw once
     manual: (on: boolean) => { manual = on; },
     tick: (n = 1, fps = 60) => { for (let i = 0; i < n; i++) update(1 / fps); draw(); return state; },
+    // look checks: point the camera at a map spot (map units) and draw once, with the clock frozen (manual)
+    view: (cx: number, cy: number, span: number) => { cam = { cx, cy, span }; draw(); },
     levels: () => pickLevels(),
     run: () => run,
   };

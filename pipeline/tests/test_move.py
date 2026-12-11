@@ -52,6 +52,44 @@ def test_standing_still_or_cornered_does_not_move():
     H = np.array([[0.0, 0.0], [-1.0, -1.0]]) / [[1], [np.sqrt(2)]]
     assert (lib.move(P, H) == P).all()
 
+def blob(i0, i1, j0, j1):
+    """The room with walk cells i0..i1 x j0..j1 (inclusive) blocked."""
+    return room(lambda i, j: ~((i >= i0) & (i <= i1) & (j >= j0) & (j <= j1)))
+
+def frames_past(w, start, x, frames):
+    """Frames of holding right until the light is past x (or -1); every frame on open floor, at most one step."""
+    lib.set_walk(w)
+    P = np.array([start], float); H = np.array([[1.0, 0.0]])
+    for f in range(1, frames + 1):
+        Q = lib.move(P, H)
+        assert lib.walkable(Q)[0]
+        assert np.hypot(*(Q[0] - P[0])) <= lib.SPEED / lib.FPS + 1e-9
+        P = Q
+        if P[0, 0] > x:
+            return f
+    return -1
+
+def test_head_on_into_a_one_cell_blob_goes_around_it():
+    w = blob(50, 50, 50, 50)                        # x, y 5000..5100; dead centre: both sides equally open
+    assert 0 < frames_past(w, (4995, 5050), 5000, 20)
+    assert 0 < frames_past(w, (4995, 5050), 5100, 40)
+
+def test_head_on_into_a_two_cell_blob_goes_around_it():
+    w = blob(50, 51, 50, 51)                        # x, y 5000..5200
+    assert 0 < frames_past(w, (4995, 5100), 5000, 20)
+    assert 0 < frames_past(w, (4995, 5100), 5200, 40)
+
+def test_diagonal_into_a_concave_corner_moves_along_the_open_axis():
+    w = room(lambda i, j: ~((i == 50) & (j >= 40) & (j <= 60)) & ~((j == 40) & (i >= 30) & (i <= 50)))   # corner at (5000, 4100)
+    p = hold(w, (4995, 4500), (1, -1), 20)
+    assert p[0] == 4995 and p[1] == pytest.approx(4500 - 20 * lib.SPEED / lib.FPS, abs=1e-6)
+    q = hold(w, (4995, 4500), (1, -1), 80)
+    assert lib.walkable(q[None])[0] and q[0] == 4995 and q[1] >= 4100
+
+def test_straight_into_a_long_wall_does_not_go_through():
+    p = hold(blob(50, 50, 30, 70), (4995, 5000), (1, 0), 200)   # x 5000..5100, y 3000..7100: no way around within reach
+    assert (p == [4995, 5000]).all()
+
 def test_every_row_moves_on_its_own():
     lib.set_walk(room(SLANTED))
     P = np.array([[5000.0, 3000.0], [6095.0, 3000.0]])

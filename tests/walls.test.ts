@@ -99,3 +99,36 @@ describe('wall outline', () => {
     }
   });
 });
+
+describe('small wall blobs', () => {
+  const area = (l: Loop) => Math.abs(l.reduce((s, p, i) => { const q = l[(i + 1) % l.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
+  // open floor with blocked cells (i0..i1) x (j0..j1), inclusive
+  function blobMask(i0: number, i1: number, j0: number, j1: number) {
+    const m = new Uint8Array(N * N).fill(1);
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) m[i * N + j] = 0;
+    return m;
+  }
+  const blobLoop = (loops: Loop[]) => loops.reduce((a, b) => (area(a) < area(b) ? a : b));
+
+  for (const [name, m, cells] of [['one cell', blobMask(5, 5, 5, 5), 1], ['two cells', blobMask(5, 6, 5, 5), 2], ['two by two', blobMask(5, 6, 5, 6), 4]] as const) {
+    it(`${name}: drawn about as big as what blocks, with rounded corners, and nothing else drawn as wall`, () => {
+      const loops = wallContours(m, N);
+      expect(loops.length).toBe(2);                      // the map's edge and the blob
+      const l = blobLoop(loops);
+      expect(area(l)).toBeGreaterThan(0.8 * cells);      // the plain contour of one cell is a diamond of half its area
+      expect(area(l)).toBeLessThanOrEqual(cells);
+      expect(maxTurnDeg(l)).toBeLessThan(75);
+      for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+        expect(drawnOpen(loops, [i + 0.5, j + 0.5]), `cell ${i},${j}`).toBe(m[i * N + j] === 1);
+      }
+    });
+  }
+
+  it('a blob whose box is not all wall keeps the smooth contour', () => {
+    const m = blobMask(5, 5, 5, 5); m[6 * N + 6] = 0;     // two cells touching at a corner only
+    const l = blobLoop(wallContours(m, N));
+    expect(area(l)).toBeLessThan(2);
+    expect(drawnOpen([l], [6.5, 5.5])).toBe(false);       // the open cells beside them stay outside the wall's outline
+    expect(drawnOpen([l], [5.5, 6.5])).toBe(false);
+  });
+});

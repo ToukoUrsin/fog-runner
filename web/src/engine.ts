@@ -13,6 +13,7 @@ export const MAPN = 15000;
 export const WC = 100;         // walk-mask cell
 export const NWC = 150;
 export const LOOK = 8;         // steps of open floor compared on each side when a wall turns the light
+export const AROUND = 18;      // steps looked across, on each side, for a way past a small wall blob (about 2 walk cells)
 
 export interface Sample { t: number; x: number; y: number }
 export interface PlayerData { name: string; team: 'ally' | 'enemy'; fan: boolean; samples: [number, number, number][]; alive: [number, boolean][] }
@@ -74,31 +75,67 @@ export class Walk {
 
 type Vec = [number, number];
 const C45 = Math.SQRT1_2;
+const ST = SPEED / FPS;
 
 // Where one frame of movement takes the light from (x, y) with arrows (dx, dy). pipeline/lib.py move() is the same rule.
 // The straight step; if a wall blocks it, the same step turned 45° toward the side with more open floor, then the other turn;
 // then the arrow's axis parts; then, when one side is clearly more open, the axis parts of that turn (so a single arrow
-// climbs a 45° staircase of walk cells); else the light stays.
+// climbs a 45° staircase of walk cells). When all of that is blocked (head-on into a small blob, where both sides look
+// equally open), the step across toward the side whose way around is nearer (aroundSide), then that step's axis parts;
+// a long wall has no way around within reach, so the light stays. Stateless: the side stepped toward only gets nearer,
+// so the choice holds frame after frame. One step a frame at most, never onto a blocked cell.
 export function slide(walk: Walk, x: number, y: number, dx: number, dy: number): Vec {
   const n = Math.hypot(dx, dy);
   if (n === 0) return [x, y];
-  const st = SPEED / FPS, hx = dx / n, hy = dy / n;
+  const h: Vec = [dx / n, dy / n];
+  const moved = firstOpen(walk, x, y, [h, ...wallTries(walk, x, y, h)]);
+  if (moved) return moved;
+  const s = aroundSide(walk, x, y, h);
+  if (!s) return [x, y];
+  const across: Vec = [-s * h[1], s * h[0]];
+  return firstOpen(walk, x, y, [across, [across[0], 0], [0, across[1]]]) ?? [x, y];
+}
+// the first of the unit directions whose step lands on open floor
+function firstOpen(walk: Walk, x: number, y: number, tries: Vec[]): Vec | null {
+  for (const [ux, uy] of tries) {
+    if (ux === 0 && uy === 0) continue;
+    if (walk.ok(x + ux * ST, y + uy * ST)) return [x + ux * ST, y + uy * ST];
+  }
+  return null;
+}
+// a wall in the way: the turns toward the more open side first, then the axis parts
+function wallTries(walk: Walk, x: number, y: number, h: Vec): Vec[] {
+  const [hx, hy] = h;
   const a: Vec = [hx * C45 - hy * C45, hx * C45 + hy * C45], b: Vec = [hx * C45 + hy * C45, -hx * C45 + hy * C45];
   const ga = openFloor(walk, x, y, [-hy, hx]), gb = openFloor(walk, x, y, [hy, -hx]);
   const [t1, t2] = gb > ga ? [b, a] : [a, b];
-  const tries: Vec[] = [[hx, hy], t1, t2, [hx, 0], [0, hy]];
+  const tries: Vec[] = [t1, t2, [hx, 0], [0, hy]];
   if (ga !== gb) tries.push([t1[0], 0], [0, t1[1]]);
-  for (const [ux, uy] of tries) {
-    if (ux === 0 && uy === 0) continue;
-    if (walk.ok(x + ux * st, y + uy * st)) return [x + ux * st, y + uy * st];
+  return tries;
+}
+// the side (1 left, -1 right) whose way around is nearer: the first point straight across, over open floor, from where
+// the step along h is open, at most AROUND steps away; 0 if neither side has one; the left side wins a tie
+function aroundSide(walk: Walk, x: number, y: number, h: Vec): number {
+  let best = AROUND + 1, side = 0;
+  for (const s of [1, -1]) {
+    const k = stepsAround(walk, x, y, h, [-s * h[1], s * h[0]], best - 1);
+    if (k < best) { best = k; side = s; }
   }
-  return [x, y];
+  return side;
+}
+// steps along d (1..most) to the first point from where the step along h is open; most + 1 if none or d hits a wall first
+function stepsAround(walk: Walk, x: number, y: number, h: Vec, d: Vec, most: number): number {
+  for (let k = 1; k <= most; k++) {
+    const qx = x + d[0] * ST * k, qy = y + d[1] * ST * k;
+    if (!walk.ok(qx, qy)) break;
+    if (walk.ok(qx + h[0] * ST, qy + h[1] * ST)) return k;
+  }
+  return most + 1;
 }
 // how many steps in a row are walkable from (x, y) along unit direction d, up to LOOK
 function openFloor(walk: Walk, x: number, y: number, d: Vec): number {
-  const st = SPEED / FPS;
   let k = 0;
-  while (k < LOOK && walk.ok(x + d[0] * st * (k + 1), y + d[1] * st * (k + 1))) k++;
+  while (k < LOOK && walk.ok(x + d[0] * ST * (k + 1), y + d[1] * ST * (k + 1))) k++;
   return k;
 }
 
@@ -116,6 +153,7 @@ export class Run {
   path: [number, number, number][] = [];
   best: number;        // closest distance to the goal so far
   moved = false;       // the light ever left its start
+  blocked = false;     // this frame an arrow was held and the light could not move at all
   L: LevelData;
   walk: Walk;
   constructor(L: LevelData, walk: Walk) {
@@ -148,7 +186,9 @@ export class Run {
   step(dx: number, dy: number) {
     if (this.outcome) return;
     const [nx, ny] = slide(this.walk, this.x, this.y, dx, dy);
-    if (nx !== this.x || ny !== this.y) this.moved = true;
+    const still = nx === this.x && ny === this.y;
+    if (!still) this.moved = true;
+    this.blocked = still && (dx !== 0 || dy !== 0);
     this.x = nx; this.y = ny;
     this.frame++;
     this.t = this.frame / FPS;
