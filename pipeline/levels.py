@@ -1,6 +1,7 @@
 """Finds real Cloud9 Kia moments in the public GRID LoL data and turns them into Fog Runner levels.
 Runs on drun. Inputs: /tmp/ex/*.pkl (extract.py on the 53 Cloud9 Kia series), out/foot50.npy, c9_series.csv, meta games.csv.
 Outputs: out/levels/*.json (small excerpts: ten players' samples inside one window), out/levels_numbers.json."""
+import pickle, sys
 import sys, os, json, math, csv, time
 import numpy as np
 from multiprocessing import Pool
@@ -262,8 +263,26 @@ if __name__ == '__main__':
         per[k] = per.get(k, 0) + 1; pick2.append(c)
     pick = pick2[:140] + [c for c in must if c not in pick2[:140]]
     print('finalists', len(pick), flush=True)
-    with Pool(4, initializer=init, initargs=(walk,)) as p:
-        fin = p.map(final_one, pick, chunksize=1)
+    # SHARD=k/n: this machine tunes every n-th finalist and saves them; MERGE=n: join the shards and export
+    shard, merge = os.environ.get('SHARD'), os.environ.get('MERGE')
+    if merge:
+        fin = []
+        for k in range(int(merge)):
+            fin += pickle.load(open(OUT + '/fin_%d.pkl' % k, 'rb'))
+        order = {(c['gid'], c['t0'], c['goal_kind'], c.get('dur')): i for i, c in enumerate(pick)}
+        fin.sort(key=lambda c: order.get((c['gid'], c['t0'], c['goal_kind'], c.get('dur')), 1e9))
+    else:
+        mine = pick if not shard else pick[int(shard.split('/')[0])::int(shard.split('/')[1])]
+        fin = []
+        with Pool(os.cpu_count() or 4, initializer=init, initargs=(walk,)) as p:
+            for c in p.imap(final_one, mine, chunksize=1):
+                fin.append(c)
+                if len(fin) % 5 == 0:
+                    print('final', len(fin), '/', len(mine), round(time.time() - t_start), flush=True)
+        if shard:
+            pickle.dump(fin, open(OUT + '/fin_%s.pkl' % shard.split('/')[0], 'wb'))
+            print('shard saved', shard, len(fin), round(time.time() - t_start), flush=True)
+            sys.exit(0)
     print('finals done', time.time() - t_start, flush=True)
     os.makedirs(OUT + '/levels', exist_ok=True)
     allout = []

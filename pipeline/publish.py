@@ -16,7 +16,8 @@ im = Image.fromarray((img * 255).astype(np.uint8), 'L').resize((1500, 1500), Ima
 soft = np.asarray(im.filter(ImageFilter.GaussianBlur(3)), np.float64) / 255
 wide = np.asarray(im.filter(ImageFilter.GaussianBlur(14)), np.float64) / 255
 v = np.clip(0.75 * soft + 0.55 * wide, 0, 1)
-stops = [(0.0, (3, 5, 10)), (0.12, (8, 26, 40)), (0.35, (14, 84, 104)), (0.6, (34, 190, 214)), (0.85, (150, 236, 250)), (1.0, (236, 252, 255))]
+# dark on purpose: the players, the red sight and the gold light must be the brightest things on screen
+stops = [(0.0, (3, 5, 10)), (0.15, (6, 16, 26)), (0.4, (9, 40, 54)), (0.65, (16, 78, 96)), (0.85, (30, 120, 140)), (1.0, (70, 170, 190))]
 rgb = np.zeros(v.shape + (3,))
 for (a, ca), (b, cb) in zip(stops, stops[1:]):
     m = (v >= a) & (v <= b)
@@ -39,8 +40,19 @@ for L in num['levels']:
     tier = 1 if 0.55 <= r <= 0.9 else 2 if 0.30 <= r < 0.55 else 3 if 0.08 <= r < 0.30 else 0
     if tier:
         chosen.append(dict(id=L['id'], tier=tier, title='%s G%d %s' % (L['teams'], L['game'], L['clock_start']), casual=r, kind=L['kind'], series=L['series']))
+def ship(lid):
+    """Copy one level into the game, dropping repeated event lines (GRID can report one objective twice)."""
+    L = json.load(open(OUT + '/levels/%s.json' % lid))
+    seen, ev = set(), []
+    for e in L['events']:
+        k = (e['t'], e['text'])
+        if k not in seen:
+            seen.add(k); ev.append(e)
+    L['events'] = ev
+    json.dump(L, open(WEB + '/levels/%s.json' % lid, 'w'), separators=(',', ':'))
+
 for c in chosen:
-    shutil.copy(OUT + '/levels/%s.json' % c['id'], WEB + '/levels/')
+    ship(c['id'])
 # the opening level is the real moment the film is about: 100 Thieves vs Cloud9 Kia, game 5, Blaber at 26:04
 # (FEATURED=<level id> overrides; else the hardest-but-fair level of that game 5)
 feat = [L for L in num['levels'] if L['series'] == '2825047' and L['game'] == 5 and L['stats']['oracle']['exact_start']
@@ -48,7 +60,7 @@ feat = [L for L in num['levels'] if L['series'] == '2825047' and L['game'] == 5 
 feat.sort(key=lambda L: abs(L['stats']['casual']['rate'] - 0.25))
 featured = os.environ.get('FEATURED') or (feat[0]['id'] if feat else None)
 if featured:
-    shutil.copy(OUT + '/levels/%s.json' % featured, WEB + '/levels/')
+    ship(featured)
     chosen = [c for c in chosen if c['id'] != featured]
 att = featured or (chosen[0]['id'] if chosen else None)
 json.dump(dict(levels=chosen, featured=featured, attract=att), open(WEB + '/index.json', 'w'), indent=1)

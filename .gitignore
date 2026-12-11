@@ -13,3 +13,4 @@ web/public/data/
 __pycache__/
 .env
 docs/junie-logs/*.raw.log
+shots/

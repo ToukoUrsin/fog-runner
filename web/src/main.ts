@@ -44,7 +44,7 @@ async function boot() {
   walk = new Walk(new Uint8Array(wb));
   const img = new Image(); img.src = 'data/map.png';
   await img.decode(); setMap(img);
-  await Promise.all([document.fonts.load('700 20px "Inter"'), document.fonts.load('500 20px "Plex Mono"')]).catch(() => {});
+  await Promise.all([document.fonts.load('600 20px "Inter"'), document.fonts.load('700 20px "Inter"'), document.fonts.load('500 20px "Plex Mono"')]).catch(() => {});
   const att = index.find(l => l.id === ix.attract) || index[0];
   attractRun = new Run(await loadLevel(att.id), walk);
   for (const l of index) loadLevel(l.id);   // warm the cache
@@ -302,6 +302,9 @@ function drawIntro() {
   drawFan(g, cam, r, r.x, r.y, stateT);
   vignette(g, 0);
   g.fillStyle = `rgba(3,5,10,${Math.max(0, 0.75 - stateT * 0.12).toFixed(3)})`; g.fillRect(0, 0, W, H);
+  const band = g.createLinearGradient(0, 130, 0, 460);
+  band.addColorStop(0, 'rgba(3,5,10,0)'); band.addColorStop(0.2, 'rgba(3,5,10,0.82)'); band.addColorStop(0.8, 'rgba(3,5,10,0.82)'); band.addColorStop(1, 'rgba(3,5,10,0)');
+  g.fillStyle = band; g.fillRect(0, 130, W, 330);
   const tier = ['', 'ROOKIE', 'PRO', 'THE REAL MOMENT'][Math.min(3, session!.i + 1)];
   text(g, `LEVEL ${session!.i + 1} / ${LEVELS_PER_RUN} · ${tier}`, W / 2, 210, 36, COL.goal, 800, 'center');
   text(g, `${L.teams} · Game ${L.game} · ${L.date}`, W / 2, 280, 44, COL.text, 800, 'center');
@@ -359,8 +362,21 @@ function drawResult() {
   // what really happened, as it happened
   panel(g, W - 640, 26, 612, 60 + Math.max(1, shown.length) * 44, 0.86);
   text(g, 'WHAT REALLY HAPPENED', W - 612, 66, 24, COL.goal, 800);
-  shown.slice(-9).forEach((e, i) => text(g, `${e.clock}  ${e.text}`, W - 612, 110 + i * 44, 24, e.kind === 'death' ? '#ff9aa5' : e.kind === 'objective' ? COL.gold : COL.text, 600, 'left'));
+  shown.slice(-9).forEach((e, i) => text(g, fitText(`${e.clock}  ${short(e.text)}`, 560, 24, 600), W - 612, 110 + i * 44, 24, e.kind === 'death' ? '#ff9aa5' : e.kind === 'objective' ? COL.gold : COL.text, 600, 'left'));
   if (tEnd >= L.dur + 45) text(g, `${L.winner} won the game at ${L.game_end}.`, W / 2, 1050, 30, COL.text, 700, 'center');
+}
+// "Loki caught by Quid, River, FBI, Eyla" -> "Loki caught by Quid and 3 more": one line at booth distance
+function short(s: string) {
+  const m = s.match(/^(.*? caught by )(.*)$/);
+  if (!m) return s;
+  const who = m[2].split(', ');
+  return who.length > 2 ? `${m[1]}${who[0]} and ${who.length - 1} more` : s;
+}
+function fitText(s: string, maxW: number, size: number, weight: number) {
+  g.font = `${weight} ${size}px ${FONT.ui}`;
+  if (g.measureText(s).width <= maxW) return s;
+  while (s.length > 4 && g.measureText(s + '…').width > maxW) s = s.slice(0, -1);
+  return s + '…';
 }
 function cross(x: number, y: number, col: string) {
   g.strokeStyle = col; g.lineWidth = 6; g.beginPath(); g.moveTo(x - 14, y - 14); g.lineTo(x + 14, y + 14); g.moveTo(x + 14, y - 14); g.lineTo(x - 14, y + 14); g.stroke();

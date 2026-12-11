@@ -91,7 +91,9 @@ export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: numb
   }
   // players
   const r = Math.max(7, 120 * s);
-  g.font = `600 ${Math.max(15, 22 * s / 0.135)}px ${FONT.ui}`; g.textAlign = 'center';
+  const fs = Math.max(15, 22 * s / 0.135);
+  g.font = `600 ${fs}px ${FONT.ui}`; g.textAlign = 'center';
+  const tags: { s: string; x: number; y: number }[] = [];
   for (const p of [...run.allies.map(a => ({ ...a, team: 'ally' })), ...run.enemies.map(e => ({ ...e, fan: false, team: 'enemy' }))]) {
     if (!p.tr.isAlive(t)) continue;
     const [px, py] = p.tr.at(t); if (Number.isNaN(px)) continue;
@@ -103,8 +105,28 @@ export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: numb
       g.beginPath(); g.arc(x, y, r * 1.5, 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
     }
     glowDot(g, x, y, r, col, 2.2);
-    if (labels) { g.fillStyle = 'rgba(240,246,255,0.92)'; g.fillText(p.name + (p.fan ? ' (real)' : ''), x, y - r - 10); }
+    if (labels) tags.push({ s: p.name + (p.fan ? ' (real)' : ''), x, y });
   }
+  if (labels) placeLabels(g, tags, r, fs);
+}
+
+// name tags that never sit on top of each other: try above, below, right, left; drop the tag if all four collide
+function placeLabels(g: CanvasRenderingContext2D, tags: { s: string; x: number; y: number }[], r: number, fs: number) {
+  const boxes: [number, number, number, number][] = [];
+  const hit = (b: [number, number, number, number]) => boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
+  g.lineJoin = 'round'; g.lineWidth = 4; g.strokeStyle = 'rgba(3,6,12,0.85)'; g.textAlign = 'left';
+  for (const t of tags) {
+    const w = g.measureText(t.s).width, h = fs;
+    const spots: [number, number][] = [[t.x - w / 2, t.y - r - 10], [t.x - w / 2, t.y + r + 8 + h], [t.x + r + 8, t.y + h / 3], [t.x - r - 8 - w, t.y + h / 3]];
+    for (const [lx, by] of spots) {
+      const b: [number, number, number, number] = [lx - 2, by - h, lx + w + 2, by + 4];
+      if (hit(b)) continue;
+      boxes.push(b);
+      g.strokeText(t.s, lx, by); g.fillStyle = 'rgba(240,246,255,0.92)'; g.fillText(t.s, lx, by);
+      break;
+    }
+  }
+  g.textAlign = 'center';
 }
 
 export function drawFan(g: CanvasRenderingContext2D, c: Cam, run: Run, x: number, y: number, t: number) {
