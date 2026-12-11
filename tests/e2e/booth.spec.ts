@@ -687,6 +687,29 @@ test.describe('touch', () => {
     expect(moved).toBe(true);
     expect(errors).toEqual([]);
   });
+
+  // the reviewer's hidden YOU: a thumb dragged right onto the runner leaves the knob's edge 80 CSS px off it
+  test('the stick knob never covers the runner', async ({ page }) => {
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    await page.touchscreen.tap(420, 200);
+    await waitState(page, 'intro', 5000);
+    await page.evaluate(() => { const f = (window as any).__fog; f.manual(true); f.tick(60); f.press('ArrowUp'); f.release('ArrowUp'); f.tick(1); });
+    expect((await st(page)).state).toBe('play');
+    const box = (await page.locator('#c').boundingBox())!;
+    const cdp = await page.context().newCDPSession(page);
+    const finger = (type: string, x: number, y: number) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] } as any);
+    const runner = await page.evaluate(() => { const f = (window as any).__fog, r = f.run(); return f.project(r.x, r.y) as [number, number]; });
+    const [rx, ry] = [box.x + runner[0] * box.width / 1920, box.y + runner[1] * box.height / 1080];
+    await finger('touchStart', rx + 60, ry + 40);   // the thumb goes down near the runner and slides onto it
+    await finger('touchMove', rx, ry);
+    const s = await page.evaluate(() => { const f = (window as any).__fog; f.tick(1); return f.stick(); });
+    await finger('touchEnd', rx, ry);
+    expect(s, 'the stick is drawn').not.toBeNull();
+    const knobEdgePx = (Math.hypot(s.knob[0] - s.runner[0], s.knob[1] - s.runner[1]) - 46) * box.width / 1920;
+    expect(knobEdgePx).toBeGreaterThanOrEqual(80 - 0.5);
+  });
 });
 
 test.describe('keyboard booth', () => {

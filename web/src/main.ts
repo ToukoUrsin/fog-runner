@@ -5,7 +5,7 @@ import { Slab, createSlab, PUCK_H } from './slab';
 import { sfx, unlock, startDrone, stopDrone } from './audio';
 import { Dir, PadInput, readPads } from './pad';
 import { Press, PressQueue, padPresses } from './presses';
-import { touchDirs, touchEnd, stickKnob } from './touch';
+import { touchDirs, touchEnd, stickKnob, keepClear } from './touch';
 import { LEVELS_PER_RUN, pickLevels as pickDaily, today } from './daily';
 import { Recorder } from './record';
 import { Bump, nextBump } from './bump';
@@ -689,7 +689,7 @@ function drawPlay() {
   hudAt(W / 2, H, () => text(g, `Reach the ${goalLabel(L)} unseen`, W / 2, 1052, 34, COL.goal, 800, 'center'), goalLift());
   hudAt(W, H, () => text(g, `LEVEL ${session!.i + 1}/${LEVELS_PER_RUN}   SCORE ${total()}`, W - 40, 1052, 26, COL.dim, 700, 'right', FONT.mono));
   if (hudMini) hudAt(0, H, () => minimap(g, r, t, r.x, r.y, MINI.x, MINI.y, MINI.size, hudLegend));
-  if (finger) drawStick(finger);
+  if (finger) drawStick(stickView(finger));
 }
 function hudTime(timeLeft: number, dur: number) {
   const left = Math.max(0, timeLeft);
@@ -699,17 +699,25 @@ function hudTime(timeLeft: number, dur: number) {
   g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(W - 330, 176, 302, 8);
   g.fillStyle = left < 10 ? COL.enemy : COL.goal; g.fillRect(W - 330, 176, 302 * left / dur, 8);
 }
-// the virtual stick under a steering finger: a ring where it went down, a knob under it (held on the ring)
-const STICK_RING = 110, STICK_KNOB = 46;
-function drawStick(f: { x0: number; y0: number; x: number; y: number }) {
-  const [cx, cy] = canvasAt(f.x0, f.y0), [fx, fy] = canvasAt(f.x, f.y);
-  const [kx, ky] = stickKnob(fx - cx, fy - cy, STICK_RING);
-  g.strokeStyle = 'rgba(255,214,102,0.7)'; g.lineWidth = 6;
-  g.beginPath(); g.arc(cx, cy, STICK_RING, 0, Math.PI * 2); g.stroke();
-  g.fillStyle = 'rgba(4,8,16,0.35)'; g.fill();
-  g.fillStyle = 'rgba(255,214,102,0.85)';
-  g.beginPath(); g.arc(cx + kx, cy + ky, STICK_KNOB, 0, Math.PI * 2); g.fill();
-  g.strokeStyle = COL.fan; g.lineWidth = 3; g.stroke();
+// the virtual stick under a steering finger: a ring where the thumb first touched, a semi-transparent knob under the
+// finger (held on the ring), its edge never within STICK_CLEAR_PX CSS px of the runner, so YOU stays in sight
+const STICK_RING = 110, STICK_KNOB = 46, STICK_CLEAR_PX = 80;
+type StickView = { ring: [number, number]; knob: [number, number]; runner: [number, number]; clear: number };
+function stickView(f: { x0: number; y0: number; x: number; y: number }): StickView {
+  const ring = canvasAt(f.x0, f.y0), [fx, fy] = canvasAt(f.x, f.y);
+  const [kx, ky] = stickKnob(fx - ring[0], fy - ring[1], STICK_RING);
+  const r = run!;
+  const runner = slab ? onSlab(r.x, r.y, 0) : toScreen(cam, r.x, r.y);
+  const clear = STICK_CLEAR_PX * W / cv.getBoundingClientRect().width + STICK_KNOB;
+  return { ring, knob: keepClear([ring[0] + kx, ring[1] + ky], runner, clear, ring), runner, clear };
+}
+function drawStick(s: StickView) {
+  g.strokeStyle = 'rgba(255,214,102,0.5)'; g.lineWidth = 6;
+  g.beginPath(); g.arc(s.ring[0], s.ring[1], STICK_RING, 0, Math.PI * 2); g.stroke();
+  g.fillStyle = 'rgba(4,8,16,0.25)'; g.fill();
+  g.fillStyle = 'rgba(255,214,102,0.45)';
+  g.beginPath(); g.arc(s.knob[0], s.knob[1], STICK_KNOB, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = 'rgba(255,214,102,0.7)'; g.lineWidth = 3; g.stroke();
 }
 // page pixels to the 1920x1080 canvas
 function canvasAt(px: number, py: number): [number, number] {
@@ -867,6 +875,8 @@ if (TEST) {
     slab: () => !!slab,
     // TODAY'S BOARD as the game holds it, "INI score" per row
     boardList: () => board.map(b => `${b.initials} ${b.score}`),
+    // the touch stick as drawn (canvas units): ring centre, knob centre, the runner and the clearance kept from it
+    stick: () => (finger && run && state === 'play' ? stickView(finger) : null),
     // a slow device: busy work every frame, with the speed guard on; and the flat view's resolution step
     slow: (ms: number) => { busyMs = ms; watching = true; },
     resStep: () => resStep,

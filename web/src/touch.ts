@@ -27,3 +27,16 @@ export function stickKnob(dx: number, dy: number, ring: number): [number, number
   if (!Number.isFinite(d)) return [0, 0];
   return d > ring ? [dx * ring / d, dy * ring / d] : [dx, dy];
 }
+
+// a point pushed out to at least `min` from `keep` (the runner), straight away from it; a point right on it goes
+// toward `toward` (where the thumb first touched), else straight down, where thumbs are
+export function keepClear(p: [number, number], keep: [number, number], min: number, toward: [number, number]): [number, number] {
+  const d = Math.hypot(p[0] - keep[0], p[1] - keep[1]);
+  if (!(d < min)) return p;
+  const [ux, uy] = d > 1e-6 ? [(p[0] - keep[0]) / d, (p[1] - keep[1]) / d] : awayFrom(keep, toward);
+  return [keep[0] + ux * min, keep[1] + uy * min];
+}
+function awayFrom(keep: [number, number], toward: [number, number]): [number, number] {
+  const d = Math.hypot(toward[0] - keep[0], toward[1] - keep[1]);
+  return d > 1e-6 ? [(toward[0] - keep[0]) / d, (toward[1] - keep[1]) / d] : [0, 1];
+}
