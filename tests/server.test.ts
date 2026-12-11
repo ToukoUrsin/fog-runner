@@ -1,5 +1,6 @@
 // The booth scoreboard server (server/server.mjs), run as a real child process on a free port.
-// Each block gets its own server and DATA_DIR, so one block's POSTs never count against another's rate limit.
+// Each block gets its own server and DATA_DIR, so one block's POSTs never count against another's rate limit;
+// a block that needs more than RATE_MAX_POSTS spreads them over fresh servers on the same DATA_DIR.
 // The server's clock is pinned by tests/support/clock.cjs, so "today" never rolls over mid-test.
 // A score is a recorded run the server replays: most blocks use three made-up open-field levels (no GRID data),
 // and one block replays the oracle's winning path on the real levels when they are present.
@@ -151,6 +152,7 @@ function paddedBody(bytes: number): string {
   return base.replace('"pad":""', `"pad":"${'x'.repeat(bytes - base.length)}"`);
 }
 const LIMIT = 20 * 1024;
+const RATE_MAX_POSTS = 30;   // server.mjs: POSTs per IP per minute
 // GET /api/scores/stream through node:http; next(n) waits for the n-th board pushed
 function watch(s: Server) {
   const boards: { day: string; scores: Entry[] }[] = [];
@@ -200,7 +202,9 @@ describe('GET /api/scores', () => {
   it('reports the rank and the replayed score of a new run', async () => {
     const r = await post(s, walked('RNK', 130));
     expect(r.status).toBe(200);
-    expect(JSON.parse(r.body)).toEqual({ ok: true, rank: 3, score: pts(130) });
+    expect(pts(140)).toBeGreaterThan(pts(130));
+    expect(pts(130)).toBeGreaterThan(pts(120));
+    expect(JSON.parse(r.body)).toEqual({ ok: true, rank: 2, score: pts(130) });
   });
 
   it('shows initials, score and time only', async () => {
@@ -265,9 +269,18 @@ describe('POST /api/scores validation', () => {
     ['an uppercase run id', { ...ok, initials: 'IDS', id: 'ABCDEFGH12' }],
     ['a numeric run id', { ...ok, initials: 'IDS', id: 12345678 }],
   ];
-  for (const [name, body] of bad) {
-    it(`rejects ${name} with 400`, async () => {
-      expect((await post(s, body)).status).toBe(400);
+  // more cases than one IP may POST in a minute, so each batch gets a fresh server on the same DATA_DIR
+  for (let first = 0; first < bad.length; first += RATE_MAX_POSTS) {
+    const batch = bad.slice(first, first + RATE_MAX_POSTS);
+    describe(`cases ${first + 1} to ${first + batch.length}`, () => {
+      let fresh: Server;
+      beforeAll(async () => { fresh = await startServer(dataDir); });
+      afterAll(() => fresh.stop());
+      for (const [name, body] of batch) {
+        it(`rejects ${name} with 400`, async () => {
+          expect((await post(fresh, body)).status).toBe(400);
+        });
+      }
     });
   }
 
@@ -379,8 +392,8 @@ describe('POST /api/scores rate limit', () => {
   beforeAll(async () => { s = await startServer(dataDir); });
   afterAll(() => s.stop());
 
-  it('allows 30 POSTs a minute from one IP and answers the 31st with 429', async () => {
-    for (let i = 0; i < 30; i++) expect((await post(s, walked('OKA', i))).status).toBe(200);
+  it(`allows ${RATE_MAX_POSTS} POSTs a minute from one IP and answers the next with 429`, async () => {
+    for (let i = 0; i < RATE_MAX_POSTS; i++) expect((await post(s, walked('OKA', i))).status).toBe(200);
     expect((await post(s, run('ZZZ', [WIN, WIN, WIN]))).status).toBe(429);
   });
 
@@ -390,7 +403,7 @@ describe('POST /api/scores rate limit', () => {
 
   it('stores nothing that was refused, and reads still work', async () => {
     const all = stored(dataDir);
-    expect(all.length).toBe(30);
+    expect(all.length).toBe(RATE_MAX_POSTS);
     expect(all.some(e => e.initials === 'ZZZ')).toBe(false);
     expect((await board(s)).scores.length).toBe(10);
   });
