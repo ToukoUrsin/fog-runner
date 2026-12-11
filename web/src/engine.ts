@@ -100,7 +100,8 @@ export function slide(walk: Walk, x: number, y: number, dx: number, dy: number, 
   const h: Vec = [dx / n, dy / n];
   if (walk.ok(x + h[0] * ST, y + h[1] * ST)) return [x + h[0] * ST, y + h[1] * ST, NONE];
   const t = turns(walk, x, y, h);
-  const ahead = firstOpen(walk, x, y, [t.near, t.far, [h[0], 0], [0, h[1]]].filter(u => dot(u, was) >= 0) as Vec[]);
+  const tries: Vec[] = [t.near, t.far, [h[0], 0], [0, h[1]]];
+  const ahead = firstOpen(walk, x, y, tries.filter(u => dot(u, was) >= 0));
   if (ahead) return [ahead[0], ahead[1], was];
   const w = around(walk, x, y, h, was);
   const parts = !w || w.a === h ? turnParts(t, h, w?.d ?? NONE) : [];
