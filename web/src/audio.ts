@@ -55,6 +55,7 @@ export const sfx = {
   timeout() { tone(220, 0.5, 'square', 0.08, 0, 110); },
   reveal() { tone(196, 1.2, 'sine', 0.12); tone(294, 1.2, 'sine', 0.08, 0.05); },
   event() { tone(1175, 0.06, 'square', 0.05); },
+  bump() { tone(140, 0.09, 'triangle', 0.14, 0, 90); noise(0.06, 0.12, 900); },
   // heartbeat: called every frame with the distance margin to the nearest sight edge (units, >0 = outside)
   danger(margin: number, dt: number) {
     if (!ctx) return;

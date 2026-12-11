@@ -117,6 +117,56 @@ describe('walls', () => {
   });
 });
 
+// pipeline/tests/test_move.py holds the same arrows into the same blobs, corner and wall through lib.move
+describe('small blobs and corners never stick', () => {
+  // blocked cells i0..i1 x j0..j1 (inclusive) inside the open room
+  const blob = (i0: number, i1: number, j0: number, j1: number) => room((i, j) => !(i >= i0 && i <= i1 && j >= j0 && j <= j1));
+  // frames until the light is past x (or -1), checking every frame that it is on open floor and moved at most one step
+  function framesPast(w: Walk, start: [number, number], x: number, frames: number) {
+    const r = new Run(level(start, [7500, 7500], 60), w);
+    for (let f = 1; f <= frames; f++) {
+      const [px, py] = [r.x, r.y];
+      r.step(1, 0);
+      expect(w.ok(r.x, r.y)).toBe(true);
+      expect(Math.hypot(r.x - px, r.y - py)).toBeLessThanOrEqual(345 / 30 + 1e-9);
+      if (r.x > x) return f;
+    }
+    return -1;
+  }
+
+  it('head on into a 1-cell blob: around it within 20 frames', () => {
+    const w = blob(50, 50, 50, 50);                  // x, y 5000..5100
+    const f = framesPast(w, [4995, 5050], 5000, 20); // dead centre: both sides equally open
+    expect(f).toBeGreaterThan(0);
+    expect(framesPast(w, [4995, 5050], 5100, 40)).toBeGreaterThan(0);
+  });
+
+  it('head on into a 2-cell blob: around it within 20 frames', () => {
+    const w = blob(50, 51, 50, 51);                  // x, y 5000..5200
+    expect(framesPast(w, [4995, 5100], 5000, 20)).toBeGreaterThan(0);
+    expect(framesPast(w, [4995, 5100], 5200, 40)).toBeGreaterThan(0);
+  });
+
+  it('down+right into a concave corner moves along the open axis, then stops in the corner', () => {
+    const w = room((i, j) => !(i === 50 && j >= 40 && j <= 60) && !(j === 40 && i >= 30 && i <= 50));   // inner corner at (5000, 4100)
+    const r = new Run(level([4995, 4500], [2500, 7500], 60), w);
+    hold(r, 1, -1, 20);
+    expect(r.x).toBe(4995);
+    expect(r.y).toBeCloseTo(4500 - 20 * 345 / 30, 6);
+    hold(r, 1, -1, 60);
+    expect(w.ok(r.x, r.y)).toBe(true);
+    expect(r.x).toBe(4995);
+    expect(r.y).toBeGreaterThanOrEqual(4100);
+  });
+
+  it('straight into a long wall does not move through it', () => {
+    const w = blob(50, 50, 30, 70);                  // x 5000..5100, y 3000..7100: no way around within reach
+    const r = new Run(level([4995, 5000], [7500, 5000], 60), w);
+    hold(r, 1, 0, 200);
+    expect([r.x, r.y]).toEqual([4995, 5000]);
+  });
+});
+
 describe('scoring', () => {
   const open = room();
 

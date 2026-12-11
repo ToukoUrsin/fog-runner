@@ -4,22 +4,43 @@
 // edge, and corners are cut by at most about a quarter of a cell, so the outline stays within half a cell of the mask.
 // Units: walk cells, x right, y up; cell (i, j) covers [i, i + 1] x [j, j + 1]; m[i * n + j] === 1 is open floor.
 // Outside the n x n mask counts as blocked, so every loop is closed. Loops are unoriented: fill them even-odd.
+// A small blob (a wall or a pocket of floor, at most BLOB cells each way, all its cells alike) is outlined along its own
+// cells with rounded corners instead: the bilinear contour of one cell is a diamond half its size, and the smoothing
+// shrinks it further, so a small wall would be drawn smaller than what stops the light.
 
 export type Pt = [number, number];
 export type Loop = Pt[];
 
 const ISO = 0.5;
+const BLOB = 2;
 
 export function wallContours(m: ArrayLike<number>, n: number, k = 4, passes = 2): Loop[] {
   const grid = upsample(m, n, k);
-  return marchingSquares(grid, k).map(l => chaikin(l, passes));
+  return marchingSquares(grid, k).map(l => chaikin(smallBlob(m, n, l) ?? l, passes));
+}
+
+const cellAt = (m: ArrayLike<number>, n: number, i: number, j: number) => (i >= 0 && i < n && j >= 0 && j < n && m[i * n + j] === 1 ? 1 : 0);
+
+// the outline of the cells a small loop goes around, or null if the loop is larger or its cells are not all alike
+function smallBlob(m: ArrayLike<number>, n: number, l: Loop): Loop | null {
+  const [i0, i1] = cellSpan(l.map(p => p[0])), [j0, j1] = cellSpan(l.map(p => p[1]));
+  if (i1 - i0 < 1 || i1 - i0 > BLOB || j1 - j0 < 1 || j1 - j0 > BLOB) return null;
+  const v = cellAt(m, n, i0, j0);
+  for (let i = i0; i < i1; i++) for (let j = j0; j < j1; j++) if (cellAt(m, n, i, j) !== v) return null;
+  return [[i0, j0], [i1, j0], [i1, j1], [i0, j1]];
+}
+// the whole cell edges a set of coordinates runs between; [0, -1] if it does not start and end on cell edges
+function cellSpan(v: number[]): [number, number] {
+  const lo = Math.min(...v), hi = Math.max(...v);
+  const a = Math.round(lo), b = Math.round(hi);
+  return Math.abs(lo - a) < 1e-6 && Math.abs(hi - b) < 1e-6 ? [a, b] : [0, -1];
 }
 
 interface Grid { v: Float32Array; size: number }   // size x size nodes, node (a, b) at (-0.5 + a / k, -0.5 + b / k)
 
 // node values: bilinear between the cell centres, with a ring of blocked cells around the mask
 function upsample(m: ArrayLike<number>, n: number, k: number): Grid {
-  const cell = (i: number, j: number) => (i >= 0 && i < n && j >= 0 && j < n && m[i * n + j] === 1 ? 1 : 0);
+  const cell = (i: number, j: number) => cellAt(m, n, i, j);
   const size = (n + 1) * k + 1;
   const v = new Float32Array(size * size);
   for (let a = 0; a < size; a++) {

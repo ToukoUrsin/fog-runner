@@ -1,5 +1,6 @@
 import { LevelData, Run, RC, RT, MAPN, GOALR, NWC } from './engine';
 import { wallContours, Loop } from './walls';
+import { Bump, bumpAge } from './bump';
 
 export const W = 1920, H = 1080;
 export const COL = {
@@ -21,27 +22,35 @@ export function goalLabel(L: LevelData) {
   return L.goal[1] > 7500 ? 'NORTH PIT' : 'SOUTH PIT';
 }
 
-let mapImg: HTMLImageElement | null = null;
-export function setMap(img: HTMLImageElement) { mapImg = img; }
-
-// Walls look drawn: a smooth outline of walk.bin (walls.ts, within half a cell of the mask that really blocks the light),
-// filled darker than the floor, a soft inner shadow along the edge and a thin faint light line.
-// Built once (m[i * NWC + j], i = x cell, j = y cell, y up), drawn over the map like the map image and on the minimap.
+// One wall look: every area that blocks the light is the smooth outline of walk.bin (walls.ts, within half a cell of the
+// mask that really blocks it, small blobs included), one solid fill, a soft inner shadow and a thin light edge.
+// The floor is the footprint art (map.png, the worn paths where pros walked) lifted to at least FLOOR, so no floor
+// detail is ever as dark as a wall and none of it has an outline. Built once into one layer (m[i * NWC + j], i = x cell,
+// j = y cell, y up) when both the art and the mask are in; the map and the minimap both draw that layer.
 const WALL_PX = 12;   // layer pixels per walk cell
-let wallLayer: HTMLCanvasElement | null = null;
-export function setWalls(m: Uint8Array) {
+export const WALL = '#010205', FLOOR = '#0d1e29';
+let mapImg: HTMLImageElement | null = null, walkMask: Uint8Array | null = null;
+let mapLayer: HTMLCanvasElement | null = null;
+export function setMap(img: HTMLImageElement) { mapImg = img; buildMapLayer(); }
+export function setWalls(m: Uint8Array) { walkMask = m; buildMapLayer(); }
+function buildMapLayer() {
+  if (!mapImg || !walkMask) return;
   const side = NWC * WALL_PX;
   const c = document.createElement('canvas');
   c.width = c.height = side;
   const w = c.getContext('2d')!;
-  const floor = loopsPath(wallContours(m, NWC), side);
+  const floor = loopsPath(wallContours(walkMask, NWC), side);
   const walls = new Path2D();
   walls.rect(0, 0, side, side); walls.addPath(floor);
-  w.fillStyle = 'rgba(2,4,9,0.55)'; w.fill(walls, 'evenodd');
+  w.fillStyle = FLOOR; w.fillRect(0, 0, side, side);
+  w.globalCompositeOperation = 'lighten'; w.drawImage(mapImg, 0, 0, side, side);
+  w.globalCompositeOperation = 'source-over';
+  w.fillStyle = WALL; w.fill(walls, 'evenodd');
   innerShadow(w, walls, floor);
-  w.strokeStyle = 'rgba(205,225,255,0.3)'; w.lineWidth = 1.5; w.lineJoin = 'round'; w.stroke(floor);
-  wallLayer = c;
+  w.strokeStyle = 'rgba(205,225,255,0.4)'; w.lineWidth = 2; w.lineJoin = 'round'; w.stroke(floor);
+  mapLayer = c;
 }
+const mapArt = () => mapLayer ?? mapImg;
 // loops in walk cells (y up) to layer pixels (y down)
 function loopsPath(loops: Loop[], side: number) {
   const p = new Path2D();
@@ -62,13 +71,13 @@ function innerShadow(w: CanvasRenderingContext2D, walls: Path2D, floor: Path2D) 
 
 export function drawMap(g: CanvasRenderingContext2D, c: Cam, alpha = 1) {
   g.fillStyle = COL.bg; g.fillRect(0, 0, W, H);
-  if (!mapImg) return;
+  const art = mapArt();
+  if (!art) return;
   const [x0, y0] = toScreen(c, 0, MAPN);
   const s = H / c.span;
   g.globalAlpha = alpha;
   g.imageSmoothingEnabled = true;
-  g.drawImage(mapImg, x0, y0, MAPN * s, MAPN * s);
-  if (wallLayer) g.drawImage(wallLayer, x0, y0, MAPN * s, MAPN * s);
+  g.drawImage(art, x0, y0, MAPN * s, MAPN * s);
   g.globalAlpha = 1;
 }
 
@@ -195,6 +204,16 @@ function placeLabels(g: CanvasRenderingContext2D, tags: { s: string; x: number; 
   g.textAlign = 'center';
 }
 
+// the wall stopped the light: a light ring at the contact point that grows and fades out
+export function drawBump(g: CanvasRenderingContext2D, c: Cam, b: Bump | null, t: number) {
+  const k = bumpAge(b, t);
+  if (k < 0) return;
+  const [x, y] = toScreen(c, b!.x, b!.y);
+  const s = H / c.span;
+  g.strokeStyle = `rgba(235,242,255,${(0.9 * (1 - k)).toFixed(3)})`; g.lineWidth = 5 - 3 * k;
+  g.beginPath(); g.arc(x, y, Math.max(14, 90 * s) + Math.max(26, 260 * s) * k, 0, Math.PI * 2); g.stroke();
+}
+
 export function drawFan(g: CanvasRenderingContext2D, c: Cam, run: Run, x: number, y: number, t: number) {
   const s = H / c.span;
   // trail
@@ -232,8 +251,8 @@ export function minimap(g: CanvasRenderingContext2D, run: Run, t: number, fx: nu
   const [bx0, by0, bx1, by1] = minimapBox(x0, y0, size);
   g.fillStyle = 'rgba(3,6,12,0.86)'; g.fillRect(bx0, by0, bx1 - bx0, by1 - by0);
   g.strokeStyle = 'rgba(160,190,255,0.35)'; g.lineWidth = 1.5; g.strokeRect(bx0, by0, bx1 - bx0, by1 - by0);
-  if (mapImg) { g.globalAlpha = 0.85; g.drawImage(mapImg, x0, y0, size, size); g.globalAlpha = 1; }
-  if (wallLayer) g.drawImage(wallLayer, x0, y0, size, size);
+  const art = mapArt();
+  if (art) { g.globalAlpha = 0.85; g.drawImage(art, x0, y0, size, size); g.globalAlpha = 1; }
   legend(g, x0, y0 + size, size);
   const m = (x: number, y: number): [number, number] => [x0 + x / MAPN * size, y0 + (1 - y / MAPN) * size];
   const [gx, gy] = m(run.L.goal[0], run.L.goal[1]);
