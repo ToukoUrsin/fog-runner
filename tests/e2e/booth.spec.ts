@@ -561,6 +561,49 @@ test.describe('keyboard booth', () => {
   });
 });
 
+// a phone held sideways at 844x390: every word over the map stays inside the screen with a margin, no two overlap,
+// tags stay off the HUD, and the HUD is drawn smaller so it covers less of the map
+test.describe('phone landscape', () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+  test.use({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+  const overlap = (a: number[], b: number[]) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+
+  async function checkWords(page: Page, screen: string) {
+    const cssW = (await page.locator('#c').boundingBox())!.width;
+    const margin = 8 * 1920 / cssW - 0.5;   // 8 CSS px, in canvas units
+    const { words, hud } = await page.evaluate(() => (window as any).__fog.labels());
+    expect(words.length, `${screen}: words drawn`).toBeGreaterThan(0);
+    for (const w of words) {
+      const [x0, y0, x1, y1] = w.box;
+      expect(x0 >= margin && y0 >= margin && x1 <= 1920 - margin && y1 <= 1080 - margin, `${screen}: "${w.s}" inside the screen`).toBe(true);
+    }
+    words.forEach((a: any, i: number) => words.forEach((b: any, j: number) => {
+      if (i < j) expect(overlap(a.box, b.box), `${screen}: "${a.s}" and "${b.s}" overlap`).toBe(false);
+    }));
+    if (screen === 'play') {
+      for (const w of words.filter((w: any) => w.s !== 'YOU')) for (const b of hud) expect(overlap(w.box, b), `"${w.s}" on the HUD`).toBe(false);
+      expect(hud[0][2], 'the level panel is smaller than on the booth screen').toBeLessThan(668);
+    }
+  }
+
+  test('labels and HUD fit the screen on the intro card and at the start of play', async ({ page }, info) => {
+    const errors: string[] = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    await page.touchscreen.tap(420, 200);
+    await waitState(page, 'intro', 5000);
+    await page.evaluate(() => { const f = (window as any).__fog; f.manual(true); f.tick(60); });
+    await checkWords(page, 'intro');
+    await page.screenshot({ path: info.outputPath('intro-844x390.png') });
+    await page.evaluate(() => { const f = (window as any).__fog; f.press('ArrowUp'); f.release('ArrowUp'); f.tick(30); });
+    expect((await st(page)).state).toBe('play');
+    await checkWords(page, 'play');
+    await page.screenshot({ path: info.outputPath('play-844x390.png') });
+    expect(errors).toEqual([]);
+  });
+});
+
 test.describe('portrait phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   test('asks to turn the phone sideways', async ({ page }) => {

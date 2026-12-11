@@ -1,5 +1,6 @@
 import { LevelData, EventData, Run, Walk, FPS, RC, MAPN } from './engine';
-import { W, H, COL, FONT, Cam, Box, Project, drawMap, drawWorld, drawFan, drawBump, drawSlabLabels, drawSlabYou, vignette, minimap, minimapBox, text, panel, setMap, setWalls, floorLayerCanvas, goalLabel, toScreen, wrapText, fitSize } from './render';
+import { W, H, COL, FONT, Cam, Box, Project, drawMap, drawWorld, drawFan, drawBump, drawSlabLabels, drawSlabYou, vignette, minimap, minimapBox, text, panel, setMap, setWalls, floorLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels } from './render';
+import { hudScale, scaleBox, edgeMargin } from './hud';
 import { Slab, createSlab, PUCK_H } from './slab';
 import { sfx, unlock, startDrone, stopDrone } from './audio';
 import { Dir, PadInput, readPads } from './pad';
@@ -552,7 +553,7 @@ function drawIntro() {
   const r = run!; const L = r.L;
   if (slab) {
     drawSlab(cam, SLAB_TILT, 0, r, 0, stateT > 1.5, [r.x, r.y], stateT);
-    drawSlabLabels(g, onSlab, H / cam.span, r, 0, PUCK_H, [INTRO_BAND, INTRO_PROMPT]);
+    drawSlabLabels(g, onSlab, H / cam.span, r, 0, PUCK_H, [INTRO_BAND, INTRO_PROMPT], [r.x, r.y]);
     drawSlabYou(g, onSlab, H / cam.span, r.x, r.y);
   } else {
     drawMap(g, cam);
@@ -572,40 +573,55 @@ function drawIntro() {
   const n = Math.max(1, Math.min(3, Math.ceil(INTRO_S - stateT)));
   text(g, `GO IN ${n} · ${cue('or press an arrow key', 'or press A', 'or tap')}`, W / 2, 980, 40, COL.gold, 800, 'center');
 }
-// HUD panels, the minimap with its legend, and the bottom lines: name tags stay off them
+// HUD panels, the minimap with its legend, and the bottom lines, each with the screen corner or edge it shrinks
+// toward on a short screen (hud.ts); name tags stay off them
 const MINI = { x: 40, y: H - 400, size: 220 };
-const PLAY_HUD: Box[] = [
-  [28, 26, 668, 176], [W - 330, 26, W - 28, 184],
-  minimapBox(MINI.x, MINI.y, MINI.size),
-  [W / 2 - 380, 1014, W / 2 + 380, 1064], [W - 600, 1020, W - 30, 1062],
+const HUD_PARTS: { box: Box; at: [number, number] }[] = [
+  { box: [28, 26, 668, 176], at: [0, 0] },
+  { box: [W - 330, 26, W - 28, 184], at: [W, 0] },
+  { box: minimapBox(MINI.x, MINI.y, MINI.size), at: [0, H] },
+  { box: [W / 2 - 380, 1014, W / 2 + 380, 1064], at: [W / 2, H] },
+  { box: [W - 600, 1020, W - 30, 1062], at: [W, H] },
 ];
+let hudK = 1;   // the play HUD's scale, from the canvas's height on screen (fit)
+function playHud(): Box[] { return HUD_PARTS.map(p => scaleBox(p.box, p.at[0], p.at[1], hudK)); }
+// draw one HUD part scaled by hudK toward its corner or edge (ax, ay)
+function hudAt(ax: number, ay: number, drawPart: () => void) {
+  g.save(); g.translate(ax, ay); g.scale(hudK, hudK); g.translate(-ax, -ay);
+  drawPart();
+  g.restore();
+}
 function drawPlay() {
   const r = run!; const L = r.L;
   const t = r.t + Math.min(acc, 1 / FPS);
+  const hud = playHud();
   if (slab) {
     drawSlab(cam, SLAB_TILT, 0, r, t, true, [r.x, r.y], t);
-    drawSlabLabels(g, onSlab, H / cam.span, r, t, PUCK_H, PLAY_HUD);
+    drawSlabLabels(g, onSlab, H / cam.span, r, t, PUCK_H, hud, [r.x, r.y]);
     drawSlabYou(g, onSlab, H / cam.span, r.x, r.y);
     drawBump(g, cam, bump, t, onSlab);
   } else {
     drawMap(g, cam);
-    drawWorld(g, cam, r, t, { runner: [r.x, r.y], avoid: PLAY_HUD });
+    drawWorld(g, cam, r, t, { runner: [r.x, r.y], avoid: hud });
     drawFan(g, cam, r, r.x, r.y, t);
     drawBump(g, cam, bump, t);
   }
   const m = nearestMargin(r);
   vignette(g, Math.max(0, Math.min(1, 1 - m / 900)));
-  hudLevel(L, clockAt(L, r.t));
-  const left = Math.max(0, L.dur - r.t);
+  hudAt(0, 0, () => hudLevel(L, clockAt(L, r.t)));
+  hudAt(W, 0, () => hudTime(L.dur - r.t, L.dur));
+  hudAt(W / 2, H, () => text(g, `Reach the ${goalLabel(L)} unseen`, W / 2, 1052, 34, COL.goal, 800, 'center'));
+  hudAt(W, H, () => text(g, `LEVEL ${session!.i + 1}/${LEVELS_PER_RUN}   SCORE ${total()}`, W - 40, 1052, 26, COL.dim, 700, 'right', FONT.mono));
+  hudAt(0, H, () => minimap(g, r, t, r.x, r.y, MINI.x, MINI.y, MINI.size));
+  if (finger) drawStick(finger);
+}
+function hudTime(timeLeft: number, dur: number) {
+  const left = Math.max(0, timeLeft);
   panel(g, W - 330, 26, 302, 150);
   text(g, 'TIME', W - 302, 66, 24, COL.dim, 700);
   text(g, left.toFixed(1), W - 302, 150, 76, left < 10 ? COL.enemy : COL.text, 500, 'left', FONT.mono);
   g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(W - 330, 176, 302, 8);
-  g.fillStyle = left < 10 ? COL.enemy : COL.goal; g.fillRect(W - 330, 176, 302 * left / L.dur, 8);
-  text(g, `Reach the ${goalLabel(L)} unseen`, W / 2, 1052, 34, COL.goal, 800, 'center');
-  text(g, `LEVEL ${session!.i + 1}/${LEVELS_PER_RUN}   SCORE ${total()}`, W - 40, 1052, 26, COL.dim, 700, 'right', FONT.mono);
-  minimap(g, r, t, r.x, r.y, MINI.x, MINI.y, MINI.size);
-  if (finger) drawStick(finger);
+  g.fillStyle = left < 10 ? COL.enemy : COL.goal; g.fillRect(W - 330, 176, 302 * left / dur, 8);
 }
 // the virtual stick under a steering finger: a ring where it went down, a knob under it (held on the ring)
 const STICK_RING = 110, STICK_KNOB = 46;
@@ -631,7 +647,7 @@ function drawResult() {
     // straight down, so the fitted camera keeps the paths beside the panel; the paths glow on the slab
     slab.grow(stateT / ROUTE_GROW_S);
     drawSlab(cam, 0, 0, r, o.t, false, null, stateT);
-    drawSlabLabels(g, onSlab, H / cam.span, r, o.t, PUCK_H, [view.box]);
+    drawSlabLabels(g, onSlab, H / cam.span, r, o.t, PUCK_H, [view.box], null);
   } else {
     drawMap(g, cam);
     drawWorld(g, cam, r, o.t, { circles: false, labels: true, avoid: [view.box] });
@@ -741,6 +757,8 @@ function fit() {
   cv.style.width = `${W * sc}px`; cv.style.height = `${H * sc}px`;
   cv.width = Math.round(W * sc * dpr); cv.height = Math.round(cv.width * H / W);
   slab?.resize(W * sc, H * sc, window.devicePixelRatio || 1);
+  hudK = hudScale(H * sc);
+  setEdgeMargin(edgeMargin(W * sc, W));
 }
 window.addEventListener('resize', fit); fit();
 
@@ -765,6 +783,8 @@ if (TEST) {
     ring: (x: number, y: number) => { slab?.probeRing([x, y]); draw(); slab?.probeRing(null); },
     levels: () => pickLevels(),
     run: () => run,
+    // the words drawn over the map in the last frame (YOU, the goal's name, name tags) and the play HUD's boxes
+    labels: () => ({ words: drawnLabels(), hud: playHud() }),
   };
 }
 
