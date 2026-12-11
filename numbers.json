@@ -1,5 +1,5 @@
 {
- "commit": "41dcb20",
+ "commit": "cd3307f",
  "grid": {
   "lol_series": 745,
   "lol_games": 1741,
@@ -14,15 +14,15 @@
   "featured": "2825047-g5-2831-loki-pit",
   "playable": 130,
   "by_tier": {
-   "2": 40,
    "1": 40,
+   "2": 40,
    "3": 49
   },
   "series": 41,
   "with_oracle_route": 130,
   "oracle_exact_start": 130,
-  "casual_bot_win_rate_median": 0.395,
-  "random_bot_win_rate_median": 0.17,
+  "casual_bot_win_rate_median": 0.398,
+  "random_bot_win_rate_median": 0.188,
   "players_per_level": 10,
   "run_levels": 3,
   "level_seconds_max": 60
@@ -42,21 +42,21 @@
   "oracle_arrival_s": 20.366666666666667,
   "casual": {
    "n": 400,
-   "wins": 113,
-   "rate": 0.282,
+   "wins": 114,
+   "rate": 0.285,
    "wilson95": [
-    0.241,
-    0.329
+    0.243,
+    0.331
    ],
-   "median_time_s": 22.1
+   "median_time_s": 22.133333333333333
   },
   "sharp": {
    "n": 200,
-   "wins": 56,
-   "rate": 0.28,
+   "wins": 47,
+   "rate": 0.235,
    "wilson95": [
-    0.222,
-    0.346
+    0.182,
+    0.298
    ],
    "median_time_s": 19.533333333333335
   },
@@ -68,25 +68,25 @@
     0.07,
     0.128
    ],
-   "median_time_s": 41.9
+   "median_time_s": 41.68333333333334
   }
  },
  "run_length_s": {
   "first_day": "2027-01-01",
   "days": 60,
   "casual": {
-   "median": 145.7,
-   "p90": 182,
+   "median": 154.1,
+   "p90": 194,
    "sessions": 600
   },
   "sharp": {
-   "median": 150.9,
-   "p90": 182,
+   "median": 175.1,
+   "p90": 204,
    "sessions": 600
   },
   "random": {
-   "median": 122.5,
-   "p90": 162.8,
+   "median": 118.9,
+   "p90": 160.8,
    "sessions": 600
   }
  }
