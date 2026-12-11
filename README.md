@@ -12,7 +12,7 @@ Three levels a run, under three minutes, then your initials on today's board. Ar
 
 1. **Data.** 745 League of Legends series from GRID (1,741 games, 9,299,735 player position samples).
 2. **Moments.** In 142 Cloud9 Kia games the pipeline finds the deaths that started a collapse (two more Cloud9 deaths within 45 s, or an enemy dragon, Baron, Elder or inhibitor within 60 s) and Cloud9's own Baron, Elder and Atakhan takes. Each becomes a level: start where that Cloud9 player stood, reach a pit or home before you are seen. 2,458 moments considered, 2,121 simulated, 173 finalists.
-3. **Proof.** Each finalist is searched with full knowledge of the future (every enemy's real path) for a route that reaches the goal unseen. A level ships only if such a route exists; the featured level's route starts exactly at the pro's position.
+3. **Proof.** Each finalist is searched with full knowledge of the future (every enemy's real path) for a route that reaches the goal unseen. A level ships only if such a route exists; the featured level's route starts exactly at the pro's position. When you are caught, the result screen draws that route in green: it existed.
 4. **Difficulty.** Casual, sharp and random bots play every level hundreds of times; their win rates set the tier.
 
 The game ships 129 levels from 41 real series (tier 1: 40, tier 2: 40, tier 3: 49), each with its proven route. Every number here comes from `scripts/measure.py` (output: `numbers.json`).
@@ -31,7 +31,7 @@ The game ships 129 levels from 41 real series (tier 1: 40, tier 2: 40, tier 3: 4
 
 ## Built with JetBrains Junie
 
-Seven of the jobs were done by Junie, JetBrains' coding agent, through the Junie CLI on this repo with Claude Opus 5.5 as its model and `.junie/AGENTS.md` as its guidelines. The first four hardened the booth (scoreboard server tests, operator keys, gamepad and colour-safe sight rings, pipeline tests with a Python/TypeScript parity check). Tasks 5 and 6 changed the game itself: wall sliding in the engine and the bots, the countdown start, the signing window, touch play and original objective names (Task 5); server-side replay of every signed run, the live second-monitor board and the offline booth (Task 6); smooth wall outlines drawn from the walk mask, never more than half a cell from what really blocks you (Task 7). The task texts are in `docs/junie-tasks.md`, the logs in `docs/junie-logs/`, and `AI_SHOWCASE.md` lists what each task found.
+Eight of the jobs were done by Junie, JetBrains' coding agent, through the Junie CLI on this repo with Claude Opus 5.5 as its model and `.junie/AGENTS.md` as its guidelines. The first four hardened the booth (scoreboard server tests, operator keys, gamepad and colour-safe sight rings, pipeline tests with a Python/TypeScript parity check). Tasks 5 and 6 changed the game itself: wall sliding in the engine and the bots, the countdown start, the signing window, touch play and original objective names (Task 5); server-side replay of every signed run, the live second-monitor board and the offline booth (Task 6); smooth wall outlines drawn from the walk mask, never more than half a cell from what really blocks you (Task 7); and the result screen's green line, the route that existed, replayed from the level file (Task 8). The task texts are in `docs/junie-tasks.md`, the logs in `docs/junie-logs/`, and `AI_SHOWCASE.md` lists what each task found.
 
 ## Run it
 
