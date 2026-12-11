@@ -6,7 +6,7 @@ import { sfx, unlock, startDrone, stopDrone } from './audio';
 import { Dir, PadInput, readPads } from './pad';
 import { Press, PressQueue, padPresses } from './presses';
 import { touchDirs, touchEnd, stickKnob, keepClear } from './touch';
-import { LEVELS_PER_RUN, pickLevels as pickDaily, today } from './daily';
+import { LEVELS_PER_RUN, pickLevels as pickDaily, today, DailyEntry } from './daily';
 import { Recorder } from './record';
 import { Bump, nextBump } from './bump';
 import { Route, replayRoute } from './route';
@@ -17,7 +17,7 @@ import { startView, guarded, FrameWindow, backingScale, RES_STEPS, VIEW_KEY, GUA
 import { introCam, followCam, blendCam, edgeArrow, vignetteStrength } from './guide';
 import { INTRO_S, FINAL_S, runLine, frameSeconds } from './session';
 
-type IndexEntry = { id: string; tier: number; title: string };
+type IndexEntry = DailyEntry & { title: string };
 type State = 'loading' | 'attract' | 'intro' | 'play' | 'result' | 'final' | 'initials' | 'unsigned' | 'board';
 
 const TEST = import.meta.env.VITE_TEST === '1';

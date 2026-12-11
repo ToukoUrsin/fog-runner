@@ -1,5 +1,7 @@
 """Turns pipeline outputs into the game's data folder: map art from footprints, walk mask, chosen levels, index.json.
-Light numpy/PIL work; run it with the out/ folder."""
+Light numpy/PIL work; run it with the out/ folder.
+usage: cd pipeline && python3 publish.py [DATA]            (DATA = ../web/public/data by default)
+       cd pipeline && python3 publish.py --index [DATA]    (only refresh the index's daily fields from DATA's level files)"""
 import json, os, sys
 import numpy as np
 
@@ -47,8 +49,23 @@ def choose_levels(levels):
         r = L['stats']['casual']['rate']
         tier = tier_of(r)
         if tier:
-            chosen.append(dict(id=L['id'], tier=tier, title='%s G%d %s' % (L['teams'], L['game'], L['clock_start']), casual=r, kind=L['kind'], series=L['series']))
+            chosen.append(dict(id=L['id'], tier=tier, title='%s G%d %s' % (L['teams'], L['game'], L['clock_start']),
+                               kind=L['kind'], series=L['series'], **daily_fields(L)))
     return chosen
+
+def daily_fields(L):
+    """What the game's daily pick (web/src/daily.ts) reads to open each day on a quick level."""
+    return dict(casual=L['stats']['casual']['rate'], arrival=round(L['stats']['oracle']['arrival_s'], 3))
+
+def refresh_index(web):
+    """Rewrite DATA/index.json in place with each shipped level's daily fields from its level file (the bots' current
+    rates, as rebot.py left them); ids, tiers, order and the featured level stay as they are."""
+    path = web + '/index.json'
+    index = json.load(open(path))
+    for c in index['levels']:
+        c.update(daily_fields(json.load(open(web + '/levels/%s.json' % c['id']))))
+    json.dump(index, open(path, 'w'), indent=1)
+    print('index', len(index['levels']), 'levels refreshed')
 
 def featured_pick(levels, override=None):
     """override (FEATURED=<level id>) wins if its oracle started exactly at the pro; else the hardest-but-fair level of that game 5."""
@@ -92,4 +109,9 @@ def main(web):
     print('levels', len(index['levels']), {t: sum(1 for c in index['levels'] if c['tier'] == t) for t in (1, 2, 3)})
 
 if __name__ == '__main__':
-    main(sys.argv[1] if len(sys.argv) > 1 else '../web/public/data')
+    args = sys.argv[1:]
+    web = next((a for a in args if a != '--index'), '../web/public/data')
+    if '--index' in args:
+        refresh_index(web)
+    else:
+        main(web)
