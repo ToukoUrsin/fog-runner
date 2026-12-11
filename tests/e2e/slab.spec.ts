@@ -3,6 +3,7 @@
 // Runs in the "slab" Playwright project against the test build (npm run build:test); skips without level data.
 import { test, expect, Page } from '@playwright/test';
 import { existsSync } from 'node:fs';
+import { runnerBlob } from './runner-blob';
 
 test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
 
@@ -52,6 +53,20 @@ test('the slab view renders: a lit board, and the runner brighter than the stone
   expect(look.mean, 'not a black frame').toBeGreaterThan(8);
   expect(look.runner, 'the runner is a light').toBeGreaterThan(look.ring + 40);
   expect(errors).toEqual([]);
+});
+
+test('the slab view draws the runner at least 28 px across at 1080p, with YOU above it', async ({ page }) => {
+  await playOnFilmClock(page);
+  const across = await page.evaluate(runnerBlob);
+  const you = await page.evaluate(() => {
+    const f = (window as any).__fog, r = f.run();
+    const w = f.labels().words.find((w: any) => w.s === 'YOU');
+    return w ? { bottom: w.box[3], light: f.project(r.x, r.y, 60)[1] } : null;
+  });
+  await page.screenshot({ path: test.info().outputPath('slab-runner.png') });
+  expect(across, "the runner's bright blob, px across at 1080p").toBeGreaterThanOrEqual(28);
+  expect(you, 'YOU drawn').not.toBeNull();
+  expect(you!.bottom, 'YOU above the light').toBeLessThan(you!.light);
 });
 
 test("the slab view draws a dome's ground circle within one cell of the engine radius", async ({ page }) => {

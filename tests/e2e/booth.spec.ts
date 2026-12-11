@@ -2,6 +2,7 @@
 // Runs against the test build (npm run build:test), whose clock can run faster; the public build has no hooks.
 import { test, expect, Page } from '@playwright/test';
 import { existsSync } from 'node:fs';
+import { runnerBlob } from './runner-blob';
 
 const SESSIONS = +(process.env.SOAK_SESSIONS || 3);
 const SPEED = +(process.env.SOAK_SPEED || 30);
@@ -604,7 +605,7 @@ test.describe('keyboard booth', () => {
 });
 
 // a phone held sideways at 844x390: every word over the map stays inside the screen with a margin, no two overlap,
-// tags stay off the HUD, and the HUD is drawn smaller so it covers less of the map
+// no word sits on the HUD, and the HUD is drawn larger so its text reads
 test.describe('phone landscape', () => {
   test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
   test.use({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
@@ -623,8 +624,8 @@ test.describe('phone landscape', () => {
       if (i < j) expect(overlap(a.box, b.box), `${screen}: "${a.s}" and "${b.s}" overlap`).toBe(false);
     }));
     if (screen === 'play') {
-      for (const w of words.filter((w: any) => w.s !== 'YOU')) for (const b of hud) expect(overlap(w.box, b), `"${w.s}" on the HUD`).toBe(false);
-      expect(hud[0][2], 'the level panel is smaller than on the booth screen').toBeLessThan(668);
+      for (const w of words) for (const b of hud) expect(overlap(w.box, b), `"${w.s}" on the HUD`).toBe(false);
+      expect(hud[0][2], 'the level panel is larger than on the booth screen').toBeGreaterThan(668);
     }
   }
 
@@ -643,6 +644,99 @@ test.describe('phone landscape', () => {
     await checkWords(page, 'play');
     await page.screenshot({ path: info.outputPath('play-844x390.png') });
     expect(errors).toEqual([]);
+  });
+
+  test('no HUD text under 12 CSS px; the minimap has no legend and is at least 110 CSS px', async ({ page }) => {
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    expect((await st(page)).words, 'the attract screen says TAP TO PLAY').toBe('touch');
+    const sizes = await page.evaluate(() => (window as any).__fog.hudSizes());
+    expect(sizes.text).toBeGreaterThanOrEqual(12 - 0.01);
+    expect(sizes.legend).toBe(false);
+    expect(sizes.minimap === 0 || sizes.minimap >= 110 - 0.5, `minimap ${sizes.minimap} CSS px`).toBe(true);
+  });
+});
+
+// Words over the map in the first seconds of every daily level: sampled every 0.5 s through the intro card and the
+// first 5 s of play (nobody steering), on the booth screen and a phone held sideways. No two words' boxes intersect,
+// and in play none sits on a HUD panel or the minimap.
+for (const [width, height] of [[1920, 1080], [844, 390]]) {
+  test.describe(`labels in the first seconds at ${width}x${height}`, () => {
+    test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+    test.use({ viewport: { width, height } });
+    const overlap = (a: number[], b: number[]) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+
+    test('no two labels intersect, and none sits on the HUD, on all three daily levels', async ({ page }) => {
+      test.setTimeout(180000);
+      await page.goto('/');
+      await waitState(page, 'attract', 30000);
+      const ids: string[] = await page.evaluate(() => (window as any).__fog.levels());
+      expect(ids.length).toBe(3);
+      let samples = 0;
+      for (const id of ids) {
+        await page.evaluate(async id => {
+          const f = (window as any).__fog;
+          f.manual(true);
+          await f.playFirst(id);
+        }, id);
+        const frames = await page.evaluate(() => {
+          const f = (window as any).__fog, out: any[] = [];
+          let playS = 0;
+          while (playS <= 5) {
+            const state = f.state().state;
+            if (state !== 'intro' && state !== 'play') break;
+            out.push({ state, t: f.state().stateT, ...f.labels() });
+            f.tick(30);
+            if (state === 'play') playS += 0.5;
+          }
+          return out;
+        });
+        expect(frames.some(s => s.state === 'intro'), `${id}: intro sampled`).toBe(true);
+        expect(frames.some(s => s.state === 'play'), `${id}: play sampled`).toBe(true);
+        for (const s of frames) {
+          const at = `${id} ${s.state} ${s.t.toFixed(1)} s`;
+          expect(s.words.some((w: any) => w.s === 'YOU'), `${at}: YOU drawn`).toBe(true);
+          s.words.forEach((a: any, i: number) => s.words.forEach((b: any, j: number) => {
+            if (i < j) expect(overlap(a.box, b.box), `${at}: "${a.s}" and "${b.s}" overlap`).toBe(false);
+          }));
+          if (s.state === 'play') for (const w of s.words) for (const b of s.hud) expect(overlap(w.box, b), `${at}: "${w.s}" on the HUD`).toBe(false);
+        }
+        samples += frames.length;
+        await page.evaluate(() => { const f = (window as any).__fog; f.manual(false); });
+        await operatorCombo(page);
+        await waitState(page, 'attract', 5000);
+      }
+      expect(samples).toBeGreaterThanOrEqual(3 * 12);
+    });
+  });
+}
+
+// the runner reads from two metres: its bright blob (the slab under the 2D canvas, both composited as on the screen)
+// is at least 28 px across at 1080p. The slab view's check is in slab.spec.ts.
+test.describe('the runner on the screen', () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+  test('the flat view draws the runner at least 28 px across', async ({ page }, info) => {
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    await page.evaluate(() => { const f = (window as any).__fog; f.manual(true); f.press('ArrowRight'); f.release('ArrowRight'); });
+    await waitState(page, 'intro');
+    await page.evaluate(() => { const f = (window as any).__fog; f.tick(60); f.press('ArrowUp'); f.release('ArrowUp'); f.tick(30); });
+    expect((await st(page)).state).toBe('play');
+    const across = await page.evaluate(runnerBlob);
+    await page.screenshot({ path: info.outputPath('runner-flat.png') });
+    expect(across, 'the runner\'s bright blob, px across at 1080p').toBeGreaterThanOrEqual(28);
+  });
+});
+
+// the initials screen with no letter picked says what giving up means
+test.describe('initials hint', () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+  test('"Pick a letter to keep your score" until a letter is picked', async ({ page }) => {
+    await toInitials(page);
+    expect((await st(page)).hint).toBe('Pick a letter to keep your score');
+    await tap(page, 'ArrowUp');
+    await page.waitForFunction(() => (window as any).__fog.state().initials === 'BAA', null, { timeout: 2000 });
+    expect((await st(page)).hint).toBe('');
   });
 });
 
