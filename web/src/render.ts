@@ -5,8 +5,10 @@ import { Box, Placed, Screen, Tag, placeYou, placeGoal, placeArrowLabel, placeTa
 export type { Box };
 
 export const W = 1920, H = 1080;
+// the film's palette in both views: red sight (1.0, 0.1, 0.07), a warm runner (1.0, 0.62, 0.22), a mint goal
+// (0.25, 1.0, 0.8); the table and the walls below (TEAL, TABLE, WALL)
 export const COL = {
-  bg: '#03050a', ally: '#58c8ff', enemy: '#ff4a5c', fan: '#fff4c2', fanGlow: 'rgba(255,214,102,', goal: '#7dffb0',
+  bg: '#03050a', ally: '#58c8ff', enemy: '#ff2a1f', fan: '#ffe6c8', fanGlow: 'rgba(255,158,56,', goal: '#40ffcc',
   text: '#eef3ff', dim: 'rgba(225,235,255,0.62)', faint: 'rgba(225,235,255,0.35)', gold: '#ffd666',
 };
 export const FONT = { ui: '"Inter", system-ui, sans-serif', mono: '"Plex Mono", ui-monospace, monospace' };
@@ -37,12 +39,12 @@ export function goalLabel(L: LevelData) {
 }
 
 // One wall look: every area that blocks the light is the smooth outline of walk.bin (walls.ts, within half a cell of the
-// mask that really blocks it, small blobs included), one solid fill, a soft inner shadow and a thin light edge.
-// The floor is the footprint art (map.png, the worn paths where pros walked) lifted to at least FLOOR, so no floor
-// detail is ever as dark as a wall and none of it has an outline. Built once into one layer (m[i * NWC + j], i = x cell,
-// j = y cell, y up) when both the art and the mask are in; the map and the minimap both draw that layer.
+// mask that really blocks it, small blobs included), one graphite fill, a soft inner shadow and a thin light edge.
+// The floor is the film's teal table (tealTable), never darker than TABLE, so no floor detail is ever as dark as a
+// wall and none of it has an outline. Built once into one layer (m[i * NWC + j], i = x cell, j = y cell, y up) when
+// both the art and the mask are in; the map and the minimap both draw that layer.
 const WALL_PX = 12;   // layer pixels per walk cell
-export const WALL = '#010205', FLOOR = '#0d1e29';
+export const WALL = '#15191c', TABLE = '#0b4458', TEAL = '#089ed9';
 let mapImg: HTMLImageElement | null = null, walkMask: Uint8Array | null = null;
 let mapLayer: HTMLCanvasElement | null = null;
 export function setMap(img: HTMLImageElement) { mapImg = img; buildMapLayer(); }
@@ -56,44 +58,33 @@ function buildMapLayer() {
   const floor = loopsPath(wallContours(walkMask, NWC), side);
   const walls = new Path2D();
   walls.rect(0, 0, side, side); walls.addPath(floor);
-  floorArt(w, mapImg, side);
+  tealTable(w, mapImg, side);
   w.fillStyle = WALL; w.fill(walls, 'evenodd');
   innerShadow(w, walls, floor);
   w.strokeStyle = 'rgba(205,225,255,0.4)'; w.lineWidth = 2; w.lineJoin = 'round'; w.stroke(floor);
   mapLayer = c;
 }
-// the footprint art lifted to at least FLOOR
-function floorArt(w: CanvasRenderingContext2D, img: HTMLImageElement, side: number) {
-  w.fillStyle = FLOOR; w.fillRect(0, 0, side, side);
-  w.globalCompositeOperation = 'lighten'; w.drawImage(img, 0, 0, side, side);
+// The film's table: a dark-to-teal ramp, TABLE where no pro walked up to TEAL on the most worn paths (the footprint
+// art's brightness, map.png, tinted teal), never darker than TABLE.
+function tealTable(w: CanvasRenderingContext2D, img: HTMLImageElement, side: number) {
+  const tint = document.createElement('canvas');
+  tint.width = tint.height = side;
+  const t = tint.getContext('2d')!;
+  t.drawImage(img, 0, 0, side, side);
+  t.globalCompositeOperation = 'multiply'; t.fillStyle = TEAL; t.fillRect(0, 0, side, side);
+  w.fillStyle = TABLE; w.fillRect(0, 0, side, side);
+  w.globalCompositeOperation = 'lighten'; w.drawImage(tint, 0, 0);
   w.globalCompositeOperation = 'source-over';
 }
 const mapArt = () => mapLayer ?? mapImg;
-// The slab view's board texture, at the layer's size: the stone tops (slabgeo.ts maps them onto it as the floor is) and
-// the floor between them. Only raised stone may look like a wall: the floor is SLAB_FLOOR with the worn paths added
-// faintly on top, so it is only ever lighter than that and well above the stone; the stone tops are STONE_TOP with a
-// lighter rim just inside their edge, so raised walls pop. Null until the art and the mask are both in.
-export const SLAB_FLOOR = '#2f4b58', STONE_TOP = '#0b1a21', STONE_RIM = '#1b3642';
-const PATHS_ALPHA = 0.25;               // the worn paths' share added over the slab floor
-const RIM_PX = WALL_PX * 0.35;          // the rim's width on the stone tops
+// The slab view's table texture, at the layer's size: the same teal table as the flat view, without the walls (the
+// slab raises them as graphite stone). Null until the art and the mask are both in.
 export function slabLayerCanvas() {
   if (!mapImg || !walkMask) return null;
   const side = NWC * WALL_PX;
   const c = document.createElement('canvas');
   c.width = c.height = side;
-  const w = c.getContext('2d')!;
-  w.fillStyle = SLAB_FLOOR; w.fillRect(0, 0, side, side);
-  w.globalCompositeOperation = 'lighter'; w.globalAlpha = PATHS_ALPHA;
-  w.drawImage(mapImg, 0, 0, side, side);
-  w.globalCompositeOperation = 'source-over'; w.globalAlpha = 1;
-  const floor = loopsPath(wallContours(walkMask, NWC), side);
-  const walls = new Path2D();
-  walls.rect(0, 0, side, side); walls.addPath(floor);
-  w.fillStyle = STONE_TOP; w.fill(walls, 'evenodd');
-  w.save();
-  w.clip(walls, 'evenodd');
-  w.strokeStyle = STONE_RIM; w.lineWidth = 2 * RIM_PX; w.lineJoin = 'round'; w.stroke(floor);
-  w.restore();
+  tealTable(c.getContext('2d')!, mapImg, side);
   return c;
 }
 // loops in walk cells (y up) to layer pixels (y down)
@@ -176,7 +167,7 @@ export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: numb
     for (const w of run.enemyTowersAt(t)) {
       const [x, y] = toScreen(c, w.x, w.y);
       const gr = g.createRadialGradient(x, y, RT * s * 0.2, x, y, RT * s);
-      gr.addColorStop(0, 'rgba(255,74,92,0.02)'); gr.addColorStop(0.85, 'rgba(255,74,92,0.10)'); gr.addColorStop(1, 'rgba(255,74,92,0.22)');
+      gr.addColorStop(0, 'rgba(255,42,31,0.02)'); gr.addColorStop(0.85, 'rgba(255,42,31,0.10)'); gr.addColorStop(1, 'rgba(255,42,31,0.22)');
       g.fillStyle = gr; g.beginPath(); g.arc(x, y, RT * s, 0, Math.PI * 2); g.fill();
     }
     for (const e of run.enemies) {
@@ -184,7 +175,7 @@ export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: numb
       const [ex, ey] = e.tr.at(t); if (Number.isNaN(ex)) continue;
       const [x, y] = toScreen(c, ex, ey);
       const gr = g.createRadialGradient(x, y, RC * s * 0.15, x, y, RC * s);
-      gr.addColorStop(0, 'rgba(255,74,92,0.03)'); gr.addColorStop(0.8, 'rgba(255,74,92,0.13)'); gr.addColorStop(1, 'rgba(255,74,92,0.30)');
+      gr.addColorStop(0, 'rgba(255,42,31,0.03)'); gr.addColorStop(0.8, 'rgba(255,42,31,0.13)'); gr.addColorStop(1, 'rgba(255,42,31,0.30)');
       g.fillStyle = gr; g.beginPath(); g.arc(x, y, RC * s, 0, Math.PI * 2); g.fill();
     }
     g.globalCompositeOperation = 'source-over';
@@ -197,7 +188,7 @@ export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: numb
       if (!e.tr.isAlive(t)) continue;
       const [ex, ey] = e.tr.at(t); if (Number.isNaN(ex)) continue;
       const [x, y] = toScreen(c, ex, ey);
-      g.strokeStyle = 'rgba(255,90,105,0.75)'; g.lineWidth = 2;
+      g.strokeStyle = 'rgba(255,70,55,0.8)'; g.lineWidth = 2;
       g.beginPath(); g.arc(x, y, RC * s, 0, Math.PI * 2); g.stroke();
       sightRing(g, x, y, RC * s, runner);
     }
@@ -292,7 +283,7 @@ function nameTag(g: CanvasRenderingContext2D, p: Placed) {
 }
 
 // The runner reads from two metres in both views: a bright gold core of radius RUNNER_R on the 1080p screen whatever
-// the zoom, white at its heart, in a soft gold halo, and "YOU" in bold above it.
+// the zoom, white at its heart, in the film's warm orange halo, and "YOU" in bold above it.
 const RUNNER_R = 17;          // 34 px across at 1080p
 const RUNNER_Z = 60;          // the slab's runner stands this high (slab.ts)
 const YOU_FONT = 36;
@@ -300,7 +291,7 @@ const flicker = (t: number) => 1 + 0.08 * Math.sin(t * 23) + 0.05 * Math.sin(t *
 function runnerCore(g: CanvasRenderingContext2D, x: number, y: number, flick: number) {
   const R = RUNNER_R * 2.8 * flick;
   const halo = g.createRadialGradient(x, y, RUNNER_R * 0.8, x, y, R);
-  halo.addColorStop(0, 'rgba(255,214,102,0.6)'); halo.addColorStop(1, 'rgba(255,214,102,0)');
+  halo.addColorStop(0, 'rgba(255,158,56,0.6)'); halo.addColorStop(1, 'rgba(255,158,56,0)');
   g.fillStyle = halo; g.beginPath(); g.arc(x, y, R, 0, Math.PI * 2); g.fill();
   g.fillStyle = COL.gold; g.beginPath(); g.arc(x, y, RUNNER_R, 0, Math.PI * 2); g.fill();
   g.fillStyle = '#fffbea'; g.beginPath(); g.arc(x, y, RUNNER_R * 0.55, 0, Math.PI * 2); g.fill();
@@ -360,7 +351,7 @@ function drawFan(g: CanvasRenderingContext2D, c: Cam, run: Run, x: number, y: nu
   const flick = flicker(t);
   g.globalCompositeOperation = 'lighter';
   const gr = g.createRadialGradient(sx, sy, 0, sx, sy, rr * 4.5 * flick);
-  gr.addColorStop(0, 'rgba(255,244,194,0.95)'); gr.addColorStop(0.18, 'rgba(255,214,102,0.55)'); gr.addColorStop(1, 'rgba(255,170,40,0)');
+  gr.addColorStop(0, 'rgba(255,230,200,0.95)'); gr.addColorStop(0.18, 'rgba(255,158,56,0.55)'); gr.addColorStop(1, 'rgba(255,120,30,0)');
   g.fillStyle = gr; g.beginPath(); g.arc(sx, sy, rr * 4.5 * flick, 0, Math.PI * 2); g.fill();
   g.globalCompositeOperation = 'source-over';
   runnerCore(g, sx, sy, flick);

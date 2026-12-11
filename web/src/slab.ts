@@ -361,7 +361,7 @@ function boardMeshes(walkMask: Uint8Array, layer: HTMLCanvasElement): [Mesh, Mes
   tex.anisotropy = 4;
   const g = boardGeometry(walkMask, NWC);
   const floor = new Mesh(toGeometry(g, 0, g.floorEnd), new MeshPhysicalMaterial({
-    map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.35, roughness: 0.6, metalness: 0, clearcoat: 0.5, clearcoatRoughness: 0.2,
+    map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.5, roughness: 0.6, metalness: 0, clearcoat: 0.5, clearcoatRoughness: 0.2,
   }));
   const walls = new Mesh(toGeometry(g, g.floorEnd, g.index.length), new MeshStandardMaterial({ color: GRAPHITE, roughness: 0.4, metalness: 0.15 }));
   floor.receiveShadow = true;
