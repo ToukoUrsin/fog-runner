@@ -22,7 +22,7 @@ const PUCK_R = 120, TOWER_R = 80, TOWER_H = 240;
 const MAX_PIECES = 48, MAX_DOMES = 32;
 const STONE = '#0b1a21';             // the stone: matte dark teal, a little darker than the floor (render.ts FLOOR)
 const SWATCH = 16;                   // texture pixels of stone colour in the texture's top-left corner (a walled corner)
-const PATH_PX = 7;                   // path width on screen
+const PATH_CORE_PX = 8, PATH_PX = 36;   // path on screen (1080p): the solid core, and the whole width with its glow
 const RUNNER_Z = 60, LIGHT_Z = 170, LIGHT_RANGE = 1400, LIGHT_I = 8e4;
 const NOWHERE = -1e7;
 
@@ -81,7 +81,7 @@ export class Slab {
     this.goalLook = new MeshBasicMaterial({ color: COL.gold, transparent: true, blending: AdditiveBlending, depthWrite: false });
     this.goal = new Mesh(new RingGeometry(GOALR - 45, GOALR, 96), this.goalLook);
     this.paths = [COL.goal, '#ffffff', COL.gold].map((c, i) => {
-      const p = new Mesh(new BufferGeometry(), ribbonMaterial(c));
+      const p = new Mesh(new BufferGeometry(), ribbonMaterial(c, PATH_CORE_PX / PATH_PX));
       p.renderOrder = 10 + i; p.visible = false; p.frustumCulled = false;
       return p;
     });
@@ -291,20 +291,21 @@ function ribbonGeometry(pts: Pt[], width: number) {
   g.setIndex(new BufferAttribute(r.index, 1));
   return g;
 }
-// a bright core and a soft glow to each side; drawn over everything, so a wall never hides a path
-function ribbonMaterial(color: string) {
+// a bright core (core: its share of the width) and a soft glow to each side; drawn over everything, stone included,
+// so a wall never hides a path
+function ribbonMaterial(color: string, core: number) {
   return new ShaderMaterial({
-    uniforms: { uColor: { value: new Color(color) } },
+    uniforms: { uColor: { value: new Color(color) }, uCore: { value: core } },
     vertexShader: `
       attribute float across; varying float vA;
       void main() { vA = across; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `
-      uniform vec3 uColor; varying float vA;
+      uniform vec3 uColor; uniform float uCore; varying float vA;
       void main() {
         float a = abs(vA);
-        float core = 1.0 - smoothstep(0.3, 0.5, a);
-        float glow = pow(1.0 - a, 2.0) * 0.6;
-        gl_FragColor = vec4(uColor, min(1.0, core + glow));
+        float core = 1.0 - smoothstep(uCore, uCore + 0.06, a);
+        float glow = pow(1.0 - a, 2.5) * 0.55;
+        gl_FragColor = vec4(mix(uColor, vec3(1.0), 0.35 * core), min(1.0, core + glow));
       }`,
     transparent: true, depthTest: false, depthWrite: false, blending: AdditiveBlending, side: DoubleSide,
   });
