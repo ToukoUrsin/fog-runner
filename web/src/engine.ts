@@ -180,7 +180,9 @@ const dot = (u: Vec, v: Vec) => u[0] * v[0] + u[1] * v[1];
 // last frame for the same arrows ([0, 0] after a change; Run keeps it). pipeline/lib.py move() is the same rule.
 // Ahead first: the straight step (which ends any going around); if a wall blocks it, the same step turned 45° toward
 // the side with more open floor, then the other turn, then the arrow's axis parts, leaving out any that would undo the
-// step across of last frame. While going around, a step ahead only counts if it leads on (passes()), so the light
+// step across of last frame (for a diagonal the two turns are its axis parts, and the one that gains more along the
+// diagonal goes first, partsByGain(), so a diagonal held into a small block slides along it as a single arrow does).
+// While going around, a step ahead only counts if it leads on (passes()), so the light
 // does not turn into a dead-end notch on the way. Else the light walks around (around()): straight across, at full
 // speed, to the nearer point up to 4 walk cells away from where the arrow's step is open and leads on; a tie keeps
 // last frame's side, so it never dithers. A diagonal blocked both ways (a concave pocket) walks around for one of its
@@ -201,7 +203,7 @@ export function slide(walk: Walk, x: number, y: number, dx: number, dy: number, 
   // backing out of a dead end goes on until the straight step is out of it
   if (straight && leads(straight) && !(backing && deadEnd(walk, straight.p[0], straight.p[1], h))) return [straight.p[0], straight.p[1], NONE];
   const t = turns(walk, x, y, h);
-  const tries: Vec[] = [t.near, t.far, [h[0], 0], [0, h[1]]];
+  const tries: Vec[] = [...(h[0] && h[1] ? partsByGain(walk, x, y, h, t) : [t.near, t.far]), [h[0], 0], [0, h[1]]];
   const ahead = firstStep(walk, x, y, tries.filter(u => dot(u, was) >= 0));
   if (ahead && leads(ahead)) return [ahead.p[0], ahead.p[1], was];
   const w = around(walk, x, y, h, was);
@@ -245,6 +247,25 @@ function turns(walk: Walk, x: number, y: number, h: Vec): Turns {
   const gl = openFloor(walk, x, y, [-hy, hx]), gr = openFloor(walk, x, y, [hy, -hx]);
   if (gr > gl) return { near: right, far: left, side: -1 };
   return { near: left, far: right, side: gl > gr ? 1 : 0 };
+}
+// a diagonal h blocked ahead: its two axis parts (unit steps), the one that gains more along h first (a tie keeps the
+// order of the turns, t)
+function partsByGain(walk: Walk, x: number, y: number, h: Vec, t: Turns): Vec[] {
+  const px: Vec = [Math.sign(h[0]), 0], py: Vec = [0, Math.sign(h[1])];
+  const gx = gain(walk, x, y, h, px), gy = gain(walk, x, y, h, py);
+  if (gx === gy) return [t.near, t.far];
+  return gx > gy ? [px, py] : [py, px];
+}
+// how far along h (in steps) the light gets in AROUND frames by walking along the axis part p, then on along h from the
+// best point on the way: the part that leads past a small block gains more than the one along its long side
+function gain(walk: Walk, x: number, y: number, h: Vec, p: Vec): number {
+  let best = 0;
+  for (let k = 1; k <= AROUND; k++) {
+    const qx = x + p[0] * ST * k, qy = y + p[1] * ST * k;
+    if (!walk.ok(qx, qy)) break;
+    best = Math.max(best, k * dot(p, h) + openFloorUpTo(walk, qx, qy, h, AROUND - k));
+  }
+  return best;
 }
 // the axis parts of the turn toward the more open side, none when both sides are equally open
 function turnParts(t: Turns): Vec[] {
