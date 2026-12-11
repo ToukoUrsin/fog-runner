@@ -13,7 +13,7 @@ import { Route, replayRoute } from './route';
 import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard } from './scores';
 import { cacheForOffline } from './offline';
 import { lesson, clockAt } from './lesson';
-import { startView, guarded, verdict as speedVerdict, VIEW_KEY } from './speed';
+import { startView, guarded, FrameWindow, backingScale, RES_STEPS, VIEW_KEY } from './speed';
 import { introCam, followCam, blendCam, edgeArrow, vignetteStrength } from './guide';
 import { INTRO_S, FINAL_S, runLine } from './session';
 
@@ -25,12 +25,15 @@ const cv = document.getElementById('c') as HTMLCanvasElement;
 const g = cv.getContext('2d')!;
 // The slab view (slab.ts) draws attract, intro, play and result in 3D under #c; ?view=flat, a device the speed guard
 // found too slow (speed.ts, remembered in localStorage) or no WebGL2 keeps the 2D drawing. The Playwright flat project
-// sets the same localStorage key, so it needs no URL. The test build runs no guard: its software WebGL is slow on purpose.
+// sets the same localStorage key, so it needs no URL. The test build runs no guard (its software WebGL is slow on
+// purpose) unless a test asks for it (__fog.slow).
 const slabCv = document.getElementById('slab') as HTMLCanvasElement;
 const VIEW = new URLSearchParams(location.search).get('view');
 const FLAT = startView(VIEW, localStorage.getItem(VIEW_KEY)) === 'flat';
-const GUARD = !TEST && guarded(VIEW);
-let slabFrames: number[] | null = null;   // the slab's frame times (ms) until the guard's verdict
+const VIEW_GUARD = guarded(VIEW);   // the guard may switch the slab to flat; the flat view's resolution steps always apply
+let watching = !TEST;
+const frames = new FrameWindow();   // the frame times (ms) of the last seconds of attract and play
+let resStep = 0;                    // the flat view's resolution step (speed.ts RES_STEPS)
 const SLAB_TILT = Math.PI / 6;   // play and intro: 30 degrees from straight down
 const ORBIT = Math.PI * 2 / 150;  // attract: one slow turn every 150 s
 let slab: Slab | null = null;
@@ -101,16 +104,16 @@ function startSlab() {
   if (!slab) return;
   slabCv.style.display = 'block';
   cv.style.background = 'transparent';
-  if (GUARD) slabFrames = [];
   fit();
 }
-// the speed guard: the slab's frames in attract and play until a verdict; too slow, and the flat view takes over
+// the speed guard, for as long as the booth runs: whenever the last seconds of attract and play were too slow, the flat
+// view takes over from the slab, and a slow flat view draws at the next lower resolution
 function watchSpeed(ms: number) {
-  if (!slab || !slabFrames || (state !== 'attract' && state !== 'play')) return;
-  slabFrames.push(ms);
-  const v = speedVerdict(slabFrames);
-  if (v) slabFrames = null;
-  if (v === 'slow') goFlat();
+  if (!watching || (state !== 'attract' && state !== 'play') || (slab && !VIEW_GUARD)) return;
+  if (frames.push(ms) !== 'slow') return;
+  frames.clear();
+  if (slab) goFlat();
+  else if (resStep < RES_STEPS.length - 1) { resStep++; fit(); }
 }
 function goFlat() {
   localStorage.setItem(VIEW_KEY, 'flat');
@@ -356,13 +359,16 @@ function next() {
 let last = performance.now();
 let speed = 1;   // test builds may run the clock faster
 let manual = false;   // film capture: the host steps the clock frame by frame
+let busyMs = 0;       // test builds: a slow device, this many ms of busy work every frame
 function frame(now: number) {
+  if (busyMs) spin(busyMs);
   const ms = now - last;
   let dt = Math.min(0.1, ms / 1000); last = now;
   actOnPresses();
   if (!manual) { watchSpeed(ms); update(dt * speed); draw(); }
   requestAnimationFrame(frame);
 }
+function spin(ms: number) { const end = performance.now() + ms; while (performance.now() < end); }
 function update(dt: number) {
   stateT += dt; idleT += dt;
   if (state === 'attract' && attractRun) { attractRun.t = (attractRun.t + dt) % attractRun.L.dur; }
@@ -809,7 +815,7 @@ const MAX_BACKING = 3840;
 function fit() {
   const sw = window.innerWidth, sh = window.innerHeight;
   const sc = Math.min(sw / W, sh / H);
-  const dpr = Math.min(window.devicePixelRatio || 1, MAX_BACKING / (W * sc));
+  const dpr = Math.min(backingScale(resStep, window.devicePixelRatio || 1), MAX_BACKING / (W * sc));
   cv.style.width = `${W * sc}px`; cv.style.height = `${H * sc}px`;
   cv.width = Math.round(W * sc * dpr); cv.height = Math.round(cv.width * H / W);
   slab?.resize(W * sc, H * sc, window.devicePixelRatio || 1);
@@ -836,6 +842,9 @@ if (TEST) {
     view: (cx: number, cy: number, span: number) => { cam = { cx, cy, span }; draw(); },
     // the slab view: whether it is on, and a map point (map units, z up) on the 1920x1080 screen as last drawn
     slab: () => !!slab,
+    // a slow device: busy work every frame, with the speed guard on; and the flat view's resolution step
+    slow: (ms: number) => { busyMs = ms; watching = true; },
+    resStep: () => resStep,
     project: (x: number, y: number, z = 0) => (slab ? slab.project(x, y, z) : toScreen(cam, x, y)),
     // the slab view: draw once with only the ground circle of the sight dome centred at (x, y) on the slab canvas
     ring: (x: number, y: number) => { slab?.probeRing([x, y]); draw(); slab?.probeRing(null); },
