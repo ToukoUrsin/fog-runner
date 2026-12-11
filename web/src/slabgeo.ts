@@ -8,7 +8,7 @@ import { RC, RT, WC } from './engine';
 
 export const WALL_H = 220;          // stone height, map units
 export const DOME_SEGMENTS = 64;    // around a sight dome
-const SIMPLIFY = 0.04;              // walk cells: drop outline points closer than this to the line of their neighbours
+export const SIMPLIFY = 0.04;       // walk cells: drop outline points closer than this to the line of their neighbours
 const RUN_MAX = 48;                 // outline points merged into one straight piece at most
 
 export interface Geo { position: Float32Array; normal: Float32Array; uv: Float32Array; index: Uint32Array }

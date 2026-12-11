@@ -1,134 +1,64 @@
 // Smooth outlines of the walk mask, for drawing only: engine.ts Walk still decides what blocks the light.
-// The mask is upsampled with bilinear filtering (cell values sit at cell centres), cut at 0.5 by marching squares,
-// then rounded by Chaikin passes. Between an open and a blocked cell the 0.5 crossing lies exactly on their shared
-// edge, and corners are cut by at most about a quarter of a cell, so the outline stays within half a cell of the mask.
+// The outline is the mask's own boundary (the cell sides between open floor and blocked cells), traced in unit steps,
+// then rounded by Chaikin passes. Rounding only cuts corners, by at most about 0.18 of a cell, and leaves straight runs
+// where they are, so what is drawn is what blocks: every cell is drawn as what it is, every opening is drawn at least
+// one walk cell wide (it is made of whole open cells), and where two blocked cells touch at a corner only (a saddle,
+// which the runner cannot step through) the walls are joined and the corner gap is drawn closed.
 // Units: walk cells, x right, y up; cell (i, j) covers [i, i + 1] x [j, j + 1]; m[i * n + j] === 1 is open floor.
-// Outside the n x n mask counts as blocked, so every loop is closed. Loops are unoriented: fill them even-odd.
-// A small blob (a wall or a pocket of floor, at most BLOB cells each way, all its cells alike) is outlined along its own
-// cells with rounded corners instead: the bilinear contour of one cell is a diamond half its size, and the smoothing
-// shrinks it further, so a small wall would be drawn smaller than what stops the light.
+// Outside the n x n mask counts as blocked, so every loop is closed. Loops run with the floor on their left; fill them
+// even-odd.
 
 export type Pt = [number, number];
 export type Loop = Pt[];
 
-const ISO = 0.5;
-const BLOB = 2;
-
-export function wallContours(m: ArrayLike<number>, n: number, k = 4, passes = 2): Loop[] {
-  const grid = upsample(m, n, k);
-  return marchingSquares(grid, k).map(l => chaikin(smallBlob(m, n, l) ?? l, passes));
+export function wallContours(m: ArrayLike<number>, n: number, passes = 3): Loop[] {
+  return traceLoops(boundaryEdges(m, n), n).map(l => chaikin(l, passes));
 }
 
-const cellAt = (m: ArrayLike<number>, n: number, i: number, j: number) => (i >= 0 && i < n && j >= 0 && j < n && m[i * n + j] === 1 ? 1 : 0);
+const cellAt = (m: ArrayLike<number>, n: number, i: number, j: number) => i >= 0 && i < n && j >= 0 && j < n && m[i * n + j] === 1;
 
-// the outline of the cells a small loop goes around, or null if the loop is larger or its cells are not all alike
-function smallBlob(m: ArrayLike<number>, n: number, l: Loop): Loop | null {
-  const [i0, i1] = cellSpan(l.map(p => p[0])), [j0, j1] = cellSpan(l.map(p => p[1]));
-  if (i1 - i0 < 1 || i1 - i0 > BLOB || j1 - j0 < 1 || j1 - j0 > BLOB) return null;
-  const v = cellAt(m, n, i0, j0);
-  for (let i = i0; i < i1; i++) for (let j = j0; j < j1; j++) if (cellAt(m, n, i, j) !== v) return null;
-  return [[i0, j0], [i1, j0], [i1, j1], [i0, j1]];
-}
-// the whole cell edges a set of coordinates runs between; [0, -1] if it does not start and end on cell edges
-function cellSpan(v: number[]): [number, number] {
-  const lo = Math.min(...v), hi = Math.max(...v);
-  const a = Math.round(lo), b = Math.round(hi);
-  return Math.abs(lo - a) < 1e-6 && Math.abs(hi - b) < 1e-6 ? [a, b] : [0, -1];
-}
-
-interface Grid { v: Float32Array; size: number }   // size x size nodes, node (a, b) at (-0.5 + a / k, -0.5 + b / k)
-
-// node values: bilinear between the cell centres, with a ring of blocked cells around the mask
-function upsample(m: ArrayLike<number>, n: number, k: number): Grid {
-  const cell = (i: number, j: number) => cellAt(m, n, i, j);
-  const size = (n + 1) * k + 1;
-  const v = new Float32Array(size * size);
-  for (let a = 0; a < size; a++) {
-    const i = Math.floor(a / k) - 1, fx = (a % k) / k;
-    for (let b = 0; b < size; b++) {
-      const j = Math.floor(b / k) - 1, fy = (b % k) / k;
-      const lo = cell(i, j) * (1 - fx) + cell(i + 1, j) * fx;
-      const hi = cell(i, j + 1) * (1 - fx) + cell(i + 1, j + 1) * fx;
-      v[a * size + b] = lo * (1 - fy) + hi * fy;
-    }
+// every cell side between open floor and a blocked cell, as a step from vertex to vertex with the floor on its left;
+// a vertex (x, y) is x * (n + 1) + y, and a vertex starts two steps at most (at a saddle)
+function boundaryEdges(m: ArrayLike<number>, n: number): Map<number, number[]> {
+  const out = new Map<number, number[]>();
+  const v = (x: number, y: number) => x * (n + 1) + y;
+  const step = (a: number, b: number) => { const l = out.get(a); if (l) l.push(b); else out.set(a, [b]); };
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    if (!cellAt(m, n, i, j)) continue;
+    if (!cellAt(m, n, i, j - 1)) step(v(i, j), v(i + 1, j));
+    if (!cellAt(m, n, i + 1, j)) step(v(i + 1, j), v(i + 1, j + 1));
+    if (!cellAt(m, n, i, j + 1)) step(v(i + 1, j + 1), v(i, j + 1));
+    if (!cellAt(m, n, i - 1, j)) step(v(i, j + 1), v(i, j));
   }
-  return { v, size };
+  return out;
 }
 
-// Each square of four nodes gives zero, one or two segments between crossing points on its edges.
-// Edge ids: horizontal edge from node (a, b) to (a + 1, b) is 2 * (a * size + b), vertical to (a, b + 1) is that + 1.
-// Every crossed edge is shared by exactly two segments, so linking them by edge id gives closed loops.
-function marchingSquares(g: Grid, k: number): Loop[] {
-  const links = new Map<number, number[]>();
-  const link = (e: number, f: number) => { add(links, e, f); add(links, f, e); };
-  const { v, size } = g;
-  const at = (a: number, b: number) => v[a * size + b];
-  for (let a = 0; a + 1 < size; a++) {
-    for (let b = 0; b + 1 < size; b++) {
-      const c = [at(a, b), at(a + 1, b), at(a + 1, b + 1), at(a, b + 1)];   // bottom-left, bottom-right, top-right, top-left
-      const segs = squareSegments(c);
-      if (!segs.length) continue;
-      const ids = [hEdge(size, a, b), vEdge(size, a + 1, b), hEdge(size, a, b + 1), vEdge(size, a, b)];   // bottom, right, top, left
-      for (const [e, f] of segs) link(ids[e], ids[f]);
-    }
-  }
-  return walkLoops(links).map(l => dedupe(l.map(id => crossing(g, k, id))));
-}
-
-const hEdge = (size: number, a: number, b: number) => 2 * (a * size + b);
-const vEdge = (size: number, a: number, b: number) => 2 * (a * size + b) + 1;
-
-function add(links: Map<number, number[]>, e: number, f: number) {
-  const l = links.get(e);
-  if (l) l.push(f); else links.set(e, [f]);
-}
-
-// segments of one square as pairs of its edges (0 bottom, 1 right, 2 top, 3 left);
-// a saddle is split by the value at the square's centre
-function squareSegments(c: number[]): [number, number][] {
-  const inside = c.map(x => x > ISO);
-  const crossed = [0, 1, 2, 3].filter(e => inside[e] !== inside[(e + 1) % 4]);
-  if (crossed.length === 2) return [[crossed[0], crossed[1]]];
-  if (crossed.length !== 4) return [];
-  const centreIn = (c[0] + c[1] + c[2] + c[3]) / 4 > ISO;
-  // cut off the two corners that differ from the centre: corner q sits between edges q - 1 and q
-  const cutOdd = centreIn === inside[0];
-  return cutOdd ? [[0, 1], [2, 3]] : [[3, 0], [1, 2]];
-}
-
-function walkLoops(links: Map<number, number[]>): number[][] {
-  const seen = new Set<number>();
-  const loops: number[][] = [];
-  for (const start of links.keys()) {
-    if (seen.has(start)) continue;
-    const loop: number[] = [];
-    let prev = -1, cur = start;
-    do {
-      seen.add(cur); loop.push(cur);
-      const [p, q] = links.get(cur)!;
-      const next = p === prev ? q : p;
-      prev = cur; cur = next;
-    } while (cur !== start);
-    loops.push(loop);
+// Follows the steps into closed loops of vertices. At a saddle the step turning left is taken: it keeps going around
+// the same open cell, so the two open cells stay apart and the two blocked cells are outlined as one wall. Loops start
+// where there is no choice, so the turn rule decides every saddle on them (a loop of saddles only goes round one cell).
+function traceLoops(steps: Map<number, number[]>, n: number): Loop[] {
+  const pt = (v: number): Pt => [Math.floor(v / (n + 1)), v % (n + 1)];
+  const starts = [...steps.keys()].sort((a, b) => steps.get(a)!.length - steps.get(b)!.length);
+  const loops: Loop[] = [];
+  for (const start of starts) {
+    while (steps.get(start)!.length) loops.push(traceLoop(steps, start, pt));
   }
   return loops;
 }
-
-// where the iso line crosses an edge, in cell units
-function crossing(g: Grid, k: number, id: number): Pt {
-  const node = id >> 1, a = Math.floor(node / g.size), b = node % g.size;
-  const [a2, b2] = id & 1 ? [a, b + 1] : [a + 1, b];
-  const p = g.v[a * g.size + b], q = g.v[a2 * g.size + b2];
-  const t = (ISO - p) / (q - p);
-  return [-0.5 + (a + (a2 - a) * t) / k, -0.5 + (b + (b2 - b) * t) / k];
+function traceLoop(steps: Map<number, number[]>, start: number, pt: (v: number) => Pt): Loop {
+  const loop: Loop = [pt(start)];
+  let prev = start, cur = steps.get(start)!.shift()!;
+  while (cur !== start) {
+    const [x, y] = pt(cur), [px, py] = pt(prev);
+    loop.push([x, y]);
+    prev = cur; cur = takeLeftmost(steps.get(cur)!, [x, y], [x - px, y - py], pt);
+  }
+  return loop;
 }
-
-// a node exactly at 0.5 gives the same point twice
-function dedupe(l: Loop): Loop {
-  return l.filter((p, i) => {
-    const q = l[(i + 1) % l.length];
-    return Math.abs(p[0] - q[0]) > 1e-9 || Math.abs(p[1] - q[1]) > 1e-9;
-  });
+// removes and returns the step out of vertex p arriving with heading d: the left turn when there is a choice
+function takeLeftmost(out: number[], p: Pt, d: Pt, pt: (v: number) => Pt): number {
+  const left = out.findIndex(w => { const [a, b] = pt(w); return a - p[0] === -d[1] && b - p[1] === d[0]; });
+  return out.splice(Math.max(0, left), 1)[0];
 }
 
 // each pass replaces every edge by its points at 1/4 and 3/4: corners round off, points stay on the old outline

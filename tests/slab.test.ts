@@ -1,9 +1,11 @@
 // The slab view's geometry: the stone stands exactly where the walk mask blocks (within half a cell, as walls.ts),
 // the sight domes have the engine's radius, the camera keeps the 2D camera's span.
 import { describe, it, expect } from 'vitest';
+import { existsSync, readFileSync } from 'node:fs';
 import { PerspectiveCamera, Vector3 } from 'three';
-import { boardGeometry, simplify, sightRadius, groundCircleError, ribbon, cameraPose, distToSegment, WALL_H } from '../web/src/slabgeo';
-import { Pt, Loop } from '../web/src/walls';
+import { boardGeometry, simplify, sightRadius, groundCircleError, ribbon, cameraPose, distToSegment, WALL_H, SIMPLIFY } from '../web/src/slabgeo';
+import { wallContours, Pt, Loop } from '../web/src/walls';
+import { drawnCells, narrowOpenings } from './gaps';
 import { RC, RT, WC } from '../web/src/engine';
 import { toScreen, W, H } from '../web/src/render';
 
@@ -91,6 +93,25 @@ describe('the board: walls raised as stone', () => {
     const floorUv = [...new Set(tris.flat())].filter(k => P(k)[2] === 0 && Nz(k) === 1).map(k => [g.uv[2 * k], g.uv[2 * k + 1]]);
     expect(Math.min(...floorUv.map(u => u[0]))).toBe(0); expect(Math.max(...floorUv.map(u => u[1]))).toBe(1);
     for (const k of sideVerts) { expect(g.uv[2 * k]).toBeCloseTo(0.001); expect(g.uv[2 * k + 1]).toBeCloseTo(0.999); }
+  });
+});
+
+// the stone's outline is the 2D wall outline simplified (slabgeo.ts boardGeometry): no gap may open or narrow in it
+const WALK = 'web/public/data/walk.bin';
+describe.skipIf(!existsSync(WALK))('the stone on the shipped walk mask', () => {
+  const n = 150;
+  const m = new Uint8Array(readFileSync(WALK));
+  const loops = wallContours(m, n).map(l => simplify(l, SIMPLIFY));
+
+  it('stands on every blocked cell and on no open one', () => {
+    const drawn = drawnCells(loops, n);
+    let wrong = 0;
+    for (let k = 0; k < n * n; k++) if (drawn[k] !== m[k]) wrong++;
+    expect(wrong).toBe(0);
+  });
+
+  it('leaves no opening narrower than one walk cell', () => {
+    expect(narrowOpenings(loops)).toEqual([]);
   });
 });
 

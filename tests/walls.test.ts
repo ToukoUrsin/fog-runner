@@ -1,7 +1,10 @@
 // The drawn walls are a smooth outline of the walk mask; the mask still decides what blocks the light.
-// What a fan sees must be what stops them: the outline stays within half a cell of the real boundary.
+// What a fan sees must be what stops them: the outline stays within half a cell of the real boundary, a gap the runner
+// cannot pass is drawn closed, and every opening drawn is at least one walk cell wide.
 import { describe, it, expect } from 'vitest';
+import { existsSync, readFileSync } from 'node:fs';
 import { wallContours, Pt, Loop } from '../web/src/walls';
+import { segments, drawnOpen, drawnCells, narrowOpenings } from './gaps';
 
 // 12 x 12 cells, m[i * N + j] (i = x, j = y up): open floor below a 45° diagonal wall (i + j <= 14),
 // a one-cell hole in the floor at (3, 4), and a one-cell pocket of floor inside the wall at (10, 10)
@@ -28,9 +31,6 @@ function boundary(m: Uint8Array): [Pt, Pt][] {
   }
   return out;
 }
-function segments(loops: Loop[]): [Pt, Pt][] {
-  return loops.flatMap(l => l.map((p, i) => [p, l[(i + 1) % l.length]] as [Pt, Pt]));
-}
 function distToSegment(p: Pt, [a, b]: [Pt, Pt]) {
   const dx = b[0] - a[0], dy = b[1] - a[1];
   const len2 = dx * dx + dy * dy;
@@ -39,14 +39,6 @@ function distToSegment(p: Pt, [a, b]: [Pt, Pt]) {
 }
 const distTo = (p: Pt, segs: [Pt, Pt][]) => Math.min(...segs.map(s => distToSegment(p, s)));
 const mid = ([a, b]: [Pt, Pt]): Pt => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-// even-odd: inside an odd number of loops = drawn as floor
-function drawnOpen(loops: Loop[], p: Pt) {
-  let inside = false;
-  for (const [a, b] of segments(loops)) {
-    if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0])) inside = !inside;
-  }
-  return inside;
-}
 function maxTurnDeg(l: Loop) {
   let worst = 0;
   l.forEach((p, i) => {
@@ -124,11 +116,66 @@ describe('small wall blobs', () => {
     });
   }
 
-  it('a blob whose box is not all wall keeps the smooth contour', () => {
-    const m = blobMask(5, 5, 5, 5); m[6 * N + 6] = 0;     // two cells touching at a corner only
-    const l = blobLoop(wallContours(m, N));
+  it('two wall cells touching at a corner only are drawn as one wall: the corner gap is closed', () => {
+    const m = blobMask(5, 5, 5, 5); m[6 * N + 6] = 0;
+    const loops = wallContours(m, N);
+    expect(loops.length).toBe(2);
+    const l = blobLoop(loops);
     expect(area(l)).toBeLessThan(2);
     expect(drawnOpen([l], [6.5, 5.5])).toBe(false);       // the open cells beside them stay outside the wall's outline
     expect(drawnOpen([l], [5.5, 6.5])).toBe(false);
+    expect(drawnOpen(loops, [6, 6])).toBe(false);         // the corner itself is wall
+  });
+});
+
+describe('visible gap = passable gap', () => {
+  // open floor with: two pillars and a wall stub, one cell apart; a one-cell notch in a wall; two pillars touching at a
+  // corner; two notches into a wall two cells thick from either side, meeting at a corner only (as on the shipped map);
+  // a one-cell-wide corridor that climbs a 45° staircase through a block of wall
+  const n = 16;
+  const m = new Uint8Array(n * n).fill(1);
+  const block = (i: number, j: number) => { m[i * n + j] = 0; };
+  block(2, 2); block(4, 2); block(5, 2); block(4, 3);
+  for (let i = 8; i <= 12; i++) block(i, 2);
+  block(9, 3); block(11, 3); block(9, 4); block(10, 4); block(11, 4);         // the notch is (10, 3)
+  block(2, 6); block(3, 7);                                                   // touching at the corner (3, 7)
+  for (let i = 0; i <= 4; i++) if (i !== 2) block(i, 10);
+  for (let i = 0; i <= 4; i++) if (i !== 3) block(i, 11);                     // the notches meet at the corner (3, 11)
+  for (let i = 6; i <= 13; i++) for (let j = 7; j <= 14; j++) if (Math.abs(i - j) > 0 && i - j !== 1) block(i, j);
+  const loops = wallContours(m, n);
+
+  it('draws every cell as what it is', () => {
+    expect(Array.from(drawnCells(loops, n))).toEqual(Array.from(m));
+  });
+
+  it('draws no opening narrower than one walk cell', () => {
+    expect(narrowOpenings(loops)).toEqual([]);
+  });
+
+  it('sees the one-cell openings (the check is not blind)', () => {
+    expect(narrowOpenings(loops, 1.01).length).toBeGreaterThan(0);
+  });
+
+  it('draws a corner-only gap closed', () => {
+    expect(drawnOpen(loops, [3, 7])).toBe(false);
+    expect(drawnOpen(loops, [3, 11])).toBe(false);
+  });
+});
+
+const WALK = 'web/public/data/walk.bin';
+describe.skipIf(!existsSync(WALK))('the shipped walk mask', () => {
+  const n = 150;
+  const m = new Uint8Array(readFileSync(WALK));
+  const loops = wallContours(m, n);
+
+  it('draws every cell as what it is', () => {
+    const drawn = drawnCells(loops, n);
+    let wrong = 0;
+    for (let k = 0; k < n * n; k++) if (drawn[k] !== m[k]) wrong++;
+    expect(wrong).toBe(0);
+  });
+
+  it('draws no opening narrower than one walk cell', () => {
+    expect(narrowOpenings(loops)).toEqual([]);
   });
 });
