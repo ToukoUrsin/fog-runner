@@ -29,7 +29,7 @@ const PATH_CORE_PX = 8, PATH_PX = 36;   // path on screen (1080p): the solid cor
 const KEY = new Color(0.75, 0.85, 1.0), KEY_I = 3, KEY_DIR = new Vector3(0.45, 0.3, 0.84).normalize();
 const RIM = new Color(1.0, 0.72, 0.45), RIM_I = 1.1, RIM_DIR = new Vector3(-0.55, 0.7, 0.45).normalize();
 const WARM = new Color(1.0, 0.62, 0.22), MINT = new Color(0.25, 1.0, 0.8), SIGHT = new Color(1.0, 0.1, 0.07);
-const GRAPHITE = '#23282d';
+const GRAPHITE = '#1c2024';
 // the runner: a pearl with a warm light that lights the table around it, and a small halo
 const RUNNER_Z = 60, LIGHT_Z = 170, LIGHT_RANGE = 900, LIGHT_I = 3e4, HALO = 520;
 const GOAL_Z = 120, GOAL_RANGE = 900, GOAL_I = 2e4;
@@ -344,7 +344,7 @@ function blurMaterial(last: boolean) {
           wsum += w;
         }
         vec3 c = sum / wsum;
-        ${last ? 'c *= 1.0 - 0.35 * smoothstep(0.35, 0.85, length((vUv - 0.5) * vec2(1.4, 1.0)));' : ''}
+        ${last ? 'c *= 1.0 - 0.25 * smoothstep(0.35, 0.85, length((vUv - 0.5) * vec2(1.4, 1.0)));' : ''}
         gl_FragColor = vec4(c, 1.0);
         ${last ? '#include <tonemapping_fragment>\n        #include <colorspace_fragment>' : ''}
       }`,
