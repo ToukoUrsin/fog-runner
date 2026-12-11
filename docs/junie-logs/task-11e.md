@@ -402,8 +402,8 @@ The file was opened at line 700 and displayed without any errors.
 - ls -la docs/
 | total 16
 | ...
-| -rw-rw-r-- 1 ubuntu ubuntu 2264 Dec 11 11:38 t11d-failures.txt
-| -rw-rw-r-- 1 ubuntu ubuntu 2528 Dec 11 11:19 t11-failures.txt
+| -rw-rw-r-- 1 user user 2264 Dec 11 11:38 t11d-failures.txt
+| -rw-rw-r-- 1 user user 2528 Dec 11 11:19 t11-failures.txt
 The directory listing command completed successfully, showing two failure files: t11d-failures.txt and t11-failures.txt.
 - Edited files
 Updated web/src/slab.ts

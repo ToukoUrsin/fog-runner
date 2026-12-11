@@ -1,0 +1,7 @@
+13:web/src/main.ts(14,30): error TS2440: Import declaration conflicts with local declaration of 'verdict'.
+14:web/src/main.ts(109,21): error TS2345: Argument of type 'number[]' is not assignable to parameter of type 'Run'.
+16:web/src/main.ts(111,7): error TS2367: This comparison appears to be unintentional because the types '[string, string]' and 'string' have no overlap.
+ M web/src/main.ts
+ M web/src/render.ts
+?? tests/guide.test.ts
+?? web/src/guide.ts
