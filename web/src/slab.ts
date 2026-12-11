@@ -29,7 +29,7 @@ const PATH_CORE_PX = 8, PATH_PX = 36;   // path on screen (1080p): the solid cor
 const KEY = new Color(0.75, 0.85, 1.0), KEY_I = 3, KEY_DIR = new Vector3(0.45, 0.3, 0.84).normalize();
 const RIM = new Color(1.0, 0.72, 0.45), RIM_I = 1.1, RIM_DIR = new Vector3(-0.55, 0.7, 0.45).normalize();
 const WARM = new Color(1.0, 0.62, 0.22), MINT = new Color(0.25, 1.0, 0.8), SIGHT = new Color(1.0, 0.1, 0.07);
-const GRAPHITE = '#1c2024';
+const GRAPHITE = '#111215';
 // the runner: a pearl with a warm light that lights the table around it, and a small halo
 const RUNNER_Z = 60, LIGHT_Z = 170, LIGHT_RANGE = 900, LIGHT_I = 3e4, HALO = 520;
 const GOAL_Z = 120, GOAL_RANGE = 900, GOAL_I = 2e4;
@@ -361,9 +361,9 @@ function boardMeshes(walkMask: Uint8Array, layer: HTMLCanvasElement): [Mesh, Mes
   tex.anisotropy = 4;
   const g = boardGeometry(walkMask, NWC);
   const floor = new Mesh(toGeometry(g, 0, g.floorEnd), new MeshPhysicalMaterial({
-    map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.5, roughness: 0.6, metalness: 0, clearcoat: 0.5, clearcoatRoughness: 0.2,
+    map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.8, roughness: 0.6, metalness: 0, clearcoat: 0.5, clearcoatRoughness: 0.2,
   }));
-  const walls = new Mesh(toGeometry(g, g.floorEnd, g.index.length), new MeshStandardMaterial({ color: GRAPHITE, roughness: 0.4, metalness: 0.15 }));
+  const walls = new Mesh(toGeometry(g, g.floorEnd, g.index.length), new MeshStandardMaterial({ color: GRAPHITE, roughness: 0.85, metalness: 0 }));
   floor.receiveShadow = true;
   walls.castShadow = walls.receiveShadow = true;
   return [floor, walls];

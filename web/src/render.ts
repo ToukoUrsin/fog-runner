@@ -44,7 +44,7 @@ export function goalLabel(L: LevelData) {
 // wall and none of it has an outline. Built once into one layer (m[i * NWC + j], i = x cell, j = y cell, y up) when
 // both the art and the mask are in; the map and the minimap both draw that layer.
 const WALL_PX = 12;   // layer pixels per walk cell
-export const WALL = '#15191c', TABLE = '#0b4458', TEAL = '#089ed9';
+export const WALL = '#15191c', TABLE = '#0b4a52', TEAL = '#14b8b0';   // the film's teal table (hue about 180-187)
 let mapImg: HTMLImageElement | null = null, walkMask: Uint8Array | null = null;
 let mapLayer: HTMLCanvasElement | null = null;
 export function setMap(img: HTMLImageElement) { mapImg = img; buildMapLayer(); }

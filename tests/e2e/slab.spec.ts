@@ -121,6 +121,7 @@ test("the slab view draws a dome's ground circle within one cell of the engine r
 // all round and SOUTH_CLEAR cells to the south (the camera looks north from 35 degrees over the table, so stone up to
 // that far south stands in front of the floor), stone tops with stone two cells all round (off the lighter rim).
 // Samples near a sight dome, a puck, the runner's light or the goal ring are left out: those add light on purpose.
+// So is floor just north of a tower, which the tower stands in front of.
 const FLOOR_OVER_STONE = 25;   // luminance, 0-255
 // walk cells: a 220-unit wall seen at 70 degrees from straight down (the film's 55 plus half the 30 degree field of
 // view, the top of the screen) hides 220 * tan 70 = 604 units of floor behind it, about 6 cells; one more for the rim
@@ -144,7 +145,11 @@ test('the slab view draws every floor cell clearly brighter than every stone top
     for (const a of r.allies) if (a.tr.isAlive(r.t)) { const [x, y] = a.tr.at(r.t); lit.push([x, y, 250]); }
     for (const w of r.enemyTowersAt(r.t)) lit.push([w.x, w.y, RT + 150]);
     for (const w of r.towers) lit.push([w.x, w.y, 250]);
-    const dark = (x: number, y: number) => lit.every(([lx, ly, R]) => Math.hypot(x - lx, y - ly) > R);
+    // a tower (240 high, radius 80) stands in front of the floor north of it, like stone: 240 * tan 70 = 660 units;
+    // toward the screen's sides it leans out in perspective, up to about half its height
+    const tall = r.towers.map((w: any) => [w.x, w.y]);
+    const hidden = (x: number, y: number) => tall.some(([tx, ty]: number[]) => Math.abs(x - tx) <= 80 + WC + 120 && y - ty >= 0 && y - ty <= 660 + WC);
+    const dark = (x: number, y: number) => lit.every(([lx, ly, R]) => Math.hypot(x - lx, y - ly) > R) && !hidden(x, y);
     f.view(7500, 7500, 7600);
     const c = document.getElementById('slab') as HTMLCanvasElement;
     const copy = document.createElement('canvas'); copy.width = c.width; copy.height = c.height;
