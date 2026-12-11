@@ -379,7 +379,9 @@ test.describe('still playing?', () => {
     expect(s.level).toBe(1);
   });
 
-  test('a fan who presses to start the level and is seen before moving is not asked', async ({ page }) => {
+  // the arrow that skips the intro moves the light one step, but it is not play: asked, unless the level was over
+  // inside its first second (no time to move)
+  test('a fan who presses to skip the intro and then nothing is asked', async ({ page }) => {
     await page.goto('/');
     await waitState(page, 'attract', 30000);
     await tap(page);
@@ -390,14 +392,35 @@ test.describe('still playing?', () => {
     const s = await page.evaluate(() => {
       const f = (window as any).__fog;
       while (f.state().state === 'play') f.tick(30);
-      return f.state();
+      return { ...f.state(), endedAt: f.run().outcome.t };
     });
     expect(s.state).toBe('result');
-    expect(s.asking).toBe(false);
+    expect(s.asking).toBe(s.endedAt >= 1);
+    await tap(page);                              // yes, still playing (or the next level, when not asked)
     await page.evaluate(() => (window as any).__fog.tick(60));
     await tap(page);
     await page.evaluate(() => (window as any).__fog.tick(1));
     expect((await st(page)).state).toBe('intro');
+  });
+
+  // the reviewer's walk-away: one press on attract, then nothing; level 1 ends in "Still playing?", never level 2
+  test('one start press, then nothing: "Still playing?" at the end of level 1', async ({ page }) => {
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    await page.keyboard.down('ArrowUp');
+    await page.waitForTimeout(150);              // a real press, not a 0 ms tap
+    await page.keyboard.up('ArrowUp');
+    await waitState(page, 'intro');
+    const s = await page.evaluate(() => {
+      const f = (window as any).__fog;
+      f.manual(true);
+      while (f.state().state === 'intro' || f.state().state === 'play') f.tick(30);
+      return { ...f.state(), endedAt: f.run().outcome.t };
+    });
+    expect(s.state).toBe('result');
+    expect(s.level).toBe(0);
+    expect(s.asking).toBe(s.endedAt >= 1);
+    if (s.asking) expect(await page.evaluate(() => (window as any).__fog.tick(11 * 60))).toBe('attract');
   });
 });
 

@@ -60,13 +60,16 @@ let initials = ['A', 'A', 'A']; let initPos = 0; let initChanged = false;
 let shownRoute: { route: Route; label: string; legend: string } | null = null;
 let bump: Bump | null = null;   // the last time a wall stopped the light (see bump.ts)
 let resultView: ResultView | null = null;   // the result panel, laid out once when the level ends
-let asking = false;   // the level ended with no input at all: "Still playing?"
+let asking = false;   // the level ended with no move input after its first second: "Still playing?"
 let board: Entry[] = [];
 let boardOffline = false;   // the server did not answer: the last board it gave, kept on this device
 let lastRank = 0;
 const keys = new Set<Dir>();
 let sessions = 0;
-let touched = false;   // any key, button or finger during play, or an arrow that moved the light
+// a fan is there: an arrow, stick or finger moved the light after the level's first MOVE_GRACE_S seconds (the press
+// that starts or skips the intro, and a key still held from it, are not play)
+let touched = false;
+const MOVE_GRACE_S = 1;
 let nudge: Dir | null = null;   // the arrow that cut the intro short: the light's first step goes that way
 
 // ---------- data ----------
@@ -191,9 +194,6 @@ function actOnPresses() { for (const p of presses.take()) act(p); }
 // one press from any device; 'a' is the pad's A button or a tap, which only counts where a screen just needs a press
 function act(k: Press) {
   idleT = 0;
-  // only input during play shows a fan is there: a press that just cuts the intro short is not enough (an arrow there
-  // also moves the light, which counts in update)
-  if (state === 'play') touched = true;
   if (state === 'attract') { sfx.blip(); newSession(); return; }
   if (state === 'intro') { startNow(k); return; }
   if (state === 'result') { resultPress(); return; }
@@ -379,7 +379,7 @@ function update(dt: number) {
       acc -= 1 / FPS;
       const dx = (steer('r') ? 1 : 0) - (steer('l') ? 1 : 0), dy = (steer('u') ? 1 : 0) - (steer('d') ? 1 : 0);
       nudge = null;
-      if (dx || dy) touched = true;
+      if ((dx || dy) && run.t >= MOVE_GRACE_S) touched = true;
       run.step(dx, dy);
       recorder.push(dx, dy);
       const b = nextBump(bump, run.blocked, run.t, run.x, run.y, dx, dy);
@@ -441,7 +441,7 @@ function showResult(r: Run) {
   go('result');
   cam = fitResult(r, resultView.box);
   slab?.setPaths({ gold: goldPath(r), white: realPath(r), green: shownRoute?.route.pts ?? null, span: cam.span });
-  asking = !touched;
+  asking = !touched && r.outcome!.t >= MOVE_GRACE_S;   // over inside its first second: no time to have moved
 }
 function resultPress() {
   if (asking) { asking = false; stateT = RESULT_READY_S; sfx.blip(); return; }   // the run goes on where it was
