@@ -108,8 +108,7 @@ async function submitScore(ini: string, score: number) {
 
 // ---------- flow ----------
 function pickLevels(day = today()): string[] { return pickDaily(index, featured, day); }
-async function newSession() {
-  const ids = pickLevels();
+async function newSession(ids = pickLevels()) {
   session = { ids, levels: await Promise.all(ids.map(loadLevel)), i: 0, scores: [], outcomes: [], inputs: [] };
   sessions++;
   startLevel();
@@ -749,6 +748,8 @@ if (TEST) {
     // the slab view: draw once with only the ground circle of the sight dome centred at (x, y) on the slab canvas
     ring: (x: number, y: number) => { slab?.probeRing([x, y]); draw(); slab?.probeRing(null); },
     levels: () => pickLevels(),
+    // start a session whose first level is this one (the day's others after it), as a fan pressing on the attract loop
+    playFirst: (id: string) => newSession([id, ...pickLevels().filter(x => x !== id)].slice(0, LEVELS_PER_RUN)),
     run: () => run,
   };
 }
