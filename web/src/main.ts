@@ -1,5 +1,5 @@
 import { LevelData, EventData, Run, Walk, FPS, RC, MAPN, UNSEEN_BONUS } from './engine';
-import { W, H, COL, FONT, Cam, Box, Project, EdgeArrow, drawMap, drawWorld, drawBump, drawSlabOverlay, drawGoalArrow, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels } from './render';
+import { W, H, COL, FONT, Cam, Box, Project, EdgeArrow, drawMap, drawWorld, drawBump, drawSlabOverlay, drawGoalArrow, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnTagSize } from './render';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, HUD_SMALLEST } from './hud';
 import { Slab, createSlab, PUCK_H } from './slab';
 import { sfx, unlock, startDrone, stopDrone } from './audio';
@@ -888,7 +888,8 @@ if (TEST) {
     playFirst: (id: string) => newSession([id, ...pickLevels().filter(x => x !== id)].slice(0, LEVELS_PER_RUN)),
     run: () => run,
     // the words drawn over the map in the last frame (YOU, the goal's name, name tags) and the play HUD's boxes
-    labels: () => ({ words: drawnLabels(), hud: playHud() }),
+    // tagPx: the pros' name tags as last drawn, in CSS px
+    labels: () => ({ words: drawnLabels(), hud: playHud(), tagPx: drawnTagSize() * cv.getBoundingClientRect().width / W }),
     // the play HUD's smallest text in CSS px, and the minimap's size in CSS px (0 when hidden)
     hudSizes: () => {
       const css = cv.getBoundingClientRect().height / H;
