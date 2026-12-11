@@ -366,6 +366,9 @@ function operatorR(now: number) {
     opHold = window.setTimeout(clearLocalBoard, OP_HOLD_MS);
     return;
   }
+  // the combo's own Shift may have answered "Still playing?": a press still queued for the screen it left would
+  // start a session from the attract loop, or cut the next intro short
+  presses.take();
   go('attract');
   showNotice('Back to attract');
 }

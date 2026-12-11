@@ -486,6 +486,23 @@ test.describe('still playing?', () => {
     expect((await st(page)).score).toBe(0);
   });
 
+  // the staff combo's Shift answers "Still playing?" as any key does; that press must not outlive the combo's reset
+  // and start a session on the attract loop (or skip the next intro). All in one task, so no frame acts in between.
+  test('the staff combo on "Still playing?" leaves no press behind', async ({ page }) => {
+    await idleLevel(page);
+    const s = await page.evaluate(async () => {
+      const f = (window as any).__fog;
+      const key = (type: string, code: string, k: string) => window.dispatchEvent(new KeyboardEvent(type, { code, key: k, shiftKey: true }));
+      key('keydown', 'ShiftLeft', 'Shift');
+      for (let i = 0; i < 2; i++) { key('keydown', 'KeyR', 'R'); key('keyup', 'KeyR', 'R'); }
+      key('keyup', 'ShiftLeft', 'Shift');
+      f.tick(0);
+      await new Promise(r => setTimeout(r, 300));   // a session started by a stray press would be in its intro now
+      return f.state();
+    });
+    expect([s.state, s.sessions]).toEqual(['attract', 1]);
+  });
+
   test('any key continues the run where it was', async ({ page }) => {
     await idleLevel(page);
     await page.evaluate(() => (window as any).__fog.tick(5 * 60));
@@ -576,8 +593,9 @@ test.describe('still playing? after a tap that only started the level', () => {
   });
 });
 
-// attract -> three levels -> initials on the film-capture clock, nobody steering; the clock stays frozen there, so the
-// 30 s signing countdown waits while the test presses (presses are still answered every animation frame)
+// attract -> three levels -> initials on the film-capture clock, nobody steering, then 0.6 s more so the screen hears
+// presses (it ignores them for its first 0.5 s); the clock stays frozen there, so the 30 s signing countdown waits
+// while the test presses (presses are still answered every animation frame)
 async function toInitials(page: Page) {
   await page.goto('/');
   await waitState(page, 'attract', 30000);
@@ -591,9 +609,11 @@ async function toInitials(page: Page) {
       if (now.state === 'result' && now.stateT > 1) { f.press('ArrowRight'); f.release('ArrowRight'); }
       f.tick(30);
     }
+    if (f.state().state === 'initials') f.tick(36);
     return f.state();
   });
   expect(s.state).toBe('initials');
+  expect(s.stateT).toBeGreaterThan(0.5);
   expect(s.initials).toBe('AAA');
 }
 
