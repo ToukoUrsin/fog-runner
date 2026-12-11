@@ -1,0 +1,276 @@
+"""Finds real Cloud9 Kia moments in the public GRID LoL data and turns them into Fog Runner levels.
+Runs on drun. Inputs: /tmp/ex/*.pkl (extract.py on the 53 Cloud9 Kia series), out/foot50.npy, c9_series.csv, meta games.csv.
+Outputs: out/levels/*.json (small excerpts: ten players' samples inside one window), out/levels_numbers.json."""
+import sys, os, json, math, csv, time
+import numpy as np
+from multiprocessing import Pool
+import lib
+from lib import *
+
+C9 = '47351'
+OUT = 'out'
+
+# ---------- walk mask from footprints ----------
+def build_walk():
+    f50 = np.load(OUT + '/foot50.npy').astype(np.int64)
+    f100 = f50.reshape(150, 2, 150, 2).sum(axis=(1, 3))
+    stats = {}
+    th = None
+    for t in (3, 5, 8, 12, 20, 30, 50, 80):
+        share = float((f100 >= t).mean())
+        stats[t] = round(share, 3)
+        if th is None and share <= 0.70:
+            th = t
+    th = th or 8
+    w = f100 >= th
+    try:
+        from scipy import ndimage
+        w = ndimage.binary_closing(w, iterations=1)
+        lab, n = ndimage.label(w)
+        sizes = ndimage.sum(w, lab, range(1, n + 1))
+        w = lab == (1 + int(np.argmax(sizes)))   # keep the one big connected map
+    except Exception as ex:
+        print('no scipy', ex)
+    return w, dict(threshold=int(th), share_by_threshold=stats, share=round(float(w.mean()), 3))
+
+def meta():
+    S = {r['series_id']: r for r in csv.DictReader(open('c9_series.csv'), fieldnames=['series_id', 'event', 'stage', 'scheduled_start', 'teams', 'file'])}
+    Gm = {}
+    for r in csv.DictReader(open('/tmp/g/meta/games.csv')):
+        Gm[r['game_id']] = r
+    return S, Gm
+
+OBJW = [('slayBaron', 'Baron'), ('slayElder', 'the Elder Dragon'), ('slayDragon', 'a dragon'), ('Drake', 'a dragon'),
+        ('slayRiftHerald', 'the Rift Herald'), ('slayVoidGrub', 'void grubs'), ('slayThornboundAtakhan', 'Atakhan'),
+        ('destroyTower', 'a tower'), ('destroyFortifier', 'an inhibitor'), ('destroyInhibitor', 'an inhibitor'), ('destroyNexus', 'the Nexus')]
+def objword(t):
+    for k, w in OBJW:
+        if k in t:
+            return w
+    return None
+
+def clock(t):
+    return '%d:%02d' % (int(t) // 60, int(t) % 60)
+
+def name(G, pid):
+    return G['players'].get(pid, {}).get('name', '?')
+
+def tname(G, tid):
+    return G['teams'].get(tid, {}).get('name', '?')
+
+# ---------- moments ----------
+BIG = ('slayBaron', 'slayElder', 'slayThornboundAtakhan', 'slayDragon', 'destroyFortifier', 'destroyNexus')
+def moments(G):
+    out = []
+    ks = sorted(G['kills'], key=lambda k: k['t'])
+    obs = sorted(G['obj'], key=lambda o: o['t'])
+    for k in ks:
+        if k['vtid'] != C9 or k['t'] < 360:
+            continue
+        t = k['t']
+        later_deaths = [x for x in ks if x['vtid'] == C9 and t < x['t'] <= t + 45]
+        later_obj = [o for o in obs if o['atid'] != C9 and t < o['t'] <= t + 60 and any(b in o['type'] for b in BIG)]
+        if len(later_deaths) >= 2 or later_obj:
+            out.append(dict(kind='catch', t=t, fan=k['victim'], spot=(k['vx'], k['vy']), kill=k))
+    for o in obs:
+        if o['atid'] == C9 and any(b in o['type'] for b in ('slayBaron', 'slayElder', 'slayThornboundAtakhan')):
+            jg = None
+            # the Cloud9 player who completed it (usually the jungler)
+            if o.get('aid') in G['players']:
+                jg = o['aid']
+            if jg:
+                out.append(dict(kind='take', t=o['t'], fan=jg, obj=o))
+    return out
+
+def goals_for(G, m, fan_side):
+    gs = []
+    if m['kind'] == 'take':
+        w = objword(m['obj']['type'])
+        pit = PITS['Baron pit'] if w in ('Baron', 'Atakhan') else PITS['Dragon pit']
+        if w == 'Atakhan':
+            pit = PITS['Baron pit']
+        gs.append(('pit', pit))
+    else:
+        sx, sy = m['spot'] if m['spot'][0] is not None else (None, None)
+        if sx is None:
+            return gs
+        for nm_, p in PITS.items():
+            if math.hypot(sx - p[0], sy - p[1]) < 3500:
+                gs.append(('pit', p))
+        # escape: the Cloud9 side's nearest standing tower, nudged 600 units toward its own base
+        own = towers_alive(G, fan_side, m['t'])
+        if own:
+            tw = min(own, key=lambda q: math.hypot(q[0] - sx, q[1] - sy))
+            fo = FOUNT[fan_side]
+            v = np.array(fo, float) - np.array(tw, float); v = v / (np.linalg.norm(v) + 1e-9)
+            gs.append(('home', tuple((np.array(tw, float) + v * 600).round())))
+    return gs
+
+def candidates(G):
+    out = []
+    fan_side = side(G, C9)
+    for m in moments(G):
+        for gk, goal in goals_for(G, m, fan_side):
+            for D in (40, 50, 60):
+                t_end = m['t'] + (2 if m['kind'] == 'catch' else -6)
+                t0 = t_end - D
+                if t0 < 90:
+                    continue
+                if not alivearr(G, m['fan'], np.array([t0]))[0]:
+                    continue
+                sp = posarr(G, m['fan'], np.array([t0]))[0]
+                if np.isnan(sp[0]):
+                    continue
+                dist = math.hypot(sp[0] - goal[0], sp[1] - goal[1])
+                if dist < 2500 or dist > SPEED * D * 0.85:
+                    continue
+                out.append(dict(series=G['series'], num=G['num'], gid=G['gid'], kind=m['kind'], goal_kind=gk, t_m=float(m['t']), t0=float(t0), dur=D,
+                                fan=m['fan'], start=[float(sp[0]), float(sp[1])], goal=[float(goal[0]), float(goal[1])], dist=round(dist)))
+    return out
+
+GAMES = {}
+def lvl_of(c):
+    G = GAMES[c['gid']]
+    times, E, A, Tw, en = level_arrays(G, c['t0'], c['dur'], C9)
+    return dict(times=times, E=E, A=A, Tw=Tw, goal=c['goal'], start=c['start'])
+
+def scan_one(c):
+    lv = lvl_of(c)
+    if seen(np.array([c['start']]), lv['E'][0], lv['A'][0], lv['Tw'])[0]:
+        return None
+    r = sim('greedy', lv, 48, 11)
+    if r is None:
+        return None
+    c = dict(c); c['casual48'] = r['rate']
+    return c
+
+def final_one(c):
+    lv = lvl_of(c)
+    out = dict(c)
+    cas = sim('greedy', lv, 400, 21)
+    shp = sim('greedy', lv, 200, 22, sigma=0, margin=400, react=0.0)
+    rnd = sim('random', lv, 400, 23)
+    orc = oracle(lv, want_path=True, extra=120.0, erode=True)
+    orj = oracle(lv, nstart=10, jit=150, seed=5)
+    def pack(r):
+        return None if r is None else dict(n=r['n'], wins=r['wins'], rate=round(r['rate'], 3), wilson95=wilson(r['wins'], r['n']), median_time_s=r['median_time'])
+    out.update(casual=pack(cas), sharp=pack(shp), random=pack(rnd), oracle=dict(exact_start=bool(orc['winnable']), arrival_s=orc['arrival']),
+               oracle_jitter=dict(n=orj['n'], winnable=orj['winnable']), oracle_path=orc['path'])
+    return out
+
+def init(walk):
+    lib.set_walk(walk)
+    for G in load_games():
+        GAMES[G['gid']] = G
+
+def export(c, G, S, Gm):
+    t0, D = c['t0'], c['dur']
+    lo, hi = t0 - 3, t0 + D + 3
+    fan_tid = C9
+    players = []
+    for pid, v in G['players'].items():
+        L = [p for p in G['pos'].get(pid, []) if lo <= p[0] <= hi]
+        before = [p for p in G['pos'].get(pid, []) if p[0] < lo]
+        if before:
+            L = [before[-1]] + L
+        after = [p for p in G['pos'].get(pid, []) if p[0] > hi]
+        if after:
+            L = L + [after[0]]
+        al = [[round(t - t0, 2), bool(a)] for (t, a) in (G['alive'].get(pid) or []) if t <= hi]
+        players.append(dict(name=v.get('name', '?'), team='ally' if v['tid'] == fan_tid else 'enemy', fan=(pid == c['fan']),
+                            samples=[[round(p[0] - t0, 2), int(p[1]), int(p[2])] for p in L], alive=al))
+    es = [v.get('side') for t, v in G['teams'].items() if t != fan_tid][0]
+    fs = side(G, fan_tid)
+    towers = []
+    for k, xy in TOW.items():
+        dt = G.get('sdead', {}).get(k)
+        if dt is not None and dt <= t0:
+            continue
+        towers.append(dict(x=xy[0], y=xy[1], team='enemy' if k.startswith(es) else 'ally', falls=None if dt is None or dt > hi else round(dt - t0, 2)))
+    # what really happened: Cloud9 deaths and kills and objectives from the window start to 45 s after
+    ev = []
+    for k in G['kills']:
+        if t0 <= k['t'] <= t0 + D + 45:
+            if k['vtid'] == fan_tid:
+                who = [name(G, k['killer'])] + [name(G, a) for a in k['assist']]
+                ev.append(dict(t=round(k['t'] - t0, 2), clock=clock(k['t']), kind='death', text='%s caught by %s' % (name(G, k['victim']), ', '.join(who)), x=k['vx'], y=k['vy']))
+            else:
+                ev.append(dict(t=round(k['t'] - t0, 2), clock=clock(k['t']), kind='kill', text='%s takes down %s' % (name(G, k['killer']), name(G, k['victim'])), x=k['vx'], y=k['vy']))
+    for o in G['obj']:
+        w = objword(o['type'])
+        if w and t0 <= o['t'] <= t0 + D + 45 and 'Tower' not in o['type']:
+            ev.append(dict(t=round(o['t'] - t0, 2), clock=clock(o['t']), kind='objective', text='%s take %s' % (tname(G, o['atid']), w)))
+    ev.sort(key=lambda e: e['t'])
+    s = S.get(G['series'], {})
+    gm = Gm.get(G['gid'], {})
+    winner = gm.get('winner_team_id') or G.get('winner')
+    teams = {tid: v.get('name') for tid, v in G['teams'].items()}
+    opp = [n for tid, n in teams.items() if tid != fan_tid][0]
+    fan_name = name(G, c['fan'])
+    fanpath = [[round(t - t0, 2), int(x), int(y)] for (t, x, y) in G['pos'].get(c['fan'], []) if t0 <= t <= t0 + D + 1]
+    return dict(id='%s-g%d-%s-%s-%s' % (G['series'], G['num'], clock(c['t0']).replace(':', ''), fan_name.lower().replace(' ', ''), c['goal_kind']), series=G['series'], game=G['num'],
+                event=s.get('event'), stage=s.get('stage'), date=(s.get('scheduled_start') or '')[:10], teams=s.get('teams'),
+                fan_team='Cloud9 Kia', opponent=opp, fan_side=fs, winner=teams.get(winner, winner), game_end=clock(G['end_t'] or 0),
+                clock_start=clock(t0), t0=t0, dur=D, kind=c['kind'], goal_kind=c['goal_kind'], fan=fan_name,
+                start=[int(c['start'][0]), int(c['start'][1])], goal=[int(c['goal'][0]), int(c['goal'][1])],
+                moment=dict(t=round(c['t_m'] - t0, 2), clock=clock(c['t_m'])), players=players, towers=towers, events=ev, fan_path=fanpath,
+                stats=dict(casual=c['casual'], sharp=c['sharp'], random=c['random'], oracle=c['oracle'], oracle_jitter=c['oracle_jitter']),
+                oracle_path=c['oracle_path'])
+
+if __name__ == '__main__':
+    t_start = time.time()
+    walk, wstats = build_walk()
+    np.save(OUT + '/walk100.npy', walk)
+    lib.set_walk(walk)
+    S, Gm = meta()
+    games = {}
+    for G in load_games():
+        games[G['gid']] = G
+    cands = []
+    for G in games.values():
+        if C9 in G['teams'] and len(G['players']) == 10:
+            cands += candidates(G)
+    print('candidates', len(cands), flush=True)
+    if os.path.exists(OUT + '/scan.json'):
+        scanned = json.load(open(OUT + '/scan.json'))
+        print('scan reused', len(scanned), flush=True)
+    else:
+        with Pool(4, initializer=init, initargs=(walk,)) as p:
+            scanned = [c for c in p.map(scan_one, cands, chunksize=4) if c]
+        print('scanned', len(scanned), time.time() - t_start, flush=True)
+        json.dump(scanned, open(OUT + '/scan.json', 'w'))
+    # keep the band 0.10..0.80 and prefer distinct moments
+    band = [c for c in scanned if 0.08 <= c['casual48'] <= 0.85]
+    band.sort(key=lambda c: (c['series'], c['num'], c['t_m'], abs(c['casual48'] - 0.4)))
+    seen_m = set(); pick = []
+    for c in band:
+        key = (c['gid'], round(c['t_m']), c['goal_kind'])
+        if key in seen_m:
+            continue
+        seen_m.add(key); pick.append(c)
+    # always keep the named moments
+    must = [c for c in scanned if (c['series'], c['num']) in (('2825047', 5), ('2885358', 4)) and c['kind'] == 'catch']
+    for c in must:
+        if c not in pick:
+            pick.append(c)
+    # at most 2 moments per game, at most 140 in all, nearest to the tier targets first
+    per = {}; pick2 = []
+    for c in sorted(pick, key=lambda c: min(abs(c['casual48'] - x) for x in (0.65, 0.42, 0.22))):
+        k = c['gid']
+        if per.get(k, 0) >= 2 and c not in must:
+            continue
+        per[k] = per.get(k, 0) + 1; pick2.append(c)
+    pick = pick2[:140] + [c for c in must if c not in pick2[:140]]
+    print('finalists', len(pick), flush=True)
+    with Pool(4, initializer=init, initargs=(walk,)) as p:
+        fin = p.map(final_one, pick, chunksize=1)
+    print('finals done', time.time() - t_start, flush=True)
+    os.makedirs(OUT + '/levels', exist_ok=True)
+    allout = []
+    for c in fin:
+        L = export(c, games[c['gid']], S, Gm)
+        json.dump(L, open(OUT + '/levels/%s.json' % L['id'], 'w'), separators=(',', ':'))
+        allout.append({k: L[k] for k in ('id', 'series', 'game', 'event', 'date', 'teams', 'opponent', 'winner', 'clock_start', 'dur', 'kind', 'goal_kind', 'fan', 'moment', 'stats')} | dict(n_events=len(L['events'])))
+    json.dump(dict(walk=wstats, n_games=len(games), n_candidates=len(cands), n_scanned=len(scanned), n_final=len(fin), levels=allout,
+                   seconds=round(time.time() - t_start)), open(OUT + '/levels_numbers.json', 'w'), indent=1)
+    print('done', len(fin), time.time() - t_start)

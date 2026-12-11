@@ -1,0 +1,222 @@
+"""Shared level maths: interpolation with the snap rule, sight, bots and the oracle.
+The browser engine (web/src/engine.ts) implements the same rules; tests check they agree."""
+import math, glob, pickle
+import numpy as np
+
+SPEED = 345.0      # the light's speed, map units per second (a champion's base move speed)
+RC = 1150.0        # sight radius of an enemy champion (approximation: the feed has no wards)
+RT = 1100.0        # sight radius of an enemy tower
+GOALR = 300.0      # reach radius of the goal
+SNAP = 1100.0      # a jump faster than this (recall, flash, teleport) blinks instead of gliding
+FPS = 30
+MAPN = 15000.0
+WC = 100.0         # walk-mask cell
+NWC = int(MAPN // WC)
+
+TOW = {'blue-turret-top-1': (981, 10441), 'blue-turret-top-2': (1512, 6699), 'blue-turret-top-3': (1169, 4287),
+       'blue-turret-mid-1': (5846, 6396), 'blue-turret-mid-2': (5048, 4812), 'blue-turret-mid-3': (3651, 3696),
+       'blue-turret-bot-1': (10504, 1029), 'blue-turret-bot-2': (6919, 1483), 'blue-turret-bot-3': (4281, 1253),
+       'blue-turret-base-1': (1748, 2270), 'blue-turret-base-2': (2177, 1807),
+       'red-turret-top-1': (4318, 13875), 'red-turret-top-2': (7943, 13411), 'red-turret-top-3': (10481, 13650),
+       'red-turret-mid-1': (8955, 8510), 'red-turret-mid-2': (9767, 10113), 'red-turret-mid-3': (11134, 11207),
+       'red-turret-bot-1': (13866, 4505), 'red-turret-bot-2': (13327, 8226), 'red-turret-bot-3': (13624, 10572),
+       'red-turret-base-1': (12611, 13084), 'red-turret-base-2': (13052, 12612)}
+FOUNT = {'blue': (400, 420), 'red': (14340, 14390)}
+PITS = {'Baron pit': (5000, 10400), 'Dragon pit': (9866, 4414)}
+
+WALK = None  # bool [NWC, NWC] indexed [ix, iy]
+
+def set_walk(w):
+    global WALK
+    WALK = w
+
+def walkable(p):
+    i = np.clip((p[..., 0] // WC).astype(int), 0, NWC - 1)
+    j = np.clip((p[..., 1] // WC).astype(int), 0, NWC - 1)
+    inb = (p[..., 0] >= 0) & (p[..., 0] < MAPN) & (p[..., 1] >= 0) & (p[..., 1] < MAPN)
+    return WALK[i, j] & inb
+
+def load_games(d='/tmp/ex'):
+    return [pickle.load(open(f, 'rb')) for f in sorted(glob.glob(d + '/*.pkl'))]
+
+def side(G, tid):
+    return G['teams'].get(tid, {}).get('side')
+
+def track(L):
+    """Samples [(t,x,y)] -> arrays with the snap rule: a too-fast segment holds, then jumps."""
+    if not L:
+        return None
+    T = [L[0][0]]; X = [L[0][1]]; Y = [L[0][2]]
+    for a, b in zip(L, L[1:]):
+        dt = b[0] - a[0]
+        if dt <= 0:
+            continue
+        if math.hypot(b[1] - a[1], b[2] - a[2]) / dt > SNAP:
+            T.append(b[0] - 1e-3); X.append(a[1]); Y.append(a[2])
+        T.append(b[0]); X.append(b[1]); Y.append(b[2])
+    return np.array(T), np.array(X, float), np.array(Y, float)
+
+def posarr(G, pid, times):
+    tr = track(G['pos'].get(pid) or [])
+    if tr is None:
+        return np.full((len(times), 2), np.nan)
+    T, X, Y = tr
+    return np.stack([np.interp(times, T, X), np.interp(times, T, Y)], 1)
+
+def alivearr(G, pid, times):
+    out = np.ones(len(times), bool)
+    for (t, v) in G['alive'].get(pid) or []:
+        out[times >= t] = bool(v)
+    return out
+
+def towers_alive(G, side_name, t):
+    out = []
+    for k, xy in TOW.items():
+        if not k.startswith(side_name):
+            continue
+        dt = G.get('sdead', {}).get(k)
+        if dt is None or dt > t:
+            out.append(xy)
+    return out
+
+def level_arrays(G, t0, dur, fan_tid):
+    F = int(dur * FPS) + 1
+    times = t0 + np.arange(F) / FPS
+    en = [p for p, v in G['players'].items() if v['tid'] != fan_tid]
+    E = np.stack([posarr(G, p, times) for p in en], 1)
+    A = np.stack([alivearr(G, p, times) for p in en], 1)
+    A &= ~np.isnan(E[..., 0])
+    E = np.nan_to_num(E, nan=-1e5)
+    es = [v.get('side') for t, v in G['teams'].items() if t != fan_tid][0]
+    Tw = np.array(towers_alive(G, es, t0) or [(-1e5, -1e5)], float)  # stricter than the browser, which drops a tower when it falls
+    return times, E, A, Tw, en
+
+def seen(p, E, A, Tw, extra=0.0):
+    d = np.linalg.norm(p[:, None, :] - E[None], axis=2)
+    c = ((d < RC + extra) & A[None]).any(1)
+    dt = np.linalg.norm(p[:, None, :] - Tw[None], axis=2)
+    return c | (dt < RT + extra).any(1)
+
+DIRS = np.array([[math.cos(a), math.sin(a)] for a in np.linspace(0, 2 * math.pi, 16, endpoint=False)] + [[0, 0]])
+
+def starts(N, base, E0, A0, Tw, rng, jit=150):
+    out = []; tries = 0
+    while len(out) < N and tries < N * 200:
+        tries += 1
+        r = jit * math.sqrt(rng.random()); a = rng.random() * 2 * math.pi
+        p = np.array([[base[0] + r * math.cos(a), base[1] + r * math.sin(a)]])
+        if not walkable(p)[0] or seen(p, E0, A0, Tw)[0]:
+            continue
+        out.append(p[0])
+    return np.array(out)
+
+def sim(bot, lvl, N, seed, sigma=25.0, margin=300.0, L=1.0, react=0.25):
+    """casual = greedy with heading noise and reaction delay; sharp = sigma 0, react 0; random = goal-biased walk."""
+    times, E, A, Tw, goal, base = lvl['times'], lvl['E'], lvl['A'], lvl['Tw'], np.array(lvl['goal'], float), lvl['start']
+    rng = np.random.default_rng(seed)
+    P = starts(N, base, E[0], A[0], Tw, rng)
+    N = len(P)
+    if N == 0:
+        return None
+    alive = np.ones(N, bool); won = np.zeros(N, bool); heading = np.zeros((N, 2)); wt = np.full(N, np.nan)
+    step = SPEED / FPS; dec = int(0.25 * FPS); rk = int(react * FPS)
+    for f in range(len(times)):
+        act = alive & ~won
+        if not act.any():
+            break
+        if f % dec == 0:
+            if bot == 'greedy':
+                fr = max(0, f - rk); fr2 = max(0, fr - int(0.5 * FPS))
+                Ev = (E[fr] - E[fr2]) / max(1e-9, (fr - fr2) / FPS) if fr > fr2 else np.zeros_like(E[fr])
+                Ev = np.where(np.linalg.norm(Ev, axis=1, keepdims=True) > 800, 0, Ev)
+                Ep = E[fr] + Ev * L
+                cand = P[:, None, :] + DIRS[None] * SPEED * L
+                near = P[:, None, :] + DIRS[None] * SPEED * 0.25
+                cost = np.linalg.norm(cand - goal, axis=2)
+                for Eq in (E[fr], Ep):
+                    dd = np.linalg.norm(cand[:, :, None, :] - Eq[None, None], axis=3)
+                    cost += 4 * (np.clip(RC + margin - dd, 0, None) * A[fr][None, None]).sum(2)
+                    dd2 = np.linalg.norm(near[:, :, None, :] - Eq[None, None], axis=3)
+                    cost += 8 * (np.clip(RC + margin - dd2, 0, None) * A[fr][None, None]).sum(2)
+                dt_ = np.linalg.norm(cand[:, :, None, :] - Tw[None, None], axis=3)
+                cost += 4 * np.clip(RT + margin - dt_, 0, None).sum(2)
+                cost[~walkable(near)] += 1e7
+                k = np.argmin(cost, 1)
+                h = DIRS[k]
+                ang = np.arctan2(h[:, 1], h[:, 0]) + np.deg2rad(rng.normal(0, sigma, N))
+                mv = np.linalg.norm(h, axis=1) > 0
+                heading = np.where(mv[:, None], np.stack([np.cos(ang), np.sin(ang)], 1), 0)
+            elif bot == 'random' and f % FPS == 0:
+                g = goal - P
+                ga = np.arctan2(g[:, 1], g[:, 0]) + np.deg2rad(rng.uniform(-100, 100, N))
+                heading = np.stack([np.cos(ga), np.sin(ga)], 1)
+        newP = P + heading * step
+        ok = walkable(newP)
+        if (~ok).any():
+            px = P + heading * [step, 0]; py = P + heading * [0, step]
+            okx = walkable(px); oky = walkable(py)
+            newP = np.where(ok[:, None], newP, np.where(okx[:, None], px, np.where(oky[:, None], py, P)))
+        P = np.where(act[:, None], newP, P)
+        s = seen(P, E[f], A[f], Tw) & act
+        alive &= ~s
+        w = act & ~s & (np.linalg.norm(P - goal, axis=1) < GOALR)
+        wt[w] = times[f] - times[0]; won |= w
+    return dict(n=int(N), wins=int(won.sum()), rate=float(won.mean()), caught=int((~alive).sum()),
+                median_time=float(np.nanmedian(wt)) if won.any() else None)
+
+def oracle(lvl, nstart=1, jit=0, seed=1, want_path=False, extra=0.0, erode=False):
+    """Time-expanded reachability on a grid with full knowledge of the future: is the level winnable,
+    and (want_path) one winning path from the exact start. One grid step = one arrow held for ST frames,
+    so the browser test can replay the path as key presses."""
+    times, E, A, Tw, goal = lvl['times'], lvl['E'], lvl['A'], lvl['Tw'], np.array(lvl['goal'], float)
+    ST = 7                                   # frames per grid step
+    FC = SPEED * ST / FPS                    # 80.5 units: exactly what the light moves in ST frames
+    NF = int(MAPN // FC) + 1
+    fx = (np.arange(NF) + 0.5) * FC
+    X, Y = np.meshgrid(fx, fx, indexing='ij'); C = np.stack([X, Y], -1).reshape(-1, 2)
+    rng = np.random.default_rng(seed)
+    S = [np.array(lvl['start'], float)] if jit == 0 else list(starts(nstart, lvl['start'], E[0], A[0], Tw, rng, jit))
+    wins = 0; path = None; arr = []
+    nsteps = (len(times) - 1) // ST
+    for s in S:
+        # the lattice is anchored on the start point, so a path is exact moves from the real start
+        off = s - fx[np.clip((s // FC).astype(int), 0, NF - 1)]
+        Cs = C + off
+        W = walkable(Cs).reshape(NF, NF)
+        if erode:   # keep a margin so the replay never clips a wall corner
+            Wn = W.copy(); Wn[1:] &= W[:-1]; Wn[:-1] &= W[1:]; Wn[:, 1:] &= W[:, :-1]; Wn[:, :-1] &= W[:, 1:]; W = Wn
+        gmask = (np.linalg.norm(Cs - goal, axis=1) < GOALR - (60 if extra else 0)).reshape(NF, NF)
+        R = np.zeros((NF, NF), bool); i0 = np.clip((s // FC).astype(int), 0, NF - 1); R[i0[0], i0[1]] = True
+        hist = [R]; ok = False
+        for k in range(nsteps):
+            fe = (k + 1) * ST; fm = k * ST + ST // 2
+            D = R.copy()
+            D[1:] |= R[:-1]; D[:-1] |= R[1:]; D[:, 1:] |= R[:, :-1]; D[:, :-1] |= R[:, 1:]
+            sn = seen(Cs, E[fe], A[fe], Tw, extra).reshape(NF, NF) | seen(Cs, E[fm], A[fm], Tw, extra).reshape(NF, NF)
+            R = D & W & ~sn
+            hist.append(R)
+            if (R & gmask).any():
+                ok = True; arr.append(times[fe] - times[0]); break
+            if not R.any():
+                break
+        wins += ok
+        if ok and want_path and path is None:
+            cur = np.argwhere(hist[-1] & gmask)[0]
+            cells = [cur]
+            for R0 in reversed(hist[:-1]):
+                for dx, dy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)):
+                    q = cur + (dx, dy)
+                    if 0 <= q[0] < NF and 0 <= q[1] < NF and R0[q[0], q[1]]:
+                        cur = q; break
+                cells.append(cur)
+            cells.reverse()
+            # moves as (dx, dy) per step of ST frames
+            path = [[int(b[0] - a[0]), int(b[1] - a[1])] for a, b in zip(cells, cells[1:])]
+    return dict(n=len(S), winnable=wins, share=wins / max(1, len(S)), arrival=float(np.median(arr)) if arr else None, path=path, step_frames=7)
+
+def wilson(k, n, z=1.96):
+    if n == 0:
+        return None
+    p = k / n; d = 1 + z * z / n; c = (p + z * z / (2 * n)) / d
+    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
+    return [round(c - h, 3), round(c + h, 3)]

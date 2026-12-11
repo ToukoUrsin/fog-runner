@@ -1,0 +1,14 @@
+node_modules/
+dist/
+web/dist/
+web/dist-test/
+dist-test/
+test-results/
+playwright-report/
+# GRID-derived files are never committed (licence): build them with pipeline/run_data.sh
+pipeline/out/
+pipeline/web_data/
+web/public/data/
+*.pyc
+__pycache__/
+.env

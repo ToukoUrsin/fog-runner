@@ -1,0 +1,52 @@
+"""Turns pipeline outputs into the game's data folder: map art from footprints, walk mask, chosen levels, index.json.
+Light numpy/PIL work; run it on drun with the out/ folder."""
+import json, glob, os, sys, shutil
+import numpy as np
+from PIL import Image, ImageFilter
+
+OUT = 'out'; WEB = sys.argv[1] if len(sys.argv) > 1 else '../web/public/data'
+os.makedirs(WEB + '/levels', exist_ok=True)
+
+# ---- map art: where pros walked, 1,741 games ----
+f = np.load(OUT + '/foot25.npy').astype(np.float64)          # [ix, iy]
+img = np.log1p(f).T[::-1]                                     # rows = y from the top
+img = img / np.percentile(img[img > 0], 99.5)
+img = np.clip(img, 0, 1)
+im = Image.fromarray((img * 255).astype(np.uint8), 'L').resize((1500, 1500), Image.BICUBIC)
+soft = np.asarray(im.filter(ImageFilter.GaussianBlur(3)), np.float64) / 255
+wide = np.asarray(im.filter(ImageFilter.GaussianBlur(14)), np.float64) / 255
+v = np.clip(0.75 * soft + 0.55 * wide, 0, 1)
+stops = [(0.0, (3, 5, 10)), (0.12, (8, 26, 40)), (0.35, (14, 84, 104)), (0.6, (34, 190, 214)), (0.85, (150, 236, 250)), (1.0, (236, 252, 255))]
+rgb = np.zeros(v.shape + (3,))
+for (a, ca), (b, cb) in zip(stops, stops[1:]):
+    m = (v >= a) & (v <= b)
+    t = ((v - a) / (b - a))[m][:, None]
+    rgb[m] = np.array(ca) * (1 - t) + np.array(cb) * t
+Image.fromarray(rgb.astype(np.uint8), 'RGB').save(WEB + '/map.png', optimize=True)
+
+# ---- walk mask ----
+w = np.load(OUT + '/walk100.npy').astype(np.uint8)            # [ix, iy]
+open(WEB + '/walk.bin', 'wb').write(w.tobytes())
+
+# ---- levels ----
+num = json.load(open(OUT + '/levels_numbers.json'))
+chosen = []
+for L in num['levels']:
+    st = L['stats']
+    if not st['oracle']['exact_start']:
+        continue
+    r = st['casual']['rate']
+    tier = 1 if 0.55 <= r <= 0.9 else 2 if 0.30 <= r < 0.55 else 3 if 0.08 <= r < 0.30 else 0
+    if tier:
+        chosen.append(dict(id=L['id'], tier=tier, title='%s G%d %s' % (L['teams'], L['game'], L['clock_start']), casual=r, kind=L['kind'], series=L['series']))
+for c in chosen:
+    shutil.copy(OUT + '/levels/%s.json' % c['id'], WEB + '/levels/')
+# the opening level is the real moment the film is about: 100 Thieves vs Cloud9 Kia, game 5, Blaber at 26:04
+feat = [L for L in num['levels'] if L['series'] == '2825047' and L['game'] == 5 and L['fan'] == 'Blaber' and L['goal_kind'] == 'pit' and L['stats']['oracle']['exact_start']]
+featured = feat[0]['id'] if feat else None
+if featured:
+    shutil.copy(OUT + '/levels/%s.json' % featured, WEB + '/levels/')
+    chosen = [c for c in chosen if c['id'] != featured]
+att = featured or (chosen[0]['id'] if chosen else None)
+json.dump(dict(levels=chosen, featured=featured, attract=att), open(WEB + '/index.json', 'w'), indent=1)
+print('levels', len(chosen), {t: sum(1 for c in chosen if c['tier'] == t) for t in (1, 2, 3)})

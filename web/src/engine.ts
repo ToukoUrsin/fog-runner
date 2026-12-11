@@ -1,0 +1,143 @@
+// The game rules. pipeline/lib.py implements the same rules for the bots and the oracle;
+// tests/engine.test.ts replays the oracle's winning path through this engine.
+
+export const SPEED = 345;      // the light, map units per second
+export const RC = 1150;        // sight of an enemy player (no wards in the data: sight = distance)
+export const RT = 1100;        // sight of an enemy tower
+export const GOALR = 300;      // reach radius of the goal
+export const SNAP = 1100;      // faster than this = recall / flash / teleport: blink, do not glide
+export const FPS = 30;
+export const MAPN = 15000;
+export const WC = 100;         // walk-mask cell
+export const NWC = 150;
+
+export interface Sample { t: number; x: number; y: number }
+export interface PlayerData { name: string; team: 'ally' | 'enemy'; fan: boolean; samples: [number, number, number][]; alive: [number, boolean][] }
+export interface TowerData { x: number; y: number; team: 'ally' | 'enemy'; falls: number | null }
+export interface EventData { t: number; clock: string; kind: 'death' | 'kill' | 'objective'; text: string; x?: number; y?: number }
+export interface LevelData {
+  id: string; series: string; game: number; event: string; stage: string; date: string; teams: string;
+  fan_team: string; opponent: string; fan_side: string; winner: string; game_end: string;
+  clock_start: string; t0: number; dur: number; kind: 'catch' | 'take'; goal_kind: 'pit' | 'home' | string;
+  fan: string; start: [number, number]; goal: [number, number]; moment: { t: number; clock: string };
+  players: PlayerData[]; towers: TowerData[]; events: EventData[]; fan_path: [number, number, number][];
+  stats: any; oracle_path: [number, number][] | null; tier?: number; title?: string;
+}
+
+export class Track {
+  T: number[] = []; X: number[] = []; Y: number[] = [];
+  alive: [number, boolean][];
+  constructor(p: PlayerData) {
+    const L = p.samples;
+    this.alive = p.alive;
+    if (!L.length) return;
+    this.T.push(L[0][0]); this.X.push(L[0][1]); this.Y.push(L[0][2]);
+    for (let i = 1; i < L.length; i++) {
+      const a = L[i - 1], b = L[i];
+      const dt = b[0] - a[0];
+      if (dt <= 0) continue;
+      if (Math.hypot(b[1] - a[1], b[2] - a[2]) / dt > SNAP) {
+        this.T.push(b[0] - 1e-3); this.X.push(a[1]); this.Y.push(a[2]);
+      }
+      this.T.push(b[0]); this.X.push(b[1]); this.Y.push(b[2]);
+    }
+  }
+  at(t: number): [number, number] {
+    const T = this.T, n = T.length;
+    if (!n) return [NaN, NaN];
+    if (t <= T[0]) return [this.X[0], this.Y[0]];
+    if (t >= T[n - 1]) return [this.X[n - 1], this.Y[n - 1]];
+    let lo = 0, hi = n - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (T[m] <= t) lo = m; else hi = m; }
+    const f = (t - T[lo]) / (T[hi] - T[lo]);
+    return [this.X[lo] + f * (this.X[hi] - this.X[lo]), this.Y[lo] + f * (this.Y[hi] - this.Y[lo])];
+  }
+  isAlive(t: number): boolean {
+    let a = true;
+    for (const [ts, v] of this.alive) if (t >= ts) a = v;
+    return a;
+  }
+}
+
+export class Walk {
+  constructor(public m: Uint8Array) {}
+  ok(x: number, y: number): boolean {
+    if (!(x >= 0 && x < MAPN && y >= 0 && y < MAPN)) return false;
+    const i = Math.min(NWC - 1, Math.floor(x / WC)), j = Math.min(NWC - 1, Math.floor(y / WC));
+    return this.m[i * NWC + j] === 1;
+  }
+}
+
+export type Outcome = { kind: 'reached'; t: number } | { kind: 'caught'; t: number; by: string; x: number; y: number } | { kind: 'time'; t: number };
+
+export class Run {
+  t = 0;               // seconds since the level started
+  frame = 0;
+  x: number; y: number;
+  outcome: Outcome | null = null;
+  tracks: Track[];
+  enemies: { tr: Track; name: string }[];
+  allies: { tr: Track; name: string; fan: boolean }[];
+  towers: TowerData[];
+  path: [number, number, number][] = [];
+  best: number;        // closest distance to the goal so far
+  constructor(public L: LevelData, public walk: Walk) {
+    this.x = L.start[0]; this.y = L.start[1];
+    this.tracks = L.players.map(p => new Track(p));
+    this.enemies = []; this.allies = [];
+    L.players.forEach((p, i) => {
+      if (p.team === 'enemy') this.enemies.push({ tr: this.tracks[i], name: p.name });
+      else this.allies.push({ tr: this.tracks[i], name: p.name, fan: p.fan });
+    });
+    this.towers = L.towers;
+    this.best = this.goalDist();
+    this.path.push([0, this.x, this.y]);
+  }
+  goalDist() { return Math.hypot(this.x - this.L.goal[0], this.y - this.L.goal[1]); }
+  enemyTowersAt(t: number) { return this.towers.filter(w => w.team === 'enemy' && (w.falls === null || w.falls > t)); }
+  // who sees point (x,y) at time t, or null
+  seenBy(x: number, y: number, t: number): string | null {
+    for (const e of this.enemies) {
+      if (!e.tr.isAlive(t)) continue;
+      const [ex, ey] = e.tr.at(t);
+      if (Number.isNaN(ex)) continue;
+      if (Math.hypot(x - ex, y - ey) < RC) return e.name;
+    }
+    for (const w of this.enemyTowersAt(t)) if (Math.hypot(x - w.x, y - w.y) < RT) return 'tower';
+    return null;
+  }
+  // one fixed step of 1/FPS s; dx, dy in {-1,0,1} (arrow keys)
+  step(dx: number, dy: number) {
+    if (this.outcome) return;
+    const st = SPEED / FPS;
+    let hx = dx, hy = dy;
+    const n = Math.hypot(hx, hy);
+    if (n > 0) { hx /= n; hy /= n; }
+    let nx = this.x + hx * st, ny = this.y + hy * st;
+    if (!this.walk.ok(nx, ny)) {
+      if (this.walk.ok(this.x + hx * st, this.y)) { nx = this.x + hx * st; ny = this.y; }
+      else if (this.walk.ok(this.x, this.y + hy * st)) { nx = this.x; ny = this.y + hy * st; }
+      else { nx = this.x; ny = this.y; }
+    }
+    this.x = nx; this.y = ny;
+    this.frame++;
+    this.t = this.frame / FPS;
+    if (this.frame % 3 === 0) this.path.push([this.t, this.x, this.y]);
+    this.best = Math.min(this.best, this.goalDist());
+    const by = this.seenBy(this.x, this.y, this.t);
+    if (by) { this.outcome = { kind: 'caught', t: this.t, by, x: this.x, y: this.y }; return; }
+    if (this.goalDist() < GOALR) { this.outcome = { kind: 'reached', t: this.t }; return; }
+    if (this.t >= this.L.dur) this.outcome = { kind: 'time', t: this.t };
+  }
+  // progress 0..1 toward the goal from the start
+  progress() {
+    const d0 = Math.hypot(this.L.start[0] - this.L.goal[0], this.L.start[1] - this.L.goal[1]);
+    return Math.max(0, Math.min(1, 1 - this.best / d0));
+  }
+  score(): number {
+    const o = this.outcome;
+    if (!o) return 0;
+    if (o.kind === 'reached') return 1000 + Math.round((this.L.dur - o.t) * 20);
+    return Math.round(600 * this.progress());
+  }
+}

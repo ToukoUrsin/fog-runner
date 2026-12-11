@@ -1,0 +1,160 @@
+import { LevelData, Run, RC, RT, MAPN, GOALR } from './engine';
+
+export const W = 1920, H = 1080;
+export const COL = {
+  bg: '#03050a', ally: '#58c8ff', enemy: '#ff4a5c', fan: '#fff4c2', fanGlow: 'rgba(255,214,102,', goal: '#7dffb0',
+  text: '#eef3ff', dim: 'rgba(225,235,255,0.62)', faint: 'rgba(225,235,255,0.35)', gold: '#ffd666',
+};
+export const FONT = { ui: '"Inter", system-ui, sans-serif', mono: '"Plex Mono", ui-monospace, monospace' };
+
+export interface Cam { cx: number; cy: number; span: number }   // span = map units shown across the screen height
+
+export function toScreen(c: Cam, x: number, y: number): [number, number] {
+  const s = H / c.span;
+  return [W / 2 + (x - c.cx) * s, H / 2 - (y - c.cy) * s];
+}
+
+export function goalLabel(L: LevelData) {
+  if (L.goal_kind === 'home') return 'HOME TOWER';
+  return L.goal[1] > 7500 ? 'NORTH PIT' : 'SOUTH PIT';
+}
+
+let mapImg: HTMLImageElement | null = null;
+export function setMap(img: HTMLImageElement) { mapImg = img; }
+
+export function drawMap(g: CanvasRenderingContext2D, c: Cam, alpha = 1) {
+  g.fillStyle = COL.bg; g.fillRect(0, 0, W, H);
+  if (!mapImg) return;
+  const [x0, y0] = toScreen(c, 0, MAPN);
+  const s = H / c.span;
+  g.globalAlpha = alpha;
+  g.imageSmoothingEnabled = true;
+  g.drawImage(mapImg, x0, y0, MAPN * s, MAPN * s);
+  g.globalAlpha = 1;
+}
+
+function glowDot(g: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, glow = 3) {
+  const gr = g.createRadialGradient(x, y, 0, x, y, r * glow);
+  gr.addColorStop(0, color); gr.addColorStop(0.35, color + '88'); gr.addColorStop(1, color + '00');
+  g.fillStyle = gr; g.beginPath(); g.arc(x, y, r * glow, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#ffffff'; g.beginPath(); g.arc(x, y, r * 0.45, 0, Math.PI * 2); g.fill();
+  g.fillStyle = color; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.globalAlpha = 0.9; g.fill(); g.globalAlpha = 1;
+  g.fillStyle = '#ffffff'; g.beginPath(); g.arc(x, y, r * 0.42, 0, Math.PI * 2); g.fill();
+}
+
+export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: number, opts: { circles?: boolean; labels?: boolean; fan?: boolean; pulse?: number } = {}) {
+  const s = H / c.span;
+  const L = run.L;
+  const circles = opts.circles !== false, labels = opts.labels !== false;
+  // goal
+  const [gx, gy] = toScreen(c, L.goal[0], L.goal[1]);
+  const pulse = 0.5 + 0.5 * Math.sin((opts.pulse ?? t) * 4);
+  g.strokeStyle = COL.goal; g.lineWidth = 4;
+  g.globalAlpha = 0.5 + 0.5 * pulse;
+  g.beginPath(); g.arc(gx, gy, GOALR * s, 0, Math.PI * 2); g.stroke();
+  g.globalAlpha = 0.25 * pulse; g.lineWidth = 2;
+  g.beginPath(); g.arc(gx, gy, GOALR * s * (1.4 + pulse * 0.5), 0, Math.PI * 2); g.stroke();
+  g.globalAlpha = 1;
+  g.fillStyle = COL.goal; g.font = `700 ${Math.max(18, 26 * s / 0.135)}px ${FONT.ui}`; g.textAlign = 'center';
+  g.fillText(goalLabel(L), gx, gy - GOALR * s - 14);
+  // enemy towers and sight
+  if (circles) {
+    g.globalCompositeOperation = 'lighter';
+    for (const w of run.enemyTowersAt(t)) {
+      const [x, y] = toScreen(c, w.x, w.y);
+      const gr = g.createRadialGradient(x, y, RT * s * 0.2, x, y, RT * s);
+      gr.addColorStop(0, 'rgba(255,74,92,0.02)'); gr.addColorStop(0.85, 'rgba(255,74,92,0.10)'); gr.addColorStop(1, 'rgba(255,74,92,0.22)');
+      g.fillStyle = gr; g.beginPath(); g.arc(x, y, RT * s, 0, Math.PI * 2); g.fill();
+    }
+    for (const e of run.enemies) {
+      if (!e.tr.isAlive(t)) continue;
+      const [ex, ey] = e.tr.at(t); if (Number.isNaN(ex)) continue;
+      const [x, y] = toScreen(c, ex, ey);
+      const gr = g.createRadialGradient(x, y, RC * s * 0.15, x, y, RC * s);
+      gr.addColorStop(0, 'rgba(255,74,92,0.03)'); gr.addColorStop(0.8, 'rgba(255,74,92,0.13)'); gr.addColorStop(1, 'rgba(255,74,92,0.30)');
+      g.fillStyle = gr; g.beginPath(); g.arc(x, y, RC * s, 0, Math.PI * 2); g.fill();
+    }
+    g.globalCompositeOperation = 'source-over';
+    g.strokeStyle = 'rgba(255,90,105,0.75)'; g.lineWidth = 2;
+    for (const e of run.enemies) {
+      if (!e.tr.isAlive(t)) continue;
+      const [ex, ey] = e.tr.at(t); if (Number.isNaN(ex)) continue;
+      const [x, y] = toScreen(c, ex, ey);
+      g.beginPath(); g.arc(x, y, RC * s, 0, Math.PI * 2); g.stroke();
+    }
+  }
+  for (const w of run.towers) {
+    if (w.falls !== null && w.falls <= t) continue;
+    const [x, y] = toScreen(c, w.x, w.y);
+    g.fillStyle = w.team === 'enemy' ? COL.enemy : COL.ally;
+    g.save(); g.translate(x, y); g.rotate(Math.PI / 4); g.fillRect(-7, -7, 14, 14); g.restore();
+  }
+  // players
+  const r = Math.max(7, 120 * s);
+  g.font = `600 ${Math.max(15, 22 * s / 0.135)}px ${FONT.ui}`; g.textAlign = 'center';
+  for (const p of [...run.allies.map(a => ({ ...a, team: 'ally' })), ...run.enemies.map(e => ({ ...e, fan: false, team: 'enemy' }))]) {
+    if (!p.tr.isAlive(t)) continue;
+    const [px, py] = p.tr.at(t); if (Number.isNaN(px)) continue;
+    const [x, y] = toScreen(c, px, py);
+    const col = p.team === 'enemy' ? COL.enemy : COL.ally;
+    if (p.fan && opts.fan !== false) {
+      // the real pro the fan plays: a ghost of where he really is
+      g.strokeStyle = 'rgba(255,255,255,0.55)'; g.setLineDash([5, 6]); g.lineWidth = 2;
+      g.beginPath(); g.arc(x, y, r * 1.5, 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
+    }
+    glowDot(g, x, y, r, col, 2.2);
+    if (labels) { g.fillStyle = 'rgba(240,246,255,0.92)'; g.fillText(p.name + (p.fan ? ' (real)' : ''), x, y - r - 10); }
+  }
+}
+
+export function drawFan(g: CanvasRenderingContext2D, c: Cam, run: Run, x: number, y: number, t: number) {
+  const s = H / c.span;
+  // trail
+  const P = run.path; const n = P.length;
+  g.lineCap = 'round';
+  for (let i = Math.max(1, n - 60); i < n; i++) {
+    const a = toScreen(c, P[i - 1][1], P[i - 1][2]), b = toScreen(c, P[i][1], P[i][2]);
+    g.strokeStyle = COL.fanGlow + ((i - (n - 60)) / 60 * 0.6).toFixed(3) + ')';
+    g.lineWidth = 6; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
+  }
+  const [sx, sy] = toScreen(c, x, y);
+  const rr = Math.max(10, 150 * s);
+  const flick = 1 + 0.08 * Math.sin(t * 23) + 0.05 * Math.sin(t * 37);
+  g.globalCompositeOperation = 'lighter';
+  const gr = g.createRadialGradient(sx, sy, 0, sx, sy, rr * 4.5 * flick);
+  gr.addColorStop(0, 'rgba(255,244,194,0.95)'); gr.addColorStop(0.18, 'rgba(255,214,102,0.55)'); gr.addColorStop(1, 'rgba(255,170,40,0)');
+  g.fillStyle = gr; g.beginPath(); g.arc(sx, sy, rr * 4.5 * flick, 0, Math.PI * 2); g.fill();
+  g.globalCompositeOperation = 'source-over';
+  g.fillStyle = '#ffffff'; g.beginPath(); g.arc(sx, sy, rr * 0.55, 0, Math.PI * 2); g.fill();
+  g.font = `800 ${Math.max(16, 24 * s / 0.135)}px ${FONT.ui}`; g.fillStyle = COL.gold; g.textAlign = 'center';
+  g.fillText('YOU', sx, sy + rr * 2.6 + 14);
+}
+
+export function vignette(g: CanvasRenderingContext2D, danger: number) {
+  // danger 0..1: red edge glow when an enemy's sight is close
+  const gr = g.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, H * 0.95);
+  gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, `rgba(${Math.round(40 + 200 * danger)},10,20,${(0.55 + 0.35 * danger).toFixed(3)})`);
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+}
+
+export function minimap(g: CanvasRenderingContext2D, run: Run, t: number, fx: number, fy: number, x0: number, y0: number, size: number) {
+  g.fillStyle = 'rgba(3,6,12,0.82)'; g.fillRect(x0 - 6, y0 - 6, size + 12, size + 12);
+  g.strokeStyle = 'rgba(160,190,255,0.35)'; g.lineWidth = 1.5; g.strokeRect(x0 - 6, y0 - 6, size + 12, size + 12);
+  if (mapImg) { g.globalAlpha = 0.85; g.drawImage(mapImg, x0, y0, size, size); g.globalAlpha = 1; }
+  const m = (x: number, y: number): [number, number] => [x0 + x / MAPN * size, y0 + (1 - y / MAPN) * size];
+  const [gx, gy] = m(run.L.goal[0], run.L.goal[1]);
+  g.strokeStyle = COL.goal; g.lineWidth = 3; g.beginPath(); g.arc(gx, gy, 9, 0, Math.PI * 2); g.stroke();
+  for (const e of run.enemies) { if (!e.tr.isAlive(t)) continue; const [a, b] = e.tr.at(t); if (Number.isNaN(a)) continue; const [x, y] = m(a, b); g.fillStyle = COL.enemy; g.beginPath(); g.arc(x, y, 5, 0, Math.PI * 2); g.fill(); }
+  for (const e of run.allies) { if (!e.tr.isAlive(t)) continue; const [a, b] = e.tr.at(t); if (Number.isNaN(a)) continue; const [x, y] = m(a, b); g.fillStyle = COL.ally; g.beginPath(); g.arc(x, y, 4, 0, Math.PI * 2); g.fill(); }
+  const [x, y] = m(fx, fy); g.fillStyle = COL.gold; g.beginPath(); g.arc(x, y, 6, 0, Math.PI * 2); g.fill();
+}
+
+export function text(g: CanvasRenderingContext2D, s: string, x: number, y: number, size: number, color = COL.text, weight = 700, align: CanvasTextAlign = 'left', font = FONT.ui) {
+  g.font = `${weight} ${size}px ${font}`; g.fillStyle = color; g.textAlign = align; g.textBaseline = 'alphabetic';
+  g.fillText(s, x, y);
+}
+
+export function panel(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, a = 0.78) {
+  g.fillStyle = `rgba(4,8,16,${a})`; g.fillRect(x, y, w, h);
+  g.fillStyle = 'rgba(125,255,176,0.9)'; g.fillRect(x, y, 4, h);
+}

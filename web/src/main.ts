@@ -1,0 +1,362 @@
+import { LevelData, Run, Walk, FPS, RC, MAPN } from './engine';
+import { W, H, COL, FONT, Cam, drawMap, drawWorld, drawFan, vignette, minimap, text, panel, setMap, goalLabel, toScreen } from './render';
+import { sfx, unlock, startDrone, stopDrone } from './audio';
+
+type IndexEntry = { id: string; tier: number; title: string };
+type State = 'loading' | 'attract' | 'intro' | 'play' | 'result' | 'final' | 'initials' | 'board';
+
+const TEST = import.meta.env.VITE_TEST === '1';
+const cv = document.getElementById('c') as HTMLCanvasElement;
+const g = cv.getContext('2d')!;
+const LEVELS_PER_RUN = 3;
+const IDLE_S = 10;
+
+let state: State = 'loading';
+let stateT = 0;                  // seconds in this state (wall clock)
+let idleT = 0;
+let index: IndexEntry[] = [];
+const cache = new Map<string, LevelData>();
+let walk: Walk;
+let session: { levels: LevelData[]; i: number; scores: number[]; outcomes: string[] } | null = null;
+let run: Run | null = null;
+let attractRun: Run | null = null;
+let cam: Cam = { cx: 7500, cy: 7500, span: 15600 };
+let acc = 0;
+let initials = ['A', 'A', 'A']; let initPos = 0;
+let board: { initials: string; score: number }[] = [];
+let lastRank = 0;
+const keys = new Set<string>();
+let sessions = 0;
+let touched = false;   // any key during the current level
+
+// ---------- data ----------
+async function loadLevel(id: string): Promise<LevelData> {
+  if (cache.has(id)) return cache.get(id)!;
+  const L = await (await fetch(`data/levels/${id}.json`)).json();
+  cache.set(id, L);
+  return L;
+}
+async function boot() {
+  const [ix, wb] = await Promise.all([fetch('data/index.json').then(r => r.json()), fetch('data/walk.bin').then(r => r.arrayBuffer())]);
+  index = ix.levels;
+  walk = new Walk(new Uint8Array(wb));
+  const img = new Image(); img.src = 'data/map.png';
+  await img.decode(); setMap(img);
+  await Promise.all([document.fonts.load('700 20px "Inter"'), document.fonts.load('500 20px "Plex Mono"')]).catch(() => {});
+  const att = index.find(l => l.id === ix.attract) || index[0];
+  attractRun = new Run(await loadLevel(att.id), walk);
+  for (const l of index) loadLevel(l.id);   // warm the cache
+  await fetchBoard();
+  go('attract');
+}
+
+// ---------- leaderboard (server, with a local fallback so a booth works offline) ----------
+const today = () => new Date().toISOString().slice(0, 10);
+async function fetchBoard() {
+  try {
+    const r = await fetch('api/scores', { cache: 'no-store' });
+    if (!r.ok) throw new Error();
+    board = (await r.json()).scores;
+  } catch {
+    board = JSON.parse(localStorage.getItem('fog-board-' + today()) || '[]');
+  }
+}
+async function submitScore(ini: string, score: number) {
+  const local: { initials: string; score: number }[] = JSON.parse(localStorage.getItem('fog-board-' + today()) || '[]');
+  local.push({ initials: ini, score }); local.sort((a, b) => b.score - a.score);
+  localStorage.setItem('fog-board-' + today(), JSON.stringify(local.slice(0, 50)));
+  if (!TEST) {
+    try { await fetch('api/scores', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ initials: ini, score }) }); } catch { /* offline booth */ }
+  }
+  await fetchBoard();
+  if (TEST) board = local.slice(0, 10);
+}
+
+// ---------- flow ----------
+function pickLevels(): string[] {
+  const out: string[] = [];
+  for (let tier = 1; tier <= LEVELS_PER_RUN; tier++) {
+    const pool = index.filter(l => l.tier === tier);
+    const p = pool.length ? pool : index;
+    out.push(p[Math.floor(Math.random() * p.length)].id);
+  }
+  return out;
+}
+async function newSession() {
+  const ids = pickLevels();
+  session = { levels: await Promise.all(ids.map(loadLevel)), i: 0, scores: [], outcomes: [] };
+  sessions++;
+  startLevel();
+}
+function startLevel() {
+  run = new Run(session!.levels[session!.i], walk);
+  touched = false;
+  cam = { cx: run.x, cy: run.y, span: 15600 };
+  acc = 0;
+  go('intro');
+}
+function go(s: State) {
+  state = s; stateT = 0; idleT = 0;
+  if (s === 'play') { startDrone(); sfx.start(); }
+  if (s === 'result') { stopDrone(); }
+  if (s === 'attract') { session = null; run = null; keys.clear(); fetchBoard(); }
+  if (s === 'initials') { initials = ['A', 'A', 'A']; initPos = 0; }
+}
+function total() { return session ? session.scores.reduce((a, b) => a + b, 0) : 0; }
+
+// ---------- input: arrow keys only (WASD also works) ----------
+const DIRK: Record<string, string> = { ArrowUp: 'u', ArrowDown: 'd', ArrowLeft: 'l', ArrowRight: 'r', KeyW: 'u', KeyS: 'd', KeyA: 'l', KeyD: 'r' };
+function press(code: string) {
+  const k = DIRK[code];
+  if (!k) return;
+  unlock();
+  idleT = 0;
+  keys.add(k);
+  if (state === 'play') touched = true;
+  if (state === 'attract') { sfx.blip(); newSession(); return; }
+  if (state === 'intro' && stateT > 0.6) { go('play'); return; }
+  if (state === 'result' && stateT > 2.2) { next(); return; }
+  if (state === 'final' && stateT > 1.2) { go('initials'); return; }
+  if (state === 'initials') {
+    const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+    if (k === 'u' || k === 'd') { const i = A.indexOf(initials[initPos]); initials[initPos] = A[(i + (k === 'u' ? 1 : A.length - 1)) % A.length]; sfx.move(); }
+    if (k === 'r') { if (initPos < 2) { initPos++; sfx.blip(); } else { sfx.reached(); finish(initials.join('')); } }
+    if (k === 'l' && initPos > 0) { initPos--; sfx.blip(); }
+    return;
+  }
+  if (state === 'board' && stateT > 1.5) { go('attract'); }
+}
+function release(code: string) { const k = DIRK[code]; if (k) keys.delete(k); }
+window.addEventListener('keydown', e => { if (DIRK[e.code]) e.preventDefault(); if (!e.repeat) press(e.code); });
+window.addEventListener('keyup', e => release(e.code));
+window.addEventListener('blur', () => keys.clear());
+
+async function finish(ini: string) {
+  const sc = total();
+  await submitScore(ini, sc);
+  lastRank = board.findIndex(b => b.initials === ini && b.score === sc) + 1;
+  go('board');
+}
+function next() {
+  session!.i++;
+  if (session!.i >= session!.levels.length) go('final');
+  else startLevel();
+}
+
+// ---------- loop ----------
+let last = performance.now();
+let speed = 1;   // test builds may run the clock faster
+function frame(now: number) {
+  let dt = Math.min(0.1, (now - last) / 1000); last = now;
+  dt *= speed;
+  update(dt);
+  draw();
+  requestAnimationFrame(frame);
+}
+function update(dt: number) {
+  stateT += dt; idleT += dt;
+  if (state === 'attract' && attractRun) { attractRun.t = (attractRun.t + dt) % attractRun.L.dur; }
+  if (state === 'intro' && stateT > 4.5) go('play');
+  if (state === 'play' && run) {
+    acc += dt;
+    while (acc >= 1 / FPS && !run.outcome) {
+      acc -= 1 / FPS;
+      const dx = (keys.has('r') ? 1 : 0) - (keys.has('l') ? 1 : 0), dy = (keys.has('u') ? 1 : 0) - (keys.has('d') ? 1 : 0);
+      run.step(dx, dy);
+    }
+    sfx.danger(nearestMargin(run), dt);
+    if (run.outcome) {
+      session!.scores.push(run.score()); session!.outcomes.push(run.outcome.kind);
+      if (run.outcome.kind === 'caught') sfx.caught(); else if (run.outcome.kind === 'reached') sfx.reached(); else sfx.timeout();
+      go('result');
+    }
+  }
+  if (state === 'result' && stateT > 12) next();
+  // idle reset: a fan who walks away never blocks the next one
+  if ((state === 'intro' && idleT > IDLE_S * 2) || (state === 'result' && idleT > IDLE_S + 12) || (state === 'final' && idleT > IDLE_S) ||
+      (state === 'initials' && idleT > IDLE_S * 2) || (state === 'board' && stateT > IDLE_S)) {
+    go('attract');
+  }
+  // nobody touched the keys for a whole level: the fan has gone, free the booth
+  if (state === 'result' && stateT > 5 && !touched) go('attract');
+  // camera
+  if (state === 'play' || state === 'intro') {
+    const target: Cam = { cx: run!.x, cy: run!.y, span: state === 'intro' ? 15600 - Math.min(1, stateT / 3.5) * (15600 - 7600) : 7600 };
+    const k = state === 'intro' ? 1 : 1 - Math.pow(0.02, dt);
+    cam = { cx: cam.cx + (target.cx - cam.cx) * k, cy: cam.cy + (target.cy - cam.cy) * k, span: target.span };
+    const half = cam.span / 2 * (W / H);
+    cam.cx = Math.max(half * 0.55, Math.min(MAPN - half * 0.55, cam.cx));
+    cam.cy = Math.max(cam.span * 0.3, Math.min(MAPN - cam.span * 0.3, cam.cy));
+  }
+  if (state === 'result') {
+    const f = Math.min(1, stateT / 1.2), e = f * f * (3 - 2 * f);
+    cam = { cx: cam.cx + (7500 - cam.cx) * e * 0.15, cy: cam.cy + (7500 - cam.cy) * e * 0.15, span: cam.span + (15600 - cam.span) * e * 0.15 };
+  }
+}
+function nearestMargin(r: Run) {
+  let m = 1e9;
+  for (const e of r.enemies) { if (!e.tr.isAlive(r.t)) continue; const [x, y] = e.tr.at(r.t); m = Math.min(m, Math.hypot(r.x - x, r.y - y) - RC); }
+  return m;
+}
+
+// ---------- drawing ----------
+function draw() {
+  g.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);
+  if (state === 'loading') { g.fillStyle = COL.bg; g.fillRect(0, 0, W, H); text(g, 'FOG RUNNER', W / 2, H / 2, 96, COL.text, 800, 'center'); return; }
+  if (state === 'attract') return drawAttract();
+  if (state === 'intro') return drawIntro();
+  if (state === 'play') return drawPlay();
+  if (state === 'result') return drawResult();
+  if (state === 'final') return drawFinal();
+  if (state === 'initials') return drawInitials();
+  if (state === 'board') return drawBoard();
+}
+function hudLevel(L: LevelData, gameClock: string) {
+  panel(g, 28, 26, 640, 150);
+  text(g, `${L.event?.replace(' - ', ' · ') ?? ''}`, 52, 66, 24, COL.dim, 600);
+  text(g, `${L.teams} · Game ${L.game}`, 52, 104, 30, COL.text, 700);
+  text(g, gameClock, 52, 156, 40, COL.gold, 500, 'left', FONT.mono);
+  text(g, L.date, 260, 154, 24, COL.faint, 500, 'left', FONT.mono);
+}
+function clockAt(L: LevelData, t: number) { const s = Math.floor(L.t0 + t); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
+function drawAttract() {
+  const r = attractRun!;
+  const c: Cam = { cx: 7500, cy: 7500, span: 15600 };
+  drawMap(g, c, 0.95);
+  drawWorld(g, c, r, r.t, { circles: true, labels: false, fan: false });
+  vignette(g, 0);
+  g.fillStyle = 'rgba(3,5,10,0.55)'; g.fillRect(0, 0, W, H);
+  text(g, 'FOG RUNNER', W / 2, 330, 150, COL.text, 800, 'center');
+  text(g, 'Real Cloud9 games. Ten real pros. Stay unseen.', W / 2, 410, 40, COL.dim, 600, 'center');
+  if (Math.floor(stateT * 1.6) % 2 === 0) text(g, 'PRESS ANY ARROW KEY', W / 2, 560, 46, COL.gold, 800, 'center');
+  text(g, `Replaying: ${r.L.teams}, game ${r.L.game}, ${clockAt(r.L, r.t)}`, W / 2, 1040, 24, COL.faint, 500, 'center', FONT.mono);
+  if (board.length) {
+    panel(g, W - 420, 640, 380, 330);
+    text(g, "TODAY'S BEST", W - 392, 685, 26, COL.goal, 800);
+    board.slice(0, 5).forEach((b, i) => { text(g, `${i + 1}. ${b.initials}`, W - 392, 735 + i * 46, 30, COL.text, 700, 'left', FONT.mono); text(g, String(b.score), W - 70, 735 + i * 46, 30, COL.gold, 700, 'right', FONT.mono); });
+  }
+}
+function drawIntro() {
+  const r = run!; const L = r.L;
+  drawMap(g, cam);
+  drawWorld(g, cam, r, 0, { circles: stateT > 1.5 });
+  drawFan(g, cam, r, r.x, r.y, stateT);
+  vignette(g, 0);
+  g.fillStyle = `rgba(3,5,10,${Math.max(0, 0.75 - stateT * 0.12).toFixed(3)})`; g.fillRect(0, 0, W, H);
+  const tier = ['', 'ROOKIE', 'PRO', 'THE REAL MOMENT'][Math.min(3, session!.i + 1)];
+  text(g, `LEVEL ${session!.i + 1} / ${LEVELS_PER_RUN} · ${tier}`, W / 2, 210, 36, COL.goal, 800, 'center');
+  text(g, `${L.teams} · Game ${L.game} · ${L.date}`, W / 2, 280, 44, COL.text, 800, 'center');
+  text(g, `You start where ${L.fan} stood at ${L.clock_start}.`, W / 2, 350, 36, COL.dim, 600, 'center');
+  text(g, `Reach the ${goalLabel(L).toLowerCase()} in ${L.dur} s. Stay out of the red.`, W / 2, 400, 36, COL.dim, 600, 'center');
+  if (stateT > 0.6 && Math.floor(stateT * 2) % 2 === 0) text(g, 'ARROW KEY TO GO', W / 2, 980, 36, COL.gold, 800, 'center');
+}
+function drawPlay() {
+  const r = run!; const L = r.L;
+  const t = r.t + Math.min(acc, 1 / FPS);
+  drawMap(g, cam);
+  drawWorld(g, cam, r, t);
+  drawFan(g, cam, r, r.x, r.y, t);
+  const m = nearestMargin(r);
+  vignette(g, Math.max(0, Math.min(1, 1 - m / 900)));
+  hudLevel(L, clockAt(L, r.t));
+  const left = Math.max(0, L.dur - r.t);
+  panel(g, W - 330, 26, 302, 150);
+  text(g, 'TIME', W - 302, 66, 24, COL.dim, 700);
+  text(g, left.toFixed(1), W - 302, 150, 76, left < 10 ? COL.enemy : COL.text, 500, 'left', FONT.mono);
+  g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(W - 330, 176, 302, 8);
+  g.fillStyle = left < 10 ? COL.enemy : COL.goal; g.fillRect(W - 330, 176, 302 * left / L.dur, 8);
+  text(g, `Reach the ${goalLabel(L)} unseen`, W / 2, 1052, 34, COL.goal, 800, 'center');
+  text(g, `LEVEL ${session!.i + 1}/${LEVELS_PER_RUN}   SCORE ${total()}`, W - 40, 1052, 26, COL.dim, 700, 'right', FONT.mono);
+  minimap(g, r, t, r.x, r.y, 40, H - 300, 220);
+  text(g, 'Red = in sight (1,150 units: the data has no wards)', 40, H - 318, 18, COL.faint, 500);
+}
+function drawResult() {
+  const r = run!; const L = r.L; const o = r.outcome!;
+  const tEnd = Math.min(L.dur + 45, o.t + stateT * 6);   // the real game plays on at 6x
+  drawMap(g, cam);
+  drawWorld(g, cam, r, Math.min(tEnd, L.dur + 3), { circles: false, labels: true });
+  // the fan's path (gold) and the real pro's path (white)
+  const s = H / cam.span;
+  g.lineWidth = 5; g.strokeStyle = 'rgba(255,214,102,0.95)'; g.beginPath();
+  r.path.forEach((p, i) => { const [x, y] = toScreen(cam, p[1], p[2]); if (i) g.lineTo(x, y); else g.moveTo(x, y); }); g.stroke();
+  g.lineWidth = 4; g.strokeStyle = 'rgba(255,255,255,0.85)'; g.setLineDash([10, 8]); g.beginPath();
+  L.fan_path.filter(p => p[0] <= tEnd).forEach((p, i) => { const [x, y] = toScreen(cam, p[1], p[2]); if (i) g.lineTo(x, y); else g.moveTo(x, y); }); g.stroke(); g.setLineDash([]);
+  if (o.kind === 'caught') { const [x, y] = toScreen(cam, o.x, o.y); cross(x, y, COL.gold); }
+  const shown = L.events.filter(e => e.t <= tEnd);
+  for (const e of shown) if (e.kind === 'death' && e.x != null) { const [x, y] = toScreen(cam, e.x, e.y!); cross(x, y, COL.enemy); }
+  vignette(g, 0);
+  // verdict
+  panel(g, 28, 26, 860, 290, 0.86);
+  const fanDeath = L.events.find(e => e.kind === 'death' && e.text.startsWith(L.fan + ' '));
+  let head = '', sub = '';
+  if (o.kind === 'reached') { head = 'YOU MADE IT'; sub = fanDeath ? `${L.fan} didn't: caught at ${fanDeath.clock}.` : `Reached in ${o.t.toFixed(1)} s.`; }
+  else if (o.kind === 'caught') { head = `SEEN BY ${o.by.toUpperCase()}`; sub = fanDeath ? `at ${clockAt(L, o.t)}. The real ${L.fan} was caught at ${fanDeath.clock}.` : `at ${clockAt(L, o.t)}.`; }
+  else { head = "TIME'S UP"; sub = fanDeath ? `The real ${L.fan} was caught at ${fanDeath.clock}.` : 'So close.'; }
+  text(g, head, 56, 96, 60, o.kind === 'reached' ? COL.goal : COL.gold, 800);
+  text(g, sub, 56, 146, 30, COL.text, 600);
+  text(g, `+${session!.scores[session!.i]} points`, 56, 196, 30, COL.gold, 700, 'left', FONT.mono);
+  text(g, 'Gold: your path   White dashes: the real one', 56, 236, 22, COL.dim, 500);
+  if (stateT > 2.2 && Math.floor(stateT * 2) % 2 === 0) text(g, 'ARROW KEY FOR NEXT', 56, 290, 26, COL.gold, 800);
+  // what really happened, as it happened
+  panel(g, W - 640, 26, 612, 60 + Math.max(1, shown.length) * 44, 0.86);
+  text(g, 'WHAT REALLY HAPPENED', W - 612, 66, 24, COL.goal, 800);
+  shown.slice(-9).forEach((e, i) => text(g, `${e.clock}  ${e.text}`, W - 612, 110 + i * 44, 24, e.kind === 'death' ? '#ff9aa5' : e.kind === 'objective' ? COL.gold : COL.text, 600, 'left'));
+  if (tEnd >= L.dur + 45) text(g, `${L.winner} won the game at ${L.game_end}.`, W / 2, 1050, 30, COL.text, 700, 'center');
+}
+function cross(x: number, y: number, col: string) {
+  g.strokeStyle = col; g.lineWidth = 6; g.beginPath(); g.moveTo(x - 14, y - 14); g.lineTo(x + 14, y + 14); g.moveTo(x + 14, y - 14); g.lineTo(x - 14, y + 14); g.stroke();
+}
+function drawFinal() {
+  drawMap(g, { cx: 7500, cy: 7500, span: 15600 }, 0.5);
+  g.fillStyle = 'rgba(3,5,10,0.6)'; g.fillRect(0, 0, W, H);
+  text(g, 'YOUR RUN', W / 2, 220, 48, COL.goal, 800, 'center');
+  text(g, String(total()), W / 2, 400, 180, COL.gold, 600, 'center', FONT.mono);
+  session!.levels.forEach((L, i) => text(g, `${L.teams} · G${L.game} · ${L.clock_start}   ${session!.outcomes[i] === 'reached' ? 'MADE IT' : session!.outcomes[i] === 'caught' ? 'CAUGHT' : 'TIME'}   +${session!.scores[i]}`, W / 2, 520 + i * 56, 32, COL.text, 600, 'center'));
+  if (stateT > 1.2 && Math.floor(stateT * 2) % 2 === 0) text(g, 'ARROW KEY TO SIGN THE BOARD', W / 2, 900, 36, COL.gold, 800, 'center');
+}
+function drawInitials() {
+  drawMap(g, { cx: 7500, cy: 7500, span: 15600 }, 0.4);
+  g.fillStyle = 'rgba(3,5,10,0.7)'; g.fillRect(0, 0, W, H);
+  text(g, 'YOUR INITIALS', W / 2, 260, 52, COL.goal, 800, 'center');
+  initials.forEach((ch, i) => {
+    const x = W / 2 + (i - 1) * 170;
+    if (i === initPos) { g.fillStyle = 'rgba(255,214,102,0.15)'; g.fillRect(x - 70, 360, 140, 200); }
+    text(g, ch, x, 520, 150, i === initPos ? COL.gold : COL.text, 600, 'center', FONT.mono);
+  });
+  text(g, '↑ ↓ letter    → next    ← back', W / 2, 680, 34, COL.dim, 600, 'center');
+  text(g, String(total()), W / 2, 820, 64, COL.gold, 600, 'center', FONT.mono);
+}
+function drawBoard() {
+  drawMap(g, { cx: 7500, cy: 7500, span: 15600 }, 0.4);
+  g.fillStyle = 'rgba(3,5,10,0.7)'; g.fillRect(0, 0, W, H);
+  text(g, "TODAY'S BOARD", W / 2, 170, 56, COL.goal, 800, 'center');
+  board.slice(0, 10).forEach((b, i) => {
+    const me = i + 1 === lastRank;
+    text(g, `${String(i + 1).padStart(2, ' ')}. ${b.initials}`, W / 2 - 300, 260 + i * 70, 44, me ? COL.gold : COL.text, 600, 'left', FONT.mono);
+    text(g, String(b.score), W / 2 + 300, 260 + i * 70, 44, me ? COL.gold : COL.text, 600, 'right', FONT.mono);
+  });
+  if (lastRank > 10) text(g, `You: #${lastRank}`, W / 2, 1000, 40, COL.gold, 700, 'center');
+}
+
+// ---------- size ----------
+function fit() {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const sw = window.innerWidth, sh = window.innerHeight;
+  const sc = Math.min(sw / W, sh / H);
+  cv.style.width = `${W * sc}px`; cv.style.height = `${H * sc}px`;
+  cv.width = Math.round(W * sc * dpr); cv.height = Math.round(H * sc * dpr);
+}
+window.addEventListener('resize', fit); fit();
+
+// ---------- test hooks (only in the test build) ----------
+if (TEST) {
+  (window as any).__fog = {
+    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size }),
+    press: (code: string) => press(code), release: (code: string) => release(code),
+    setSpeed: (s: number) => { speed = s; },
+    run: () => run,
+  };
+}
+
+boot().catch(e => { console.error(e); g.fillStyle = '#300'; g.fillRect(0, 0, W, H); text(g, 'Could not load the game data: ' + e, 40, 80, 30); });
+requestAnimationFrame(frame);
