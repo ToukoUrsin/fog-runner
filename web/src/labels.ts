@@ -20,10 +20,10 @@ function placed(s: string, x: number, y: number, w: number, h: number): Placed {
   return { s, x, y, box: [x - EDGE, y - h, x + w + EDGE, y + 0.25 * h + EDGE] };
 }
 const free = (p: Placed, taken: Box[]) => !taken.some(o => overlaps(p.box, o));
-// moved the least way that brings the whole line inside the screen's margin
+// moved the least way that brings the line's whole box (outline and descenders too) inside the screen's margin
 function keptInside(s: string, x: number, y: number, w: number, h: number, sc: Screen): Placed {
-  const cx = Math.min(Math.max(x, sc.margin + 2), sc.w - sc.margin - 2 - w);
-  const cy = Math.min(Math.max(y, sc.margin + h), sc.h - sc.margin - 4);
+  const cx = Math.min(Math.max(x, sc.margin + EDGE), sc.w - sc.margin - EDGE - w);
+  const cy = Math.min(Math.max(y, sc.margin + h), sc.h - sc.margin - EDGE - 0.25 * h);
   return placed(s, cx, cy, w, h);
 }
 
