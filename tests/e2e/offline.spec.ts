@@ -5,8 +5,11 @@ import { existsSync } from 'node:fs';
 
 test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
 
+// the test build leaves the worker off (so the other tests run without it) until a test asks for it
 async function workerActive(page: Page) {
   await page.goto('/');
+  await page.waitForFunction(() => (window as any).__fog?.state().state === 'attract', null, { timeout: 30000 });
+  await page.evaluate(() => (window as any).__fog.offline());
   await page.waitForFunction(() => !!navigator.serviceWorker?.controller, null, { timeout: 30000 });
   // the page and its scripts are kept (the page tells the worker what it loaded before the worker ran)
   await page.waitForFunction(async () => {

@@ -83,7 +83,7 @@ async function boot() {
   if (featured) loadLevel(featured);
   await fetchBoard();
   keepSending();
-  if (import.meta.env.PROD && !TEST) cacheForOffline(['data/index.json', ...pickLevels().map(id => `data/levels/${id}.json`)]);
+  if (import.meta.env.PROD && !TEST) keepForOffline();
   go('attract');
 }
 
@@ -107,6 +107,9 @@ async function submitScore(ini: string, score: number) {
   await signRun({ initials: ini, levels: session!.ids, inputs: session!.inputs }, score);
   await fetchBoard();
 }
+
+// the service worker keeps the game and today's level files; the test build starts it only when a test asks (offline)
+function keepForOffline() { cacheForOffline(['data/index.json', ...pickLevels().map(id => `data/levels/${id}.json`)]); }
 
 // ---------- flow ----------
 function pickLevels(day = today()): string[] { return pickDaily(index, featured, day); }
@@ -785,6 +788,8 @@ if (TEST) {
     run: () => run,
     // the words drawn over the map in the last frame (YOU, the goal's name, name tags) and the play HUD's boxes
     labels: () => ({ words: drawnLabels(), hud: playHud() }),
+    // start the service worker as the public build does after loading (the other tests run without it)
+    offline: () => keepForOffline(),
   };
 }
 
