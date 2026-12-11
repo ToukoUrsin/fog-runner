@@ -1,4 +1,4 @@
-import { LevelData, EventData, Run, Walk, FPS, RC, MAPN } from './engine';
+import { LevelData, EventData, Run, Walk, FPS, RC, MAPN, downhill, wayPath } from './engine';
 import { W, H, COL, FONT, Cam, Box, Project, EdgeArrow, drawMap, drawWorld, drawBump, drawSlabOverlay, drawGoalArrow, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels } from './render';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, HUD_SMALLEST } from './hud';
 import { Slab, createSlab, PUCK_H } from './slab';
@@ -640,7 +640,7 @@ function drawPlay() {
   const r = run!; const L = r.L;
   const t = r.t + Math.min(acc, 1 / FPS);
   const hud = playHud();
-  const arrow = goalArrow(L);
+  const arrow = goalArrow(r);
   if (slab) {
     drawSlab(cam, SLAB_TILT, 0, r, t, true, [r.x, r.y], t);
     drawSlabOverlay(g, onSlab, H / cam.span, r, t, PUCK_H, hud, [r.x, r.y], t, arrow);
@@ -657,7 +657,7 @@ function drawPlay() {
   hudAt(W, 0, () => hudTime(L.dur - r.t, L.dur));
   hudAt(W / 2, H, () => text(g, `Reach the ${goalLabel(L)} unseen`, W / 2, 1052, 34, COL.goal, 800, 'center'), goalLift());
   hudAt(W, H, () => text(g, `LEVEL ${session!.i + 1}/${LEVELS_PER_RUN}   SCORE ${total()}`, W - 40, 1052, 26, COL.dim, 700, 'right', FONT.mono));
-  if (hudMini) hudAt(0, H, () => minimap(g, r, t, r.x, r.y, MINI.x, MINI.y, MINI.size, hudLegend));
+  if (hudMini) hudAt(0, H, () => minimap(g, r, t, r.x, r.y, MINI.x, MINI.y, MINI.size, hudLegend, wayPath(r.field, r.x, r.y)));
   if (finger) drawStick(finger);
 }
 function hudTime(timeLeft: number, dur: number) {
@@ -685,10 +685,13 @@ function canvasAt(px: number, py: number): [number, number] {
   const b = cv.getBoundingClientRect();
   return [(px - b.left) * W / b.width, (py - b.top) * H / b.height];
 }
-// the goal off the screen: where the gold arrow at the edge points to it (its name is placed with the other words)
-function goalArrow(L: LevelData): EdgeArrow | null {
-  const at = slab ? onSlab(L.goal[0], L.goal[1], 0) : toScreen(cam, L.goal[0], L.goal[1]);
-  return edgeArrow(at);
+// the goal off the screen: the gold arrow at the edge, pointing the way the ground goes from the runner (engine.ts
+// downhill(), on the screen as drawn); its name is placed with the other words
+function goalArrow(r: Run): EdgeArrow | null {
+  const onScreen = (x: number, y: number) => (slab ? onSlab(x, y, 0) : toScreen(cam, x, y));
+  const ahead = downhill(r.field, r.x, r.y);
+  const from = onScreen(r.x, r.y), to = ahead ? onScreen(ahead[0], ahead[1]) : null;
+  return edgeArrow(onScreen(r.L.goal[0], r.L.goal[1]), undefined, to ? [to[0] - from[0], to[1] - from[1]] : null);
 }
 // frozen at the end of the level: every actor where it stood, the paths up to that moment
 function drawResult() {

@@ -43,7 +43,7 @@ def route_ok(L, lv):
     if not L.get('oracle_path'):
         return False
     plan = lib.replay(L['start'], L['oracle_path'])
-    P = np.array([L['start']], float); W = None; out = [P[0]]; last = None
+    P = np.array([L['start']], float); W = None; out = [P[0]]; last = None; F = lib.goal_field(L['goal'])
     for dx, dy in L['oracle_path']:
         H = np.array([[dx, dy]], float); n = np.hypot(dx, dy)
         if n:
@@ -51,7 +51,7 @@ def route_ok(L, lv):
         if (dx, dy) != last:
             W, last = None, (dx, dy)                          # the arrows changed: engine.ts Run forgets the step across
         for _ in range(7):
-            P, W = lib.move(P, H, W); out.append(P[0])
+            P, W = lib.move(P, H, W, F=F); out.append(P[0])
     out = np.array(out)
     if not np.allclose(out, plan) or len(out) > len(lv['times']):
         return False

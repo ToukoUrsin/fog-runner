@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Run, Walk, Track, RC, NWC, LevelData } from '../web/src/engine';
+import { Run, Walk, Track, RC, NWC, LevelData, goalField, fieldAt, downhill, wayPath } from '../web/src/engine';
 
 const DATA = path.join(__dirname, '..', 'web', 'public', 'data');
 const hasData = fs.existsSync(path.join(DATA, 'index.json')) && fs.existsSync(path.join(DATA, 'walk.bin'));
@@ -109,8 +109,8 @@ describe('walls', () => {
     expect(r.x).toBeCloseTo(7883.371103705607, 6); expect(r.y).toBeCloseTo(4802.371103705612, 6);
   });
 
-  it('a flat wall hit head on still stops the light', () => {
-    const r = new Run(level([5000, 3000], [7500, 7500], 60), flat);
+  it('a flat wall hit head on, pushing away from the goal, still stops the light', () => {
+    const r = new Run(level([5000, 3000], [2500, 3000], 60), flat);   // neither side of the wall leads nearer the goal
     hold(r, 1, 0, 200);
     expect(r.x).toBeCloseTo(6092.5, 6);
     expect(r.y).toBe(3000);
@@ -187,11 +187,107 @@ describe('small blobs and corners never stick', () => {
     expect(r.y).toBeGreaterThanOrEqual(4100);
   });
 
-  it('straight into a long wall does not move through it', () => {
+  it('straight into a long wall, the goal straight behind it at equal ways: slides one way along it, never through, never back', () => {
     const w = blob(50, 50, 30, 70);                  // x 5000..5100, y 3000..7100: no way around within reach
     const r = new Run(level([4995, 5000], [7500, 5000], 60), w);
-    hold(r, 1, 0, 200);
-    expect([r.x, r.y]).toEqual([4995, 5000]);
+    for (let f = 0; f < 150; f++) {
+      const y = r.y;
+      r.step(1, 0);
+      expect(r.x).toBe(4995);
+      expect(r.y).toBeCloseTo(y + 345 / 30, 9);   // a tie: the left of the arrow (up), kept every frame
+    }
+    hold(r, 1, 0, 150);
+    expect(r.x).toBeGreaterThan(5100); expect(r.y).toBeGreaterThan(7100);
+  });
+});
+
+// Task 18: an arrow pushed head on into a wall too long to walk around slides along it toward the side whose walking
+// distance to the goal falls (pipeline/tests/test_move.py holds the same arrows through lib.move with goal_field)
+describe('a long wall slides toward the goal', () => {
+  const blob = (i0: number, i1: number, j0: number, j1: number) => room((i, j) => !(i >= i0 && i <= i1 && j >= j0 && j <= j1));
+  const ST = 345 / 30, TURN = ST * Math.SQRT1_2;
+
+  it('with the goal to one side: slides toward it, gets round the wall and reaches the goal', () => {
+    const w = blob(50, 50, 30, 70);                  // x 5000..5100, y 3000..7100
+    const r = new Run(level([4995, 5000], [6000, 7300], 60), w);
+    for (let f = 0; f < 300 && !r.outcome; f++) {
+      const [px, py] = [r.x, r.y];
+      r.step(1, 0);
+      expect(w.ok(r.x, r.y)).toBe(true);
+      expect(Math.hypot(r.x - px, r.y - py)).toBeLessThanOrEqual(ST + 1e-9);
+      if (r.y < 7100) expect(r.x).toBe(4995);         // never through the wall
+    }
+    expect(r.outcome?.kind).toBe('reached');
+  });
+
+  it('with the goal straight behind: picks the shorter side, at the positions lib.move gives', () => {
+    const w = blob(50, 50, 30, 60);                  // x 5000..5100, y 3000..6100: the north end is nearer
+    const r = new Run(level([4995, 5000], [7000, 5000], 60), w);
+    hold(r, 1, 0, 95);
+    expect(r.x).toBe(4995); expect(r.y).toBeCloseTo(5000 + 95 * ST, 9);
+    hold(r, 1, 0, 1);                                // round the wall's end by the 45° turn
+    expect(r.x).toBeCloseTo(4995 + TURN, 9); expect(r.y).toBeCloseTo(6092.5 + TURN, 9);
+    hold(r, 1, 0, 104);
+    expect(r.x).toBeCloseTo(4995 + TURN + 104 * ST, 9); expect(r.y).toBeCloseTo(6092.5 + TURN, 9);
+  });
+
+  it('the other way round when the south end is nearer', () => {
+    const r = new Run(level([4995, 4000], [7000, 4000], 60), blob(50, 50, 30, 60));
+    hold(r, 1, 0, 60);
+    expect(r.x).toBe(4995); expect(r.y).toBeLessThan(4000);
+    hold(r, 1, 0, 90);
+    expect(r.x).toBeGreaterThan(5100); expect(r.y).toBeLessThan(3000);
+  });
+});
+
+describe('the walking distance to the goal', () => {
+  it('is 10 a cell straight and 14 diagonally from the goal ring, 0 in it, Infinity in walls (pipeline/tests checks the same values)', () => {
+    const w = room(), f = goalField(w, [5050, 5050]);
+    expect(fieldAt(f, 5050, 5050)).toBe(0);
+    expect(fieldAt(f, 5250, 5050)).toBe(0);        // cell 52: inside the ring
+    expect(fieldAt(f, 5550, 5050)).toBe(30);       // cell 55: three cells out from cell 52
+    expect(fieldAt(f, 5550, 5550)).toBe(42);       // three diagonals from cell (52, 52)
+    expect(fieldAt(f, 1000, 1000)).toBe(Infinity);
+    expect(goalField(w, [5050, 5050])).toBe(f);      // cached per walk mask and goal
+  });
+
+  it('goes round walls, never across a corner', () => {
+    const w = room((i, j) => !(i === 50 && j <= 60)), f = goalField(w, [6050, 5050]);   // a wall from the south edge to y 6100
+    expect(fieldAt(f, 4950, 5050)).toBeGreaterThan(fieldAt(f, 4950, 5150));   // north is nearer by walking
+    expect(fieldAt(f, 4950, 6050)).toBe(fieldAt(f, 4950, 6150) + 10);       // round the end at (50, 61), not across its corner
+  });
+
+  it('is built in under 50 ms on a whole open map', () => {
+    const open = () => new Walk(new Uint8Array(NWC * NWC).fill(1));
+    goalField(open(), [7500, 7500]);                // warm up
+    for (const goal of [[300, 300], [7500, 7500], [14700, 14700]] as [number, number][]) {
+      const t0 = performance.now();
+      goalField(open(), goal);
+      expect(performance.now() - t0).toBeLessThan(50);
+    }
+  });
+});
+
+describe('the way the ground goes', () => {
+  it('runs straight at the goal over open floor', () => {
+    const f = goalField(room(), [6000, 5000]);
+    expect(downhill(f, 3000, 5000)).toEqual([3550, 5050]);   // five cells east, cell centre
+  });
+
+  it('turns round a wall between the runner and the goal, along the shorter side', () => {
+    const w = room((i, j) => !(i === 50 && j >= 30 && j <= 60)), f = goalField(w, [6000, 5000]);
+    const [x, y] = downhill(f, 4550, 5050)!;
+    expect(x).toBeLessThan(5000); expect(y).toBeGreaterThan(5300);   // north, the nearer end, not east into the wall
+    const way = wayPath(f, 4550, 5050);
+    for (const [px, py] of way) expect(w.ok(px, py)).toBe(true);
+    const [ex, ey] = way[way.length - 1];
+    expect(Math.hypot(ex - 6000, ey - 5000)).toBeLessThan(300);       // and ends in the goal ring
+  });
+
+  it('is empty in the goal ring and where the goal cannot be walked to', () => {
+    const f = goalField(room(), [6000, 5000]);
+    expect(downhill(f, 6000, 5000)).toBeNull();
+    expect(downhill(f, 1000, 1000)).toBeNull();
   });
 });
 

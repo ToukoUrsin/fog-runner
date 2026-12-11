@@ -1,7 +1,8 @@
 """The wall rule the bots move by (lib.move) on tiny made-up rooms: a single arrow slides along a 45-degree wall,
 walks around plus shapes and blobs up to 4 cells across, slides out of a concave pocket, a flat or long wall hit head
-on still stops the light, and the positions match the browser engine exactly (tests/engine.test.ts checks the same
-numbers and cases against web/src/engine.ts)."""
+on still stops the light without a goal field, and with the level's goal_field (Task 18) a long wall hit head on slides
+toward the goal; the positions match the browser engine exactly (tests/engine.test.ts checks the same numbers and
+cases against web/src/engine.ts)."""
 import math
 import numpy as np
 import pytest
@@ -119,6 +120,58 @@ def test_diagonal_into_a_concave_corner_moves_along_the_open_axis():
 def test_straight_into_a_long_wall_does_not_go_through():
     p = hold(blob(50, 50, 30, 70), (4995, 5000), (1, 0), 200)   # x 5000..5100, y 3000..7100: no way around within reach
     assert (p == [4995, 5000]).all()
+
+ST = lib.SPEED / lib.FPS
+TURN = ST * math.sqrt(0.5)
+
+def trail_to(w, start, heading, frames, goal):
+    """Every position of holding the heading with the goal field of goal, as engine.ts Run moves the light."""
+    lib.set_walk(w)
+    F = lib.goal_field(goal)
+    P = np.array([start], float); W = None
+    H = np.array([heading], float); H /= np.linalg.norm(H)
+    out = [P[0]]
+    for _ in range(frames):
+        Q, W = lib.move(P, H, W, F=F)
+        assert lib.walkable(Q)[0]
+        assert np.hypot(*(Q[0] - P[0])) <= ST + 1e-9
+        P = Q; out.append(P[0])
+    return np.array(out)
+
+def test_long_wall_with_the_goal_to_one_side_slides_toward_it_and_gets_round():
+    t = trail_to(blob(50, 50, 30, 70), (4995, 5000), (1, 0), 260, (6000, 7300))   # x 5000..5100, y 3000..7100
+    assert (t[t[:, 1] < 7100, 0] == 4995).all()                                   # never through the wall
+    assert (np.diff(t[:184, 1]) > 0).all()                                        # up, toward the goal side
+    assert (np.linalg.norm(t - [6000, 7300], axis=1) < lib.GOALR).any()           # and on into the goal ring
+
+def test_long_wall_with_the_goal_straight_behind_picks_the_shorter_side():
+    t = trail_to(blob(50, 50, 30, 60), (4995, 5000), (1, 0), 200, (7000, 5000))   # y 3000..6100: north is nearer
+    assert t[95] == pytest.approx([4995, 5000 + 95 * ST], abs=1e-9)
+    assert t[96] == pytest.approx([4995 + TURN, 6092.5 + TURN], abs=1e-9)        # round the end by the 45-degree turn
+    assert t[200] == pytest.approx([4995 + TURN + 104 * ST, 6092.5 + TURN], abs=1e-9)
+    s = trail_to(blob(50, 50, 30, 60), (4995, 4000), (1, 0), 150, (7000, 4000))   # south is nearer from here
+    assert s[60][0] == 4995 and s[60][1] < 4000
+    assert s[150][0] > 5100 and s[150][1] < 3000
+
+def test_long_wall_at_equal_ways_keeps_its_side():
+    t = trail_to(blob(50, 50, 30, 70), (4995, 5000), (1, 0), 300, (7500, 5000))
+    assert (t[:151, 0] == 4995).all() and np.diff(t[:151, 1]) == pytest.approx(np.full(150, ST))   # a tie: left (up), kept
+    assert t[300][0] > 5100 and t[300][1] > 7100
+
+def test_a_flat_wall_pushed_away_from_the_goal_still_stops_the_light():
+    t = trail_to(room(lambda i, j: i < 61), (5000, 3000), (1, 0), 200, (2500, 3000))
+    assert t[-1] == pytest.approx([6092.5, 3000])
+
+def test_goal_field_values_match_the_browser_engine():
+    lib.set_walk(room())
+    F = lib.goal_field((5050, 5050))
+    assert lib.field_at(F, 5050, 5050) == 0 and lib.field_at(F, 5250, 5050) == 0
+    assert lib.field_at(F, 5550, 5050) == 30 and lib.field_at(F, 5550, 5550) == 42
+    assert lib.field_at(F, 1000, 1000) == math.inf
+    lib.set_walk(room(lambda i, j: ~((i == 50) & (j <= 60))))
+    F = lib.goal_field((6050, 5050))
+    assert lib.field_at(F, 4950, 5050) > lib.field_at(F, 4950, 5150)
+    assert lib.field_at(F, 4950, 6050) == lib.field_at(F, 4950, 6150) + 10     # round the end, not across its corner
 
 def test_every_row_moves_on_its_own():
     lib.set_walk(room(SLANTED))

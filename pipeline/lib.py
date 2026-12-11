@@ -1,6 +1,6 @@
 """Shared level maths: interpolation with the snap rule, sight, bots and the oracle.
 The browser engine (web/src/engine.ts) implements the same rules; tests check they agree."""
-import math, glob, pickle
+import math, glob, pickle, heapq
 import numpy as np
 
 SPEED = 345.0      # the light's speed, map units per second (a champion's base move speed)
@@ -28,10 +28,12 @@ FOUNT = {'blue': (400, 420), 'red': (14340, 14390)}
 PITS = {'Baron pit': (5000, 10400), 'Dragon pit': (9866, 4414)}
 
 WALK = None  # bool [NWC, NWC] indexed [ix, iy]
+FIELDS = {}  # goal_field() of the current WALK, by goal
 
 def set_walk(w):
-    global WALK
+    global WALK, FIELDS
     WALK = w
+    FIELDS = {}
 
 def walkable(p):
     i = np.clip((p[..., 0] // WC).astype(int), 0, NWC - 1)
@@ -45,10 +47,56 @@ def ok(x, y):
         return False
     return bool(WALK[min(NWC - 1, math.floor(x / WC)), min(NWC - 1, math.floor(y / WC))])
 
-def move(P, H, W=None, st=SPEED / FPS):
+ORTHO, DIAG = 10, 14   # walking distance per walk cell straight and diagonally (whole numbers, as in engine.ts)
+NEIGHBOURS = ((1, 0, ORTHO), (-1, 0, ORTHO), (0, 1, ORTHO), (0, -1, ORTHO), (1, 1, DIAG), (1, -1, DIAG), (-1, 1, DIAG), (-1, -1, DIAG))
+
+def goal_field(goal):
+    """The walking distance to the goal from every walk cell of WALK ([ix, iy]), as engine.ts goalField() builds it:
+    8 neighbours, never across a wall's corner, from every open cell whose centre is inside the goal ring; inf where the
+    goal cannot be walked to. Cached per goal until set_walk()."""
+    key = (float(goal[0]), float(goal[1]))
+    if key not in FIELDS:
+        FIELDS[key] = walking_distance(key)
+    return FIELDS[key]
+
+def walking_distance(goal):
+    d = np.full((NWC, NWC), np.inf)
+    c = (np.arange(NWC) + 0.5) * WC
+    dx, dy = np.meshgrid(c - goal[0], c - goal[1], indexing='ij')
+    seeds = WALK.astype(bool) & (dx * dx + dy * dy < GOALR * GOALR)
+    d[seeds] = 0
+    heap = [(0, int(i), int(j)) for i, j in np.argwhere(seeds)]
+    heapq.heapify(heap)
+    while heap:
+        k, i, j = heapq.heappop(heap)
+        if d[i, j] != k:
+            continue                                       # reached by a shorter way since it was queued
+        for di, dj, w in NEIGHBOURS:
+            if step_open(i, j, di, dj) and k + w < d[i + di, j + dj]:
+                d[i + di, j + dj] = k + w
+                heapq.heappush(heap, (k + w, i + di, j + dj))
+    return d
+
+def cell_open(i, j):
+    return 0 <= i < NWC and 0 <= j < NWC and bool(WALK[i, j])
+
+def step_open(i, j, di, dj):
+    """One step from cell (i, j) to its neighbour: onto open floor, and a diagonal not across a wall's corner."""
+    if not cell_open(i + di, j + dj):
+        return False
+    return not (di and dj) or (cell_open(i + di, j) and cell_open(i, j + dj))
+
+def field_at(F, x, y):
+    """The walking distance to the goal from the walk cell of point (x, y); inf off the map."""
+    if not (0 <= x < MAPN and 0 <= y < MAPN):
+        return math.inf
+    return float(F[min(NWC - 1, math.floor(x / WC)), min(NWC - 1, math.floor(y / WC))])
+
+def move(P, H, W=None, st=SPEED / FPS, F=None):
     """One frame of movement for each row of P with unit heading H (or zero), as web/src/engine.ts slide() moves the light.
     W per row is the step across move() returned last frame for the same heading (zeros, or None, after a change), the
-    memory engine.ts Run keeps. Returns the new positions and the new W. The open straight step of rows not going
+    memory engine.ts Run keeps. F is goal_field() of the level's goal, as engine.ts Run passes it (None: no slide along
+    a long wall toward the goal). Returns the new positions and the new W. The open straight step of rows not going
     around is taken for all of them at once; the rest go through slide_one()."""
     P = np.asarray(P, float); H = np.asarray(H, float)
     W = np.zeros_like(P) if W is None else np.asarray(W, float).copy()
@@ -58,18 +106,19 @@ def move(P, H, W=None, st=SPEED / FPS):
     out = np.where(free[:, None], Q, P)
     W[still | free] = 0
     for i in np.flatnonzero(~still & ~free):
-        x, y, w = slide_one(P[i, 0], P[i, 1], (H[i, 0], H[i, 1]), (W[i, 0], W[i, 1]), st)
+        x, y, w = slide_one(P[i, 0], P[i, 1], (H[i, 0], H[i, 1]), (W[i, 0], W[i, 1]), st, F)
         out[i] = (x, y); W[i] = w
     return out, W
 
 def dot(u, v):
     return u[0] * v[0] + u[1] * v[1]
 
-def slide_one(x, y, h, was, st):
+def slide_one(x, y, h, was, st, F=None):
     """engine.ts slide() for one point (move() has already taken the open straight step of rows not going around):
     the straight step, then the turns and axis parts ahead (leaving out any that undo last frame's step across), each
     only if it leads on while going around; else walk around (around()); else a step ahead that does not lead on; else
-    the axis parts of the more open turn; else stay. Returns x, y and the step across."""
+    a step along a long wall toward the goal (along_wall()); else the axis parts of the more open turn; else stay.
+    Returns x, y and the step across."""
     going = was[0] != 0 or was[1] != 0; backing = dot(was, h) < 0
     on = [h] if backing else [h, was]                       # backing out, the floor behind does not count
     def leads(s):
@@ -90,10 +139,27 @@ def slide_one(x, y, h, was, st):
         return straight[1][0], straight[1][1], (0.0, 0.0)
     if ahead:
         return ahead[1][0], ahead[1][1], was
+    d = along_wall(x, y, h, was, F, st) if F is not None else None
+    if d:
+        return x + d[0] * st, y + d[1] * st, d
     p = first_step(x, y, turn_parts(near, side), st)
     if p:
         return p[1][0], p[1][1], was
     return x, y, was
+
+def along_wall(x, y, h, was, F, st):
+    """engine.ts alongWall(): an axis heading against a wall it cannot walk around steps across toward the side whose cell
+    next to the light is nearer the goal by walking than the light's own cell (a tie keeps last frame's side, else
+    left); None for a diagonal, when neither side is nearer, or when that step is blocked."""
+    if h[0] and h[1]:
+        return None
+    l = (-h[1], h[0]); r = (h[1], -h[0])
+    here = field_at(F, x, y)
+    dl, dr = field_at(F, x + l[0] * WC, y + l[1] * WC), field_at(F, x + r[0] * WC, y + r[1] * WC)
+    if min(dl, dr) >= here:
+        return None
+    d = r if dr < dl or (dr == dl and dot(r, was) > 0) else l
+    return d if ok(x + d[0] * st, y + d[1] * st) else None
 
 def first_step(x, y, tries, st):
     """The first of the unit directions whose step lands on open floor, as (direction, (x, y)); None if none."""
@@ -260,7 +326,7 @@ def sim(bot, lvl, N, seed, sigma=25.0, margin=300.0, L=1.0, react=0.25):
     if N == 0:
         return None
     alive = np.ones(N, bool); won = np.zeros(N, bool); heading = np.zeros((N, 2)); wt = np.full(N, np.nan)
-    across = np.zeros((N, 2)); last = heading.copy()
+    across = np.zeros((N, 2)); last = heading.copy(); F = goal_field(goal)
     step = SPEED / FPS; dec = int(0.25 * FPS); rk = int(react * FPS)
     for f in range(len(times)):
         act = alive & ~won
@@ -293,7 +359,7 @@ def sim(bot, lvl, N, seed, sigma=25.0, margin=300.0, L=1.0, react=0.25):
                 ga = np.arctan2(g[:, 1], g[:, 0]) + np.deg2rad(rng.uniform(-100, 100, N))
                 heading = np.stack([np.cos(ga), np.sin(ga)], 1)
         across[(heading != last).any(1)] = 0; last = heading.copy()   # as engine.ts Run forgets it when the arrows change
-        Q, across = move(P, heading, across, step)
+        Q, across = move(P, heading, across, step, F)
         P = np.where(act[:, None], Q, P)
         s = seen(P, E[f], A[f], Tw) & act
         alive &= ~s
