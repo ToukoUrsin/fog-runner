@@ -3,7 +3,8 @@
 // level start and from three points on the straight line to the goal, hold each arrow for HOLD_S seconds: the runner
 // must never be still for more than half a second while open floor lies ahead of the arrow (a walk cell at least one
 // cell further along it, reachable over open floor within REACH cells, as scripts/stuck.mjs counts). A long wall
-// rightly stops a head-on push: nothing is reachable ahead there, so that is not a wedge.
+// slides a head-on push along it toward the goal (Task 18, tests/e2e/ground.spec.ts) and stops it only where neither
+// side leads nearer the goal: nothing is reachable ahead there, so that is not a wedge.
 // Runs against the test build (npm run build:test); skips without level data.
 import { test, expect } from '@playwright/test';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';

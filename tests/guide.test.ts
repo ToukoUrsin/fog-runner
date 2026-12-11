@@ -79,6 +79,21 @@ describe('the goal arrow', () => {
     expect(edgeArrow([W + 500, (ARROW_BOX[1] + ARROW_BOX[3]) / 2])!.angle).toBeCloseTo(0);
     expect(edgeArrow([(ARROW_BOX[0] + ARROW_BOX[2]) / 2, -500])!.angle).toBeCloseTo(-Math.PI / 2);
   });
+
+  it('given the way the ground goes, points along it and sits on the edge that way, not toward the goal', () => {
+    const [x0, y0, x1, y1] = ARROW_BOX, cx = (x0 + x1) / 2;
+    const a = edgeArrow([cx, -2000], ARROW_BOX, [1, 0])!;   // the goal straight up, the way round a wall goes right first
+    expect(a.angle).toBeCloseTo(0);
+    expect(a.x).toBeCloseTo(x1); expect(a.y).toBeCloseTo((y0 + y1) / 2);
+    const b = edgeArrow([cx, -2000], ARROW_BOX, [-3, 4])!;
+    expect(b.angle).toBeCloseTo(Math.atan2(4, -3));
+    expect(inside([b.x, b.y], ARROW_BOX)).toBe(true);
+  });
+
+  it('still hides while the goal is on the screen, and points straight at it with no way (or a zero one)', () => {
+    expect(edgeArrow([W / 2, H / 2], ARROW_BOX, [1, 0])).toBeNull();
+    expect(edgeArrow([W + 500, (ARROW_BOX[1] + ARROW_BOX[3]) / 2], ARROW_BOX, [0, 0])!.angle).toBeCloseTo(0);
+  });
 });
 
 describe('the vignette at level start', () => {

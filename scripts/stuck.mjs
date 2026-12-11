@@ -5,8 +5,11 @@
 // then gets no further than ESCAPE cells in the next ESCAPE_S seconds. A window it does get away from is a detour (a
 // short way back out of a corner, say), counted apart and not a wedge. Holds with a wedge or a detour are what this
 // script counted as wedges before it sorted them ("windows" in the totals). A runner standing still with no floor ahead
-// within reach is a stop; one at a long wall is by design and counted as class long wall, apart from the wedges. At
-// most one of each per hold; a wedge is sorted into one class:
+// within reach is a stop; one at a long wall is counted as class long wall, apart from the wedges. Since Task 18 an
+// arrow pushed head on into a long wall slides along it toward the goal (slide() with the level's goalField()), so long
+// wall stops are counted twice: before (slide() without the field, the Task 15 rule) and after (as Run moves the light);
+// the stops left after are pushes away from the goal, where neither side of the wall leads nearer to it. At most one
+// of each per hold; a wedge is sorted into one class:
 //   dither        it kept moving (at least one cell of motion in the window) but back and forth: net under half of it
 //   slow          it kept moving the same way, but too slowly to make one cell (a turn at the reduced 45-degree parts)
 //   long wall     (a stop, never a wedge) the blocked run across the heading is wider than SIDE cells on both sides
@@ -17,7 +20,7 @@
 // usage: node scripts/stuck.mjs [--json] [--examples N] [web/public/data]   (Node 22.18+, which strips engine.ts types)
 import fs from 'node:fs';
 import path from 'node:path';
-import { slide, Walk, NWC, WC, FPS, SPEED } from '../web/src/engine.ts';
+import { slide, goalField, Walk, NWC, WC, FPS, SPEED } from '../web/src/engine.ts';
 
 const HOLD_S = 5, WINDOW_S = 0.5, REACH = 3, SIDE = 4, ESCAPE_S = 1, ESCAPE = 2;
 const SAMPLES = 200;       // floor points per level, besides the start
@@ -30,7 +33,7 @@ const CLASSES = ['small', 'pocket', 'dither', 'slow'];
 
 const { json, examples, dir } = parseArgs(process.argv.slice(2));
 if (!fs.existsSync(path.join(dir, 'index.json'))) {
-  console.log(json ? JSON.stringify({ levels: {}, holds: 0, windows: 0, wedges: 0, detours: 0, longWall: 0, classes: counts() }) : `no level data in ${dir}: nothing to measure`);
+  console.log(json ? JSON.stringify({ levels: {}, holds: 0, windows: 0, wedges: 0, detours: 0, longWall: 0, longWallBefore: 0, classes: counts() }) : `no level data in ${dir}: nothing to measure`);
   process.exit(0);
 }
 const walk = new Walk(new Uint8Array(fs.readFileSync(path.join(dir, 'walk.bin'))));
@@ -118,13 +121,13 @@ function motionClass(net, motion) {
 }
 
 // where the runner is on each frame of holding (dx, dy) from (x, y) for HOLD_S + ESCAPE_S seconds, and how far it has
-// moved in all by then
-function hold(x, y, dx, dy) {
+// moved in all by then; field: the level's goalField() (null: the rule before Task 18)
+function hold(x, y, dx, dy, field) {
   const trail = [[x, y]], moved = [0];
   let was = [0, 0];
   for (let f = 1; f <= (HOLD_S + ESCAPE_S) * FPS; f++) {
     const [px, py] = [x, y];
-    [x, y, was] = slide(walk, x, y, dx, dy, was);
+    [x, y, was] = slide(walk, x, y, dx, dy, was, field);
     trail.push([x, y]); moved.push(moved[f - 1] + Math.hypot(x - px, y - py));
   }
   return { trail, moved };
@@ -137,10 +140,10 @@ function escapes(trail, f) {
 }
 
 // the wedge, the detour and the long-wall stop (each { cls, x, y, trail } where it was found, or null) of holding
-// (dx, dy) from (x, y)
-function wedgeOf(x0, y0, dx, dy) {
+// (dx, dy) from (x, y) with the level's goalField() (or null)
+function wedgeOf(x0, y0, dx, dy, field) {
   const n = Math.hypot(dx, dy), h = [dx / n, dy / n], win = Math.round(WINDOW_S * FPS);
-  const { trail, moved } = hold(x0, y0, dx, dy);
+  const { trail, moved } = hold(x0, y0, dx, dy, field);
   let detour = null, wall = null;
   for (let f = win; f <= HOLD_S * FPS; f++) {
     const [x, y] = trail[f], [ox, oy] = trail[f - win];
@@ -178,14 +181,15 @@ function ascii(w) {
 const ARROW = { '1,0': 'right', '1,1': 'up+right', '0,1': 'up', '-1,1': 'up+left', '-1,0': 'left', '-1,-1': 'down+left', '0,-1': 'down', '1,-1': 'down+right' };
 const SHOWN = ['long wall', ...CLASSES, 'detour'];
 const levels = {}, total = counts(), shown = Object.fromEntries(SHOWN.map(c => [c, []]));
-let holds = 0, windows = 0, wedges = 0, detours = 0, longWall = 0;
+let holds = 0, windows = 0, wedges = 0, detours = 0, longWall = 0, longWallBefore = 0;
 for (const { id } of index.levels) {
   const L = JSON.parse(fs.readFileSync(path.join(dir, 'levels', `${id}.json`), 'utf8'));
-  const pts = samples(L), c = counts();
-  let d = 0, win = 0, lw = 0;
+  const pts = samples(L), c = counts(), field = goalField(walk, L.goal);
+  let d = 0, win = 0, lw = 0, lwBefore = 0;
   for (const [x, y] of pts) {
     for (const [dx, dy] of HEADINGS) {
-      const { wedge, detour, wall } = wedgeOf(x, y, dx, dy);
+      if (wedgeOf(x, y, dx, dy, null).wall) lwBefore++;
+      const { wedge, detour, wall } = wedgeOf(x, y, dx, dy, field);
       for (const w of [wedge, detour, wall]) {
         if (w && shown[w.cls].length < examples) shown[w.cls].push({ id, from: [x, y], heading: ARROW[`${dx},${dy}`], ...w });
       }
@@ -196,20 +200,20 @@ for (const { id } of index.levels) {
     }
   }
   const n = pts.length * HEADINGS.length, sum = CLASSES.reduce((s, k) => s + c[k], 0);
-  levels[id] = { points: pts.length, holds: n, windows: win, wedges: sum, detours: d, longWall: lw, classes: c };
+  levels[id] = { points: pts.length, holds: n, windows: win, wedges: sum, detours: d, longWall: lw, longWallBefore: lwBefore, classes: c };
   for (const k of CLASSES) total[k] += c[k];
-  holds += n; windows += win; wedges += sum; detours += d; longWall += lw;
-  if (!json) console.log(`${id.padEnd(40)} ${line(n, win, sum, lw, c, d)}`);
+  holds += n; windows += win; wedges += sum; detours += d; longWall += lw; longWallBefore += lwBefore;
+  if (!json) console.log(`${id.padEnd(40)} ${line(n, win, sum, lwBefore, lw, c, d)}`);
 }
 
-function line(n, win, sum, lw, c, d) {
-  return `holds ${String(n).padStart(6)}  windows ${String(win).padStart(5)}  long wall ${String(lw).padStart(5)}  wedges ${String(sum).padStart(4)}: ` +
+function line(n, win, sum, lwBefore, lw, c, d) {
+  return `holds ${String(n).padStart(6)}  windows ${String(win).padStart(5)}  long wall ${String(lwBefore).padStart(5)} -> ${String(lw).padStart(5)}  wedges ${String(sum).padStart(4)}: ` +
     `${CLASSES.map(k => `${k} ${c[k]}`).join('  ')}  (detours ${d})`;
 }
 if (json) {
-  console.log(JSON.stringify({ levels, holds, windows, wedges, detours, longWall, classes: total }));
+  console.log(JSON.stringify({ levels, holds, windows, wedges, detours, longWall, longWallBefore, classes: total }));
 } else {
-  console.log(`${'total'.padEnd(40)} ${line(holds, windows, wedges, longWall, total, detours)}`);
+  console.log(`${'total'.padEnd(40)} ${line(holds, windows, wedges, longWallBefore, longWall, total, detours)}`);
   for (const k of SHOWN) {
     for (const e of shown[k]) {
       console.log(`\n[${k}] ${e.id}  at (${e.x.toFixed(1)}, ${e.y.toFixed(1)})  holding ${e.heading} from (${e.from[0]}, ${e.from[1]})`);

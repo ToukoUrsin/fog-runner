@@ -1,6 +1,7 @@
 // Where to go. The intro card first frames the runner and the goal together, in the screen area between the intro's
 // text band and its prompt, then eases into the follow camera before the level starts. In play, while the goal is off
-// the screen, a gold arrow at the screen's edge points to it. At level start the red vignette is light, so the first
+// the screen, a gold arrow at the screen's edge points the way the ground goes to it (not the straight line, which
+// may run into a wall). At level start the red vignette is light, so the first
 // frame reads: you, the goal's direction, the walls. Pure: main.ts and render.ts draw what these return.
 import { W, H, Cam, Box } from './render';
 import { MAPN } from './engine';
@@ -48,12 +49,14 @@ export function blendCam(a: Cam, b: Cam, k: number): Cam {
 }
 
 export interface Arrow { x: number; y: number; angle: number }   // screen point, and the direction it points (radians)
-// the arrow to a goal drawn at screen point p: null while p is on the screen, else where the line from the box's
-// centre to p leaves `box`
-export function edgeArrow(p: Pt, box: Box = ARROW_BOX): Arrow | null {
+// the arrow to a goal drawn at screen point p: null while p is on the screen, else where a line from the box's centre
+// leaves `box`, pointing along that line: along `way` (a screen direction, the way the ground goes from the runner:
+// main.ts projects engine.ts downhill()), or straight at p without one
+export function edgeArrow(p: Pt, box: Box = ARROW_BOX, way: Pt | null = null): Arrow | null {
   if (p[0] >= 0 && p[0] <= W && p[1] >= 0 && p[1] <= H) return null;
   const [x0, y0, x1, y1] = box;
-  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, dx = p[0] - cx, dy = p[1] - cy;
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  const [dx, dy] = way && (way[0] || way[1]) ? way : [p[0] - cx, p[1] - cy];
   const tx = dx ? ((dx > 0 ? x1 : x0) - cx) / dx : Infinity, ty = dy ? ((dy > 0 ? y1 : y0) - cy) / dy : Infinity;
   const t = Math.min(tx, ty);
   return { x: cx + dx * t, y: cy + dy * t, angle: Math.atan2(dy, dx) };

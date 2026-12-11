@@ -375,7 +375,9 @@ export function drawGoalArrow(g: CanvasRenderingContext2D, { x, y, angle }: Edge
 // too small to read)
 export const LEGEND_H = 104, LEGEND_FONT = 20;
 export function minimapBox(x0: number, y0: number, size: number, withLegend = true): Box { return [x0 - 6, y0 - 6, x0 + size + 6, y0 + size + (withLegend ? LEGEND_H : 6)]; }
-export function minimap(g: CanvasRenderingContext2D, run: Run, t: number, fx: number, fy: number, x0: number, y0: number, size: number, withLegend = true) {
+// way: the walk cells from the runner to the goal along the falling walking distance (engine.ts wayPath()), drawn as a
+// dashed gold line into the goal ring, so the goal mark reads the way the ground goes, not the straight line
+export function minimap(g: CanvasRenderingContext2D, run: Run, t: number, fx: number, fy: number, x0: number, y0: number, size: number, withLegend = true, way: [number, number][] = []) {
   const [bx0, by0, bx1, by1] = minimapBox(x0, y0, size, withLegend);
   g.fillStyle = 'rgba(3,6,12,0.86)'; g.fillRect(bx0, by0, bx1 - bx0, by1 - by0);
   g.strokeStyle = 'rgba(160,190,255,0.35)'; g.lineWidth = 1.5; g.strokeRect(bx0, by0, bx1 - bx0, by1 - by0);
@@ -383,11 +385,20 @@ export function minimap(g: CanvasRenderingContext2D, run: Run, t: number, fx: nu
   if (art) { g.globalAlpha = 0.85; g.drawImage(art, x0, y0, size, size); g.globalAlpha = 1; }
   if (withLegend) legend(g, x0, y0 + size, size);
   const m = (x: number, y: number): [number, number] => [x0 + x / MAPN * size, y0 + (1 - y / MAPN) * size];
+  if (way.length) miniWay(g, [m(fx, fy), ...way.map(([x, y]) => m(x, y))]);
   const [gx, gy] = m(run.L.goal[0], run.L.goal[1]);
   g.strokeStyle = COL.goal; g.lineWidth = 3; g.beginPath(); g.arc(gx, gy, 9, 0, Math.PI * 2); g.stroke();
   for (const e of run.enemies) { if (!e.tr.isAlive(t)) continue; const [a, b] = e.tr.at(t); if (Number.isNaN(a)) continue; const [x, y] = m(a, b); g.fillStyle = COL.enemy; g.beginPath(); g.arc(x, y, 5, 0, Math.PI * 2); g.fill(); }
   for (const e of run.allies) { if (!e.tr.isAlive(t)) continue; const [a, b] = e.tr.at(t); if (Number.isNaN(a)) continue; const [x, y] = m(a, b); g.fillStyle = COL.ally; g.beginPath(); g.arc(x, y, 4, 0, Math.PI * 2); g.fill(); }
   const [x, y] = m(fx, fy); g.fillStyle = COL.gold; g.beginPath(); g.arc(x, y, 6, 0, Math.PI * 2); g.fill();
+}
+function miniWay(g: CanvasRenderingContext2D, pts: [number, number][]) {
+  g.save();
+  g.strokeStyle = COL.gold; g.globalAlpha = 0.75; g.lineWidth = 2.5; g.setLineDash([5, 5]); g.lineCap = 'round';
+  g.beginPath(); g.moveTo(pts[0][0], pts[0][1]);
+  for (const [x, y] of pts.slice(1)) g.lineTo(x, y);
+  g.stroke();
+  g.restore();
 }
 // what the red means, large and bright enough to read from two metres; long lines squeeze to the panel width
 function legend(g: CanvasRenderingContext2D, x: number, y: number, w: number) {

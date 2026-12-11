@@ -74,6 +74,92 @@ export class Walk {
 }
 
 export type Vec = [number, number];
+
+// The walking distance to the goal from every walk cell (index i * NWC + j), over the same grid the light moves on:
+// 8 neighbours, ORTHO a cell straight and DIAG a cell diagonally (never across a wall's corner), from every open cell
+// whose centre is inside the goal ring; Infinity where the goal cannot be walked to. Whole numbers, so pipeline/lib.py
+// goal_field() gets exactly the same values. Built once per walk mask and goal (goalField caches it).
+export type Field = Float64Array;
+const ORTHO = 10, DIAG = 14;
+const NEIGHBOURS: [number, number, number][] = [[1, 0, ORTHO], [-1, 0, ORTHO], [0, 1, ORTHO], [0, -1, ORTHO], [1, 1, DIAG], [1, -1, DIAG], [-1, 1, DIAG], [-1, -1, DIAG]];
+const fields = new WeakMap<Walk, Map<string, Field>>();
+export function goalField(walk: Walk, goal: Vec): Field {
+  let byGoal = fields.get(walk);
+  if (!byGoal) { byGoal = new Map(); fields.set(walk, byGoal); }
+  const key = `${goal[0]},${goal[1]}`;
+  let f = byGoal.get(key);
+  if (!f) { f = walkingDistance(walk.m, goal); byGoal.set(key, f); }
+  return f;
+}
+// Dijkstra with one bucket per distance (the steps are small whole numbers)
+function walkingDistance(m: Uint8Array, goal: Vec): Field {
+  const d = new Float64Array(NWC * NWC).fill(Infinity);
+  const buckets: number[][] = [goalCells(m, goal)];
+  for (const c of buckets[0]) d[c] = 0;
+  for (let k = 0; k < buckets.length; k++) {
+    for (const c of buckets[k] ?? []) {
+      if (d[c] !== k) continue;   // reached by a shorter way since it was queued
+      const i = Math.floor(c / NWC), j = c % NWC;
+      for (const [di, dj, w] of NEIGHBOURS) {
+        if (!stepOpen(m, i, j, di, dj)) continue;
+        const n = (i + di) * NWC + j + dj;
+        if (k + w < d[n]) { d[n] = k + w; (buckets[k + w] = buckets[k + w] ?? []).push(n); }
+      }
+    }
+  }
+  return d;
+}
+// the open cells whose centre is inside the goal ring
+function goalCells(m: Uint8Array, goal: Vec): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < NWC; i++) {
+    for (let j = 0; j < NWC; j++) {
+      const dx = (i + 0.5) * WC - goal[0], dy = (j + 0.5) * WC - goal[1];
+      if (m[i * NWC + j] === 1 && dx * dx + dy * dy < GOALR * GOALR) out.push(i * NWC + j);
+    }
+  }
+  return out;
+}
+const cellOpen = (m: Uint8Array, i: number, j: number) => i >= 0 && i < NWC && j >= 0 && j < NWC && m[i * NWC + j] === 1;
+// one step from cell (i, j) to its neighbour (i + di, j + dj): onto open floor, and a diagonal not across a wall's corner
+function stepOpen(m: Uint8Array, i: number, j: number, di: number, dj: number): boolean {
+  if (!cellOpen(m, i + di, j + dj)) return false;
+  return !(di && dj) || (cellOpen(m, i + di, j) && cellOpen(m, i, j + dj));
+}
+// the walking distance to the goal from the walk cell of point (x, y); Infinity off the map
+export function fieldAt(f: Field, x: number, y: number): number {
+  if (!(x >= 0 && x < MAPN && y >= 0 && y < MAPN)) return Infinity;
+  return f[Math.min(NWC - 1, Math.floor(x / WC)) * NWC + Math.min(NWC - 1, Math.floor(y / WC))];
+}
+// The way the ground goes from (x, y): the centres of the next walk cells along the falling walking distance (each
+// time the neighbour nearest the goal, never across a wall's corner), at most `cells` of them, ending in the goal ring;
+// empty where it does not fall at all (inside the goal ring, or where the goal cannot be walked to).
+export function wayPath(f: Field, x: number, y: number, cells = NWC * NWC): Vec[] {
+  const out: Vec[] = [];
+  if (!Number.isFinite(fieldAt(f, x, y))) return out;
+  let i = Math.min(NWC - 1, Math.floor(x / WC)), j = Math.min(NWC - 1, Math.floor(y / WC));
+  for (let next = lowestNeighbour(f, i, j); next && out.length < cells; next = lowestNeighbour(f, i, j)) {
+    [i, j] = next;
+    out.push([(i + 0.5) * WC, (j + 0.5) * WC]);
+  }
+  return out;
+}
+// the point WAY_CELLS cells ahead on the way (the goal arrow points at it), or null where the way is empty
+export const WAY_CELLS = 5;
+export function downhill(f: Field, x: number, y: number, cells = WAY_CELLS): Vec | null {
+  const way = wayPath(f, x, y, cells);
+  return way.length ? way[way.length - 1] : null;
+}
+function lowestNeighbour(f: Field, i: number, j: number): Vec | null {
+  let best: Vec | null = null, low = f[i * NWC + j];
+  const reached = (a: number, b: number) => a >= 0 && a < NWC && b >= 0 && b < NWC && Number.isFinite(f[a * NWC + b]);
+  for (const [di, dj] of NEIGHBOURS) {
+    const a = i + di, b = j + dj;
+    if (!reached(a, b) || (di && dj && !(reached(a, j) && reached(i, b)))) continue;
+    if (f[a * NWC + b] < low) { low = f[a * NWC + b]; best = [a, b]; }
+  }
+  return best;
+}
 // x, y and the step across the light took to go around an obstacle ([0, 0] when it is not going around)
 export type Slid = [number, number, Vec];
 type Turns = { near: Vec; far: Vec; side: number };
@@ -94,9 +180,11 @@ const dot = (u: Vec, v: Vec) => u[0] * v[0] + u[1] * v[1];
 // last frame's side, so it never dithers. A diagonal blocked both ways (a concave pocket) walks around for one of its
 // axis parts instead, out along the open axis; an arrow into a dead end up to 4 cells wide backs out of it the same way
 // and only turns ahead again once out. With no way around, a step ahead that does not lead on is still taken;
-// else the axis parts of the turn toward the clearly more open side (a wall longer than that: a head-on push climbs
-// along it by the open side, or stays). One step a frame at most, same speed, never onto a blocked cell.
-export function slide(walk: Walk, x: number, y: number, dx: number, dy: number, was: Vec = NONE): Slid {
+// else, for an arrow up, down, left or right pushed head on into a wall longer than that, a step along the wall toward
+// the side whose walking distance to the goal falls (alongWall(); field: goalField() of the level; none without one);
+// else the axis parts of the turn toward the clearly more open side (a head-on push climbs along the wall by the open
+// side, or stays). One step a frame at most, same speed, never onto a blocked cell.
+export function slide(walk: Walk, x: number, y: number, dx: number, dy: number, was: Vec = NONE, field: Field | null = null): Slid {
   const n = Math.hypot(dx, dy);
   if (n === 0) return [x, y, NONE];
   const h: Vec = [dx / n, dy / n];
@@ -115,8 +203,22 @@ export function slide(walk: Walk, x: number, y: number, dx: number, dy: number, 
   if (w && across) return [across[0], across[1], w.d];
   if (straight) return [straight.p[0], straight.p[1], NONE];
   if (ahead) return [ahead.p[0], ahead.p[1], was];
+  const d = field ? alongWall(walk, field, x, y, h, was) : null;
+  if (d) return [x + d[0] * ST, y + d[1] * ST, d];
   const p = firstOpen(walk, x, y, turnParts(t));
   return p ? [p[0], p[1], was] : [x, y, was];
+}
+// an arrow up, down, left or right against a wall it cannot walk around: the step across toward the side whose cell next
+// to the light is nearer the goal by walking than the light's own cell (the nearer side if both are; a tie keeps last
+// frame's side, else left); null for a diagonal, when neither side is nearer, or when that step is blocked. The walking
+// distance only ever falls along the way taken, so the light never turns back and forth.
+function alongWall(walk: Walk, field: Field, x: number, y: number, h: Vec, was: Vec): Vec | null {
+  if (h[0] && h[1]) return null;
+  const l: Vec = [-h[1], h[0]], r: Vec = [h[1], -h[0]];
+  const here = fieldAt(field, x, y), dl = fieldAt(field, x + l[0] * WC, y + l[1] * WC), dr = fieldAt(field, x + r[0] * WC, y + r[1] * WC);
+  if (Math.min(dl, dr) >= here) return null;
+  const d = dr < dl || (dr === dl && dot(r, was) > 0) ? r : l;
+  return walk.ok(x + d[0] * ST, y + d[1] * ST) ? d : null;
 }
 // the first of the unit directions whose step lands on open floor: the direction and where it lands
 function firstStep(walk: Walk, x: number, y: number, tries: Vec[]): Step | null {
@@ -216,8 +318,10 @@ export class Run {
   arrows: Vec = [0, 0];
   L: LevelData;
   walk: Walk;
+  field: Field;        // the walking distance to this level's goal (goalField)
   constructor(L: LevelData, walk: Walk) {
     this.L = L; this.walk = walk;
+    this.field = goalField(walk, L.goal);
     this.x = L.start[0]; this.y = L.start[1];
     this.tracks = L.players.map(p => new Track(p));
     this.enemies = []; this.allies = [];
@@ -246,7 +350,7 @@ export class Run {
   step(dx: number, dy: number) {
     if (this.outcome) return;
     if (dx !== this.arrows[0] || dy !== this.arrows[1]) { this.arrows = [dx, dy]; this.across = [0, 0]; }
-    const [nx, ny, across] = slide(this.walk, this.x, this.y, dx, dy, this.across);
+    const [nx, ny, across] = slide(this.walk, this.x, this.y, dx, dy, this.across, this.field);
     this.across = across;
     const still = nx === this.x && ny === this.y;
     if (!still) this.moved = true;
