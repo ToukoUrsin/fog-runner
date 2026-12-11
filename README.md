@@ -50,6 +50,8 @@ npm run build && npm start  # http://localhost:8080
 npm run booth               # booth laptop: localhost only, board saved to ./booth-data
 ```
 
+No GRID data? Skip `pipeline/run_data.sh`: with no `web/public/data/index.json` the game loads the one hand-made sample level in `web/public/sample/` (invented positions, not from any match; the attract screen and the HUD say "Sample level, not real match data"). `node scripts/sample.mjs` rebuilds it and checks its route still reaches the goal unseen.
+
 ## Honest limits
 
 - Sight is a fixed radius per player and per tower; there are no wards, bushes or walls of vision.

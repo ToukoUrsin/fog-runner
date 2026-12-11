@@ -78,6 +78,15 @@ let countFrom: number | null = 0;
 const stale = new Set<Dir>();
 
 // ---------- data ----------
+// the level data: data/ (GRID-derived, never in git), else on a clone without it the hand-made sample level in
+// sample/ (scripts/sample.mjs), marked on screen
+let dataDir = 'data/';
+const SAMPLE_NOTE = 'Sample level, not real match data';
+// a folder's index.json, or null when it is missing (a dev server answers a missing file with the page: not JSON)
+async function indexIn(dir: string) {
+  const r = await fetch(`${dir}index.json`).catch(() => null);
+  return r?.ok ? r.json().catch(() => null) : null;
+}
 const loading = new Map<string, Promise<LevelData>>();   // one request per level, however many ask for it
 function loadLevel(id: string): Promise<LevelData> {
   if (!loading.has(id)) loading.set(id, fetchLevel(id));
@@ -86,7 +95,7 @@ function loadLevel(id: string): Promise<LevelData> {
 // ahead of need: a failed fetch is tried again when the level is needed
 function prefetch(id: string) { loadLevel(id).catch(() => {}); }
 async function fetchLevel(id: string): Promise<LevelData> {
-  const r = await fetch(`data/levels/${id}.json`);
+  const r = await fetch(`${dataDir}levels/${id}.json`);
   const L = r.ok ? await r.json().catch(() => null) : null;
   if (!L) { loading.delete(id); throw new Error(`level ${id}: ${r.status}`); }
   cache.set(id, L);
@@ -95,8 +104,10 @@ async function fetchLevel(id: string): Promise<LevelData> {
 // first load: the index, the walk grid, the map, the attract level and today's three, nothing more; the attract screen
 // shows as soon as its level is in (the board follows from go('attract')). The other levels load only on a staff key.
 async function boot() {
-  const img = new Image(); img.src = 'data/map.png';
-  const [ix, wb] = await Promise.all([fetch('data/index.json').then(r => r.json()), fetch('data/walk.bin').then(r => r.arrayBuffer()), img.decode()]);
+  const ix = (await indexIn('data/')) ?? (await indexIn('sample/'));
+  if (ix.sample) dataDir = 'sample/';
+  const img = new Image(); img.src = `${dataDir}map.png`;
+  const [wb] = await Promise.all([fetch(`${dataDir}walk.bin`).then(r => r.arrayBuffer()), img.decode()]);
   index = ix.levels;
   featured = ix.featured ?? null;
   walk = new Walk(new Uint8Array(wb));
@@ -168,7 +179,7 @@ function showBoard(list: Entry[], row: Entry) {
 }
 
 // the service worker keeps the game and today's level files; the test build starts it only when a test asks (offline)
-function keepForOffline() { cacheForOffline(['data/index.json', ...pickLevels().map(id => `data/levels/${id}.json`)]); }
+function keepForOffline() { cacheForOffline([`${dataDir}index.json`, ...pickLevels().map(id => `${dataDir}levels/${id}.json`)]); }
 
 // ---------- flow ----------
 function pickLevels(day = today()): string[] { return pickDaily(index, featured, day); }
@@ -644,7 +655,7 @@ function drawAttract() {
   vignette(g, 0);
   g.fillStyle = 'rgba(3,5,10,0.55)'; g.fillRect(0, 0, W, H);
   text(g, 'FOG RUNNER', W / 2, 330, 150, COL.text, 800, 'center');
-  text(g, 'Real Cloud9 games. Ten real pros. Stay unseen.', W / 2, 410, 40, COL.dim, 600, 'center');
+  text(g, dataDir === 'sample/' ? SAMPLE_NOTE : 'Real Cloud9 games. Ten real pros. Stay unseen.', W / 2, 410, 40, dataDir === 'sample/' ? COL.gold : COL.dim, 600, 'center');
   if (RUN_LINE) text(g, RUN_LINE, W / 2, 470, 32, COL.goal, 700, 'center');
   g.globalAlpha = 0.75 + 0.25 * Math.sin(stateT * 5);   // always shown: it breathes, it never blinks off
   text(g, cue('PRESS ANY ARROW KEY', 'PRESS A OR ANY DIRECTION', 'TAP TO PLAY'), W / 2, 560, 46, COL.gold, 800, 'center');
@@ -922,8 +933,9 @@ window.addEventListener('resize', fit); fit();
 // ---------- test hooks (only in the test build) ----------
 if (TEST) {
   (window as any).__fog = {
-    // counting: the intro's countdown is on; stale: arrows held from the level before, not steering
-    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText(), words, route: shownRoute?.label ?? '', asking, offline: boardOffline, initials: initials.join(''), hint: initialsHint(), counting: countFrom !== null, stale: [...stale] }),
+    // counting: the intro's countdown is on; stale: arrows held from the level before, not steering; data: the level
+    // data folder (sample/ without GRID data)
+    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText(), words, route: shownRoute?.label ?? '', asking, offline: boardOffline, initials: initials.join(''), hint: initialsHint(), counting: countFrom !== null, stale: [...stale], data: dataDir }),
     // the result panel's box and lines, and the gold path on screen (1920x1080 canvas units)
     result: () => resultView && run?.outcome ? { box: resultView.box, lines: resultView.lines.map(l => l.s), gold: goldPath(run).map(([x, y]) => toScreen(cam, x, y)) } : null,
     // a key press from a test acts at once, as if a frame had passed
