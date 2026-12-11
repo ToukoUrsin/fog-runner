@@ -1,5 +1,6 @@
 import { LevelData, EventData, Run, Walk, FPS, RC, MAPN } from './engine';
-import { W, H, COL, FONT, Cam, Box, drawMap, drawWorld, drawFan, drawBump, vignette, minimap, minimapBox, text, panel, setMap, setWalls, goalLabel, toScreen, wrapText, fitSize } from './render';
+import { W, H, COL, FONT, Cam, Box, Project, drawMap, drawWorld, drawFan, drawBump, drawSlabLabels, drawSlabYou, vignette, minimap, minimapBox, text, panel, setMap, setWalls, mapLayerCanvas, goalLabel, toScreen, wrapText, fitSize } from './render';
+import { Slab, createSlab, PUCK_H } from './slab';
 import { sfx, unlock, startDrone, stopDrone } from './audio';
 import { Dir, PadInput, readPads } from './pad';
 import { touchDirs, touchEnd, stickKnob } from './touch';
@@ -17,6 +18,13 @@ type State = 'loading' | 'attract' | 'intro' | 'play' | 'result' | 'final' | 'in
 const TEST = import.meta.env.VITE_TEST === '1';
 const cv = document.getElementById('c') as HTMLCanvasElement;
 const g = cv.getContext('2d')!;
+// The slab view (slab.ts) draws attract, intro, play and result in 3D under #c; ?view=flat (or no WebGL2) keeps the
+// 2D drawing. The test build also takes the flat view from localStorage, so the Playwright flat project needs no URL.
+const slabCv = document.getElementById('slab') as HTMLCanvasElement;
+const FLAT = new URLSearchParams(location.search).get('view') === 'flat' || (TEST && localStorage.getItem('fog-view') === 'flat');
+const SLAB_TILT = Math.PI / 6;   // play and intro: 30 degrees from straight down
+const ORBIT = Math.PI * 2 / 150;  // attract: one slow turn every 150 s
+let slab: Slab | null = null;
 const IDLE_S = 10;
 const INTRO_S = 4.5;      // the intro counts down and starts the level by itself
 const FINAL_S = 3;        // the final score, then the initials screen by itself
@@ -65,15 +73,26 @@ async function boot() {
   setWalls(walk.m);
   const img = new Image(); img.src = 'data/map.png';
   await img.decode(); setMap(img);
+  startSlab();
   await Promise.all([document.fonts.load('600 20px "Inter"'), document.fonts.load('700 20px "Inter"'), document.fonts.load('500 20px "Plex Mono"')]).catch(() => {});
   const att = index.find(l => l.id === ix.attract) || index[0];
-  attractRun = new Run(await loadLevel(att.id), walk);
+  attractRun = new Run(await loadLevel(slab && featured ? featured : att.id), walk);   // the slab orbits the featured level
   for (const l of index) loadLevel(l.id);   // warm the cache
   if (featured) loadLevel(featured);
   await fetchBoard();
   keepSending();
   if (import.meta.env.PROD && !TEST) cacheForOffline(['data/index.json', ...pickLevels().map(id => `data/levels/${id}.json`)]);
   go('attract');
+}
+
+function startSlab() {
+  const layer = mapLayerCanvas();
+  if (FLAT || !layer) return;
+  slab = createSlab(slabCv, walk.m, layer, TEST);
+  if (!slab) return;
+  slabCv.style.display = 'block';
+  cv.style.background = 'transparent';
+  fit();
 }
 
 // ---------- leaderboard (server, with a local fallback so a booth works offline; see scores.ts) ----------
@@ -106,6 +125,7 @@ function startLevel() {
 }
 function go(s: State) {
   state = s; stateT = 0; idleT = 0; asking = false;
+  if (s !== 'result') slab?.setPaths(null);
   if (s === 'play') { startDrone(); sfx.start(); }
   if (s === 'result') { stopDrone(); }
   if (s === 'attract') { session = null; run = null; shownRoute = null; resultView = null; keys.clear(); stopDrone(); fetchBoard(); }
@@ -366,6 +386,7 @@ function showResult(r: Run) {
   resultView = layoutResult(r, route);
   go('result');
   cam = fitResult(r, resultView.box);
+  slab?.setPaths({ gold: goldPath(r), white: realPath(r), green: shownRoute?.route.pts ?? null, span: cam.span });
   asking = !touched;
 }
 function resultPress() {
@@ -486,11 +507,17 @@ function hudLevel(L: LevelData, gameClock: string) {
   text(g, gameClock, 52, 156, 40, COL.gold, 500, 'left', FONT.mono);
   text(g, L.date, 260, 154, 24, COL.faint, 500, 'left', FONT.mono);
 }
+// the slab under the 2D canvas, which is cleared so the slab shows; the HUD is drawn on top as before
+function drawSlab(c: Cam, tilt: number, yaw: number, r: Run, t: number, circles: boolean, runner: [number, number] | null, pulse: number) {
+  g.clearRect(0, 0, W, H);
+  slab!.render({ cam: c, tilt, yaw, run: r, t, circles, runner, pulse });
+}
+const onSlab: Project = (x, y, z) => slab!.project(x, y, z);
 function drawAttract() {
   const r = attractRun!;
   const c: Cam = { cx: 7500, cy: 7500, span: 15600 };
-  drawMap(g, c, 0.95);
-  drawWorld(g, c, r, r.t, { circles: true, labels: false, fan: false });
+  if (slab) drawSlab(c, SLAB_TILT, stateT * ORBIT, r, r.t, true, null, stateT);
+  else { drawMap(g, c, 0.95); drawWorld(g, c, r, r.t, { circles: true, labels: false, fan: false }); }
   vignette(g, 0);
   g.fillStyle = 'rgba(3,5,10,0.55)'; g.fillRect(0, 0, W, H);
   text(g, 'FOG RUNNER', W / 2, 330, 150, COL.text, 800, 'center');
@@ -508,9 +535,15 @@ const INTRO_BAND: Box = [0, 130, W, 460];
 const INTRO_PROMPT: Box = [W / 2 - 560, 930, W / 2 + 560, 1000];
 function drawIntro() {
   const r = run!; const L = r.L;
-  drawMap(g, cam);
-  drawWorld(g, cam, r, 0, { circles: stateT > 1.5, runner: [r.x, r.y], avoid: [INTRO_BAND, INTRO_PROMPT] });
-  drawFan(g, cam, r, r.x, r.y, stateT);
+  if (slab) {
+    drawSlab(cam, SLAB_TILT, 0, r, 0, stateT > 1.5, [r.x, r.y], stateT);
+    drawSlabLabels(g, onSlab, H / cam.span, r, 0, PUCK_H, [INTRO_BAND, INTRO_PROMPT]);
+    drawSlabYou(g, onSlab, H / cam.span, r.x, r.y);
+  } else {
+    drawMap(g, cam);
+    drawWorld(g, cam, r, 0, { circles: stateT > 1.5, runner: [r.x, r.y], avoid: [INTRO_BAND, INTRO_PROMPT] });
+    drawFan(g, cam, r, r.x, r.y, stateT);
+  }
   vignette(g, 0);
   g.fillStyle = `rgba(3,5,10,${Math.max(0, 0.75 - stateT * 0.12).toFixed(3)})`; g.fillRect(0, 0, W, H);
   const band = g.createLinearGradient(0, 130, 0, 460);
@@ -534,10 +567,17 @@ const PLAY_HUD: Box[] = [
 function drawPlay() {
   const r = run!; const L = r.L;
   const t = r.t + Math.min(acc, 1 / FPS);
-  drawMap(g, cam);
-  drawWorld(g, cam, r, t, { runner: [r.x, r.y], avoid: PLAY_HUD });
-  drawFan(g, cam, r, r.x, r.y, t);
-  drawBump(g, cam, bump, t);
+  if (slab) {
+    drawSlab(cam, SLAB_TILT, 0, r, t, true, [r.x, r.y], t);
+    drawSlabLabels(g, onSlab, H / cam.span, r, t, PUCK_H, PLAY_HUD);
+    drawSlabYou(g, onSlab, H / cam.span, r.x, r.y);
+    drawBump(g, cam, bump, t, onSlab);
+  } else {
+    drawMap(g, cam);
+    drawWorld(g, cam, r, t, { runner: [r.x, r.y], avoid: PLAY_HUD });
+    drawFan(g, cam, r, r.x, r.y, t);
+    drawBump(g, cam, bump, t);
+  }
   const m = nearestMargin(r);
   vignette(g, Math.max(0, Math.min(1, 1 - m / 900)));
   hudLevel(L, clockAt(L, r.t));
@@ -572,12 +612,19 @@ function canvasAt(px: number, py: number): [number, number] {
 // frozen at the end of the level: every actor where it stood, the paths up to that moment
 function drawResult() {
   const r = run!, o = r.outcome!, view = resultView!;
-  drawMap(g, cam);
-  drawWorld(g, cam, r, o.t, { circles: false, labels: true, avoid: [view.box] });
-  // the route that existed (green, under the others), the fan's path (gold) and the real pro's path (white)
-  if (shownRoute) drawRoute(shownRoute.route);
-  g.lineWidth = 5; g.strokeStyle = 'rgba(255,214,102,0.95)'; stroke(goldPath(r));
-  g.lineWidth = 4; g.strokeStyle = 'rgba(255,255,255,0.85)'; g.setLineDash([10, 8]); stroke(realPath(r)); g.setLineDash([]);
+  if (slab) {
+    // straight down, so the fitted camera keeps the paths beside the panel; the paths glow on the slab
+    slab.grow(stateT / ROUTE_GROW_S);
+    drawSlab(cam, 0, 0, r, o.t, false, null, stateT);
+    drawSlabLabels(g, onSlab, H / cam.span, r, o.t, PUCK_H, [view.box]);
+  } else {
+    drawMap(g, cam);
+    drawWorld(g, cam, r, o.t, { circles: false, labels: true, avoid: [view.box] });
+    // the route that existed (green, under the others), the fan's path (gold) and the real pro's path (white)
+    if (shownRoute) drawRoute(shownRoute.route);
+    g.lineWidth = 5; g.strokeStyle = 'rgba(255,214,102,0.95)'; stroke(goldPath(r));
+    g.lineWidth = 4; g.strokeStyle = 'rgba(255,255,255,0.85)'; g.setLineDash([10, 8]); stroke(realPath(r)); g.setLineDash([]);
+  }
   if (o.kind === 'caught') { const [x, y] = toScreen(cam, o.x, o.y); cross(x, y, COL.gold); }
   for (const e of r.L.events) if (e.t <= o.t && e.kind === 'death' && e.x != null) { const [x, y] = toScreen(cam, e.x, e.y!); cross(x, y, COL.enemy); }
   vignette(g, 0);
@@ -678,6 +725,7 @@ function fit() {
   const dpr = Math.min(window.devicePixelRatio || 1, MAX_BACKING / (W * sc));
   cv.style.width = `${W * sc}px`; cv.style.height = `${H * sc}px`;
   cv.width = Math.round(W * sc * dpr); cv.height = Math.round(cv.width * H / W);
+  slab?.resize(W * sc, H * sc, window.devicePixelRatio || 1);
 }
 window.addEventListener('resize', fit); fit();
 
@@ -694,6 +742,9 @@ if (TEST) {
     tick: (n = 1, fps = 60) => { for (let i = 0; i < n; i++) update(1 / fps); draw(); return state; },
     // look checks: point the camera at a map spot (map units) and draw once, with the clock frozen (manual)
     view: (cx: number, cy: number, span: number) => { cam = { cx, cy, span }; draw(); },
+    // the slab view: whether it is on, and a map point (map units, z up) on the 1920x1080 screen as last drawn
+    slab: () => !!slab,
+    project: (x: number, y: number, z = 0) => (slab ? slab.project(x, y, z) : toScreen(cam, x, y)),
     levels: () => pickLevels(),
     run: () => run,
   };
