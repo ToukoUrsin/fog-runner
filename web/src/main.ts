@@ -73,27 +73,36 @@ const MOVE_GRACE_S = 1;
 let nudge: Dir | null = null;   // the arrow that cut the intro short: the light's first step goes that way
 
 // ---------- data ----------
-async function loadLevel(id: string): Promise<LevelData> {
-  if (cache.has(id)) return cache.get(id)!;
-  const L = await (await fetch(`data/levels/${id}.json`)).json();
+const loading = new Map<string, Promise<LevelData>>();   // one request per level, however many ask for it
+function loadLevel(id: string): Promise<LevelData> {
+  if (!loading.has(id)) loading.set(id, fetchLevel(id));
+  return loading.get(id)!;
+}
+// ahead of need: a failed fetch is tried again when the level is needed
+function prefetch(id: string) { loadLevel(id).catch(() => {}); }
+async function fetchLevel(id: string): Promise<LevelData> {
+  const r = await fetch(`data/levels/${id}.json`);
+  const L = r.ok ? await r.json().catch(() => null) : null;
+  if (!L) { loading.delete(id); throw new Error(`level ${id}: ${r.status}`); }
   cache.set(id, L);
   return L;
 }
+// first load: the index, the walk grid, the map, the attract level and today's three, nothing more; the attract screen
+// shows as soon as its level is in (the board follows from go('attract')). The other levels load only on a staff key.
 async function boot() {
-  const [ix, wb] = await Promise.all([fetch('data/index.json').then(r => r.json()), fetch('data/walk.bin').then(r => r.arrayBuffer())]);
+  const img = new Image(); img.src = 'data/map.png';
+  const [ix, wb] = await Promise.all([fetch('data/index.json').then(r => r.json()), fetch('data/walk.bin').then(r => r.arrayBuffer()), img.decode()]);
   index = ix.levels;
   featured = ix.featured ?? null;
   walk = new Walk(new Uint8Array(wb));
   setWalls(walk.m);
-  const img = new Image(); img.src = 'data/map.png';
-  await img.decode(); setMap(img);
+  setMap(img);
   startSlab();
-  await Promise.all([document.fonts.load('600 20px "Inter"'), document.fonts.load('700 20px "Inter"'), document.fonts.load('500 20px "Plex Mono"')]).catch(() => {});
   const att = index.find(l => l.id === ix.attract) || index[0];
-  attractRun = new Run(await loadLevel(slab && featured ? featured : att.id), walk);   // the slab orbits the featured level
-  for (const l of index) loadLevel(l.id);   // warm the cache
-  if (featured) loadLevel(featured);
-  await fetchBoard();
+  const first = loadLevel(slab && featured ? featured : att.id);   // the slab orbits the featured level
+  for (const id of pickLevels()) prefetch(id);
+  await Promise.all([document.fonts.load('600 20px "Inter"'), document.fonts.load('700 20px "Inter"'), document.fonts.load('500 20px "Plex Mono"')]).catch(() => {});
+  attractRun = new Run(await first, walk);
   keepSending();
   if (import.meta.env.PROD && !TEST) keepForOffline();
   go('attract');
@@ -228,6 +237,7 @@ window.addEventListener('keydown', e => {
   if (DIRK[e.code]) e.preventDefault();
   if (e.repeat) return;
   if (e.code === 'KeyR' && e.shiftKey) operatorR(performance.now());
+  else if (e.code === 'KeyL' && e.shiftKey) loadAllLevels();
   else if (DIRK[e.code]) press(e.code);
   else if (asking) queuePress('a');   // "Still playing? Press any key": any key at all
 });
@@ -300,6 +310,7 @@ function cue(keyWords: string, padText: string, touchText: string) { return word
 // Shift+R twice within a second: back to the attract loop from any screen.
 // The same combo on the attract screen, kept held for three seconds: clear today's board on this device.
 // Only the local fallback board is cleared; the server board is never touched from the browser.
+// Shift+L: fetch every level file (the first load fetches only today's).
 const OP_DOUBLE_MS = 1000;
 const OP_HOLD_MS = 3000;
 let opLastR = -Infinity;
@@ -325,6 +336,11 @@ function operatorRelease() {
   if (opHold === undefined) return;
   clearTimeout(opHold); opHold = undefined;
   notice = null;
+}
+// Shift+L: fetch every level, not only today's (a staff check of the whole set; the booth never needs it)
+function loadAllLevels() {
+  for (const l of index) prefetch(l.id);
+  showNotice(`Loading all ${index.length} levels`);
 }
 function clearLocalBoard() {
   opHold = undefined;

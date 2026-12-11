@@ -491,6 +491,26 @@ test.describe('quick presses', () => {
   });
 });
 
+// first load: only the index, the walk grid, the map, the attract level and today's three before the attract screen;
+// the other levels come only when staff press Shift+L
+test.describe('first load', () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+  test('at most 8 data requests before the attract screen', async ({ page }) => {
+    const data: string[] = [];
+    page.on('request', r => { const p = new URL(r.url()).pathname; if (p.includes('/data/')) data.push(p); });
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    const before = data.length;
+    expect(before, data.join('\n')).toBeLessThanOrEqual(8);
+    await page.waitForTimeout(1000);
+    expect(data.filter(p => p.includes('/levels/')).length, 'no other level fetched by itself').toBeLessThanOrEqual(4);
+    await page.keyboard.down('Shift');
+    await page.keyboard.press('KeyL');
+    await page.keyboard.up('Shift');
+    await expect.poll(() => data.length, { timeout: 10000 }).toBeGreaterThan(before + 4);
+  });
+});
+
 // the reviewer's empty board: right after signing, the game's TODAY'S BOARD has the signed row at once, and keeps it
 // when a slow server answers with a board that does not list it yet
 test.describe('the board after signing', () => {
