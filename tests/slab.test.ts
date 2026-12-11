@@ -89,9 +89,12 @@ describe('the board: walls raised as stone', () => {
     }
   });
 
-  it('textures the floor with the whole map and the stone with one texel', () => {
+  it('textures the floor and the stone tops with the whole map (tops and rim are painted in it), the sides with one texel', () => {
     const floorUv = [...new Set(tris.flat())].filter(k => P(k)[2] === 0 && Nz(k) === 1).map(k => [g.uv[2 * k], g.uv[2 * k + 1]]);
     expect(Math.min(...floorUv.map(u => u[0]))).toBe(0); expect(Math.max(...floorUv.map(u => u[1]))).toBe(1);
+    for (const k of new Set(tops.flat())) {
+      expect(g.uv[2 * k]).toBeCloseTo(P(k)[0] / (N * WC), 5); expect(g.uv[2 * k + 1]).toBeCloseTo(P(k)[1] / (N * WC), 5);
+    }
     for (const k of sideVerts) { expect(g.uv[2 * k]).toBeCloseTo(0.001); expect(g.uv[2 * k + 1]).toBeCloseTo(0.999); }
   });
 });

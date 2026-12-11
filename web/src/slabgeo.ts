@@ -23,16 +23,17 @@ class Builder {
   }
 }
 
-// m[i * n + j] === 1 is open floor (engine.ts Walk); stoneUv is the texel of the board texture the stone takes its colour from
-export function boardGeometry(m: ArrayLike<number>, n: number, stoneUv: Pt): Geo {
+// m[i * n + j] === 1 is open floor (engine.ts Walk). The floor and the stone tops take the board texture over the whole
+// map (the tops' colour and rim are painted in it, render.ts slabLayerCanvas); the sides take the one texel at sideUv.
+export function boardGeometry(m: ArrayLike<number>, n: number, sideUv: Pt): Geo {
   const b = new Builder();
   floor(b, n);
   const loops = wallContours(m, n).map(l => simplify(l, SIMPLIFY));
   const { parent, depth } = nesting(loops);
   const edge: Loop = [[-0.5, -0.5], [n + 0.5, -0.5], [n + 0.5, n + 0.5], [-0.5, n + 0.5]];   // the slab's own rim
-  for (const [outer, holes] of wallAreas(loops, parent, depth, edge)) top(b, outer, holes, stoneUv);
-  sides(b, edge, false, stoneUv);
-  loops.forEach((l, i) => sides(b, l, depth[i] % 2 === 0, stoneUv));
+  for (const [outer, holes] of wallAreas(loops, parent, depth, edge)) top(b, outer, holes, n);
+  sides(b, edge, false, sideUv);
+  loops.forEach((l, i) => sides(b, l, depth[i] % 2 === 0, sideUv));
   return b.geo();
 }
 
@@ -77,12 +78,12 @@ function parents(loops: Loop[]): number[] {
 // Winding is judged on the points as stored (float32), and slivers thinner than MIN_TWICE_AREA are dropped: such a
 // triangle covers no visible stone, and its winding can flip when the points are rounded.
 const MIN_TWICE_AREA = 1;           // map units², twice the triangle's area
-function top(b: Builder, outer: Loop, holes: Loop[], stoneUv: Pt) {
+function top(b: Builder, outer: Loop, holes: Loop[], n: number) {
   const v = (l: Loop) => l.map(([x, y]) => new Vector2(Math.fround(x * WC), Math.fround(y * WC)));
   const contour = v(outer), hs = holes.map(v);
   const all = [contour, ...hs].flat();
   const first = b.pos.length / 3;
-  for (const p of all) b.vertex([p.x, p.y, WALL_H], [0, 0, 1], stoneUv);
+  for (const p of all) b.vertex([p.x, p.y, WALL_H], [0, 0, 1], [p.x / (n * WC), p.y / (n * WC)]);
   for (const [i, j, k] of ShapeUtils.triangulateShape(contour, hs)) {
     const [p, q, r] = [all[i], all[j], all[k]];
     const twice = (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
@@ -93,7 +94,7 @@ function top(b: Builder, outer: Loop, holes: Loop[], stoneUv: Pt) {
 
 // the stone's side along one loop, facing the floor: inside the loop when floorInside, else outside;
 // normals are averaged at each point so the stone reads smooth
-function sides(b: Builder, l: Loop, floorInside: boolean, stoneUv: Pt) {
+function sides(b: Builder, l: Loop, floorInside: boolean, sideUv: Pt) {
   const n = l.length;
   const sign = (signedArea(l) > 0) === floorInside ? 1 : -1;   // 1: the floor is on the left of each edge
   const facing = l.map((p, i) => {
@@ -105,8 +106,8 @@ function sides(b: Builder, l: Loop, floorInside: boolean, stoneUv: Pt) {
     const a = facing[(i + n - 1) % n], c = facing[i];
     const s = Math.hypot(a[0] + c[0], a[1] + c[1]) || 1;
     const nv: V3 = [(a[0] + c[0]) / s, (a[1] + c[1]) / s, 0];
-    b.vertex([x * WC, y * WC, 0], nv, stoneUv);
-    b.vertex([x * WC, y * WC, WALL_H], nv, stoneUv);
+    b.vertex([x * WC, y * WC, 0], nv, sideUv);
+    b.vertex([x * WC, y * WC, WALL_H], nv, sideUv);
   });
   for (let i = 0; i < n; i++) {
     const a0 = first + 2 * i, a1 = a0 + 1, b0 = first + 2 * ((i + 1) % n), b1 = b0 + 1;

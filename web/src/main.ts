@@ -1,5 +1,5 @@
 import { LevelData, EventData, Run, Walk, FPS, RC, MAPN } from './engine';
-import { W, H, COL, FONT, Cam, Box, Project, drawMap, drawWorld, drawFan, drawBump, drawSlabLabels, drawSlabYou, vignette, minimap, minimapBox, text, panel, setMap, setWalls, floorLayerCanvas, goalLabel, toScreen, wrapText, fitSize } from './render';
+import { W, H, COL, FONT, Cam, Box, Project, drawMap, drawWorld, drawFan, drawBump, drawSlabLabels, drawSlabYou, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize } from './render';
 import { Slab, createSlab, PUCK_H } from './slab';
 import { sfx, unlock, startDrone, stopDrone } from './audio';
 import { Dir, PadInput, readPads } from './pad';
@@ -87,7 +87,7 @@ async function boot() {
 
 function startSlab() {
   if (FLAT) return;
-  const layer = floorLayerCanvas();
+  const layer = slabLayerCanvas();
   if (!layer) return;
   slab = createSlab(slabCv, walk.m, layer, TEST);
   if (!slab) return;

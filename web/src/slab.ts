@@ -20,8 +20,8 @@ export const PATH_Z = 12;            // the result paths, just above the floor (
 const FOV = 30;                      // vertical, degrees
 const PUCK_R = 120, TOWER_R = 80, TOWER_H = 240;
 const MAX_PIECES = 48, MAX_DOMES = 32;
-const STONE = '#0b1a21';             // the stone: matte dark teal, a little darker than the floor (render.ts FLOOR)
-const SWATCH = 16;                   // texture pixels of stone colour in the texture's top-left corner (a walled corner)
+const STONE_SIDE = '#081419';        // the stone's sides: matte dark teal, darker than its tops (render.ts STONE_TOP)
+const SWATCH = 16;                   // texture pixels of side colour in the texture's top-left corner (a walled corner)
 const PATH_CORE_PX = 8, PATH_PX = 36;   // path on screen (1080p): the solid core, and the whole width with its glow
 // the runner: gold, with a small light pool and halo, so a red dome beside it still reads red
 const RUNNER_Z = 60, LIGHT_Z = 170, LIGHT_RANGE = 650, LIGHT_I = 3e4, HALO = 520;
@@ -210,9 +210,10 @@ function nearest(domes: [number, number, number][], at: [number, number]) {
 }
 
 // ---------- the board: one mesh, one material, one draw call ----------
-// The texture is the floor art alone (render.ts floorLayerCanvas: worn paths, no 2D wall look) with a swatch of stone colour
-// in its top-left corner, which lies in the wall around the map; every stone face takes its colour from that swatch.
-// The layer itself also lights the board (emissive), so the floor reads as in 2D even where no light falls.
+// The texture is render.ts slabLayerCanvas (a light floor with faint worn paths, dark stone tops with a lighter rim, no
+// 2D wall look) with a swatch of side colour in its top-left corner, which lies in the wall around the map; every stone
+// side takes its colour from that swatch. The layer itself also lights the board (emissive), so the floor reads even
+// where no light falls.
 function boardMesh(walkMask: Uint8Array, layer: HTMLCanvasElement): Mesh {
   const tex = new CanvasTexture(stoneTexture(layer));
   tex.colorSpace = SRGBColorSpace;
@@ -226,7 +227,7 @@ function stoneTexture(layer: HTMLCanvasElement) {
   c.width = layer.width; c.height = layer.height;
   const g = c.getContext('2d')!;
   g.drawImage(layer, 0, 0);
-  g.fillStyle = STONE; g.fillRect(0, 0, SWATCH, SWATCH);
+  g.fillStyle = STONE_SIDE; g.fillRect(0, 0, SWATCH, SWATCH);
   return c;
 }
 function toGeometry(g: Geo) {

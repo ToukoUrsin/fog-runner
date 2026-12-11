@@ -55,14 +55,31 @@ function floorArt(w: CanvasRenderingContext2D, img: HTMLImageElement, side: numb
   w.globalCompositeOperation = 'source-over';
 }
 const mapArt = () => mapLayer ?? mapImg;
-// The slab view's board texture: the floor art alone, at the layer's size. The slab raises the walls as stone, so the
-// 2D wall fill, inner shadow and edge would show as a second outline beside every stone. Null until the art and the
-// mask are both in.
-export function floorLayerCanvas() {
-  if (!mapLayer || !mapImg) return null;
+// The slab view's board texture, at the layer's size: the stone tops (slabgeo.ts maps them onto it as the floor is) and
+// the floor between them. Only raised stone may look like a wall: the floor is SLAB_FLOOR with the worn paths added
+// faintly on top, so it is only ever lighter than that and well above the stone; the stone tops are STONE_TOP with a
+// lighter rim just inside their edge, so raised walls pop. Null until the art and the mask are both in.
+export const SLAB_FLOOR = '#2f4b58', STONE_TOP = '#0b1a21', STONE_RIM = '#1b3642';
+const PATHS_ALPHA = 0.25;               // the worn paths' share added over the slab floor
+const RIM_PX = WALL_PX * 0.35;          // the rim's width on the stone tops
+export function slabLayerCanvas() {
+  if (!mapImg || !walkMask) return null;
+  const side = NWC * WALL_PX;
   const c = document.createElement('canvas');
-  c.width = mapLayer.width; c.height = mapLayer.height;
-  floorArt(c.getContext('2d')!, mapImg, c.width);
+  c.width = c.height = side;
+  const w = c.getContext('2d')!;
+  w.fillStyle = SLAB_FLOOR; w.fillRect(0, 0, side, side);
+  w.globalCompositeOperation = 'lighter'; w.globalAlpha = PATHS_ALPHA;
+  w.drawImage(mapImg, 0, 0, side, side);
+  w.globalCompositeOperation = 'source-over'; w.globalAlpha = 1;
+  const floor = loopsPath(wallContours(walkMask, NWC), side);
+  const walls = new Path2D();
+  walls.rect(0, 0, side, side); walls.addPath(floor);
+  w.fillStyle = STONE_TOP; w.fill(walls, 'evenodd');
+  w.save();
+  w.clip(walls, 'evenodd');
+  w.strokeStyle = STONE_RIM; w.lineWidth = 2 * RIM_PX; w.lineJoin = 'round'; w.stroke(floor);
+  w.restore();
   return c;
 }
 // loops in walk cells (y up) to layer pixels (y down)
