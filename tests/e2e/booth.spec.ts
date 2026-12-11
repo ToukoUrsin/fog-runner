@@ -31,21 +31,22 @@ async function operatorCombo(page: Page, holdMs = 0) {
 // moved on by itself (result -> intro -> play) and start the next level early, as a real press at that moment would.
 // The final screen lasts 2 s of game time, a single slow frame at 30x (software WebGL in the slab view), so a poll
 // may never see it: the session's levels are over once the final or the initials screen shows.
+// The intro (3 s) can also end inside one such frame, and the level after it before an arrow lands: that level had no
+// input during play, so the game asks "Still playing?", and the fan answers it as a real one would.
 const ARROWS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 const LEVELS_OVER = ['final', 'initials'];
+const SESSION_ON = ['intro', 'play', 'result'];
 async function playLevels(page: Page, i: number) {
   await waitState(page, 'attract');
   await tap(page);
-  await waitState(page, 'intro');
+  await page.waitForFunction(on => on.includes((window as any).__fog?.state().state), SESSION_ON, { timeout: 120000 });
   for (let s = await st(page); !LEVELS_OVER.includes(s.state); s = await st(page)) {
-    expect(['intro', 'play', 'result'], 'the session is still on').toContain(s.state);
+    expect(SESSION_ON, 'the session is still on').toContain(s.state);
     if (s.state === 'intro' && s.stateT > 0.7) { await tap(page); await settle(page); }
     else if (s.state === 'play') await restless(page, ARROWS[(i * 7 + s.level * 3 + Math.floor(Math.random() * 4)) % 4]);
-    else if (s.state === 'result' && s.stateT > 2.3) {
-      // the fan pressed to start the level, so one press moves on even when the light was seen before it moved
-      expect(s.asking, 'a fan who started the level is not asked whether still playing').toBe(false);
-      await tap(page); await settle(page);
-    } else await page.waitForTimeout(10);
+    else if (s.state === 'result' && s.asking) { await tap(page); await settle(page); }   // yes, still playing
+    else if (s.state === 'result' && s.stateT > 2.3) { await tap(page); await settle(page); }
+    else await page.waitForTimeout(10);
   }
 }
 // a restless fan: one random arrow held for 40 ms
