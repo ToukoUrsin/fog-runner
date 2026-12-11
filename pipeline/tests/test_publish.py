@@ -1,4 +1,5 @@
 """Tier rules and the featured pick in publish.py, on made-up level summaries (no GRID data)."""
+import json
 import pytest
 import publish
 
@@ -23,6 +24,20 @@ def test_chosen_levels_carry_their_tier_and_drop_the_rest():
                                     summary('trivial', 0.95), summary('impossible', 0.02)])
     assert [(c['id'], c['tier']) for c in chosen] == [('easy', 1), ('mid', 2), ('hard', 3)]
     assert chosen[0]['title'] == 'A vs B G1 12:34'
+
+def test_chosen_levels_carry_what_the_daily_pick_reads():
+    chosen = publish.choose_levels([summary('easy', 0.7)])
+    assert (chosen[0]['casual'], chosen[0]['arrival']) == (0.7, 10.0)
+
+def test_index_refresh_adds_the_daily_fields_and_keeps_the_rest(tmp_path):
+    (tmp_path / 'levels').mkdir()
+    (tmp_path / 'levels' / 'easy.json').write_text(json.dumps(summary('easy', 0.62)))
+    old = dict(levels=[dict(id='easy', tier=1, title='t', casual=0.7)], featured='g5', attract='g5')
+    (tmp_path / 'index.json').write_text(json.dumps(old))
+    publish.refresh_index(str(tmp_path))
+    index = json.loads((tmp_path / 'index.json').read_text())
+    assert index['levels'] == [dict(id='easy', tier=1, title='t', casual=0.62, arrival=10.0)]
+    assert (index['featured'], index['attract']) == ('g5', 'g5')
 
 def test_a_level_without_an_exact_start_oracle_win_is_never_chosen():
     assert publish.choose_levels([summary('lucky', 0.4, exact=False)]) == []

@@ -4,7 +4,7 @@
 
 Three short levels a run, then your initials on today's board; a whole run takes about two and a half minutes (median of 600 simulated casual sessions, `scripts/runlength.mjs`). Arrow keys, a gamepad or a touch screen. Made for a fan booth: readable from two metres, every screen leads back to the attract loop on its own, and a second monitor shows today's board live, with or without Wi-Fi.
 
-Scoring: reaching the goal pays 1,000 plus 20 a second left. Still unseen when the time runs out pays up to 600 for the closest you got plus 200 for staying unseen; seen pays half the distance points, so running straight into sight never beats stopping where you would have been seen. The server replays every signed run and scores it by the same rule.
+Scoring: reaching the goal pays 1,000 plus 20 a second left. Still unseen when the time runs out pays up to 600 for the closest you got plus 200 for staying unseen; seen pays half the distance points, so running straight into sight never beats stopping where you would have been seen. A close call pays 25 more: passing within 60 units outside an enemy player's sight and staying unseen for the next half second (or to the end of the level) shows "CLOSE!" beside the light, once per enemy and at most 5 a level. The result screen lists them as "Close calls: N". The server replays every signed run and scores it by the same rule.
 
 ## The featured level
 
@@ -17,7 +17,7 @@ Scoring: reaching the goal pays 1,000 plus 20 a second left. Still unseen when t
 3. **Proof.** Each finalist is searched with full knowledge of the future (every enemy's real path) for a route that reaches the goal unseen. A level ships only if such a route exists; the featured level's route starts exactly at the pro's position. When you are caught, the result screen draws that route in green: it existed.
 4. **Difficulty.** Casual, sharp and random bots play every level hundreds of times; their win rates set the tier. The casual bot steers toward the goal around the sight it can see, with heading noise and a quarter-second reaction delay; the sharp bot is the same with no noise or delay; the random bot wanders toward the goal. None of them knows where the enemies will walk next, so none is an upper bound, and the sharp bot is not always better (on the featured level it made 28% in 200 runs, no better than the casual bot's 28% in 400). The upper bound is the proven route, found with every enemy's real path known.
 
-The game ships 130 levels from 41 real series, each with its proven route: the featured real moment, which is always level 3, and a daily pool of 129 (tier 1: 40, tier 2: 40, tier 3: 49). Every number here comes from `scripts/measure.py` (output: `numbers.json`).
+The game ships 130 levels from 41 real series, each with its proven route: the featured real moment, which is always level 3, and a daily pool of 129 (tier 1: 40, tier 2: 40, tier 3: 49). Everyone plays the same three levels on a given day (`web/src/daily.ts`, shared by the game, the server and `scripts/runlength.mjs`): level 1 is always a quick tier-1 level, whose proven route arrives in 14 s or less and which the casual bot wins at least half the time, and it changes every day; level 2 is a tier-2 level drawn from the date; level 3 is the real moment. Every number here comes from `scripts/measure.py` (output: `numbers.json`).
 
 ## Proof that it works
 

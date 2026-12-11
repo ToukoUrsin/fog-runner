@@ -1,12 +1,12 @@
-import { LevelData, EventData, Run, Walk, FPS, RC, MAPN, UNSEEN_BONUS, downhill, wayPath } from './engine';
-import { W, H, COL, FONT, Cam, Box, Project, EdgeArrow, drawMap, drawWorld, drawBump, drawSlabOverlay, drawGoalArrow, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnTagSize } from './render';
+import { LevelData, EventData, Run, Walk, FPS, RC, MAPN, UNSEEN_BONUS, NEAR_POINTS, downhill, wayPath } from './engine';
+import { W, H, COL, FONT, Cam, Box, Project, EdgeArrow, drawMap, drawWorld, drawBump, drawClose, drawSlabOverlay, drawGoalArrow, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnTagSize } from './render';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, HUD_SMALLEST } from './hud';
 import { Slab, createSlab, PUCK_H } from './slab';
 import { sfx, unlock, startDrone, stopDrone } from './audio';
 import { Dir, PadInput, readPads } from './pad';
 import { Press, PressQueue, padPresses } from './presses';
 import { touchDirs, touchEnd, stickKnob, keepClear } from './touch';
-import { LEVELS_PER_RUN, pickLevels as pickDaily, today } from './daily';
+import { LEVELS_PER_RUN, pickLevels as pickDaily, today, DailyEntry } from './daily';
 import { Recorder } from './record';
 import { Bump, nextBump } from './bump';
 import { Route, replayRoute } from './route';
@@ -14,10 +14,10 @@ import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, merg
 import { cacheForOffline } from './offline';
 import { lesson, clockAt } from './lesson';
 import { startView, guarded, FrameWindow, backingScale, RES_STEPS, VIEW_KEY, GUARD_OFF_KEY } from './speed';
-import { introCam, followCam, blendCam, edgeArrow, vignetteStrength } from './guide';
+import { introCam, followCam, blendCam, playSpan, edgeArrow, vignetteStrength } from './guide';
 import { INTRO_S, FINAL_S, runLine, frameSeconds } from './session';
 
-type IndexEntry = { id: string; tier: number; title: string };
+type IndexEntry = DailyEntry & { title: string };
 type State = 'loading' | 'attract' | 'intro' | 'play' | 'result' | 'final' | 'initials' | 'unsigned' | 'board';
 
 const TEST = import.meta.env.VITE_TEST === '1';
@@ -59,6 +59,7 @@ let initials = ['A', 'A', 'A']; let initPos = 0; let initChanged = false;
 // the unseen route the level search found, drawn green on the result screen (see routeToShow)
 let shownRoute: { route: Route; label: string; legend: string } | null = null;
 let bump: Bump | null = null;   // the last time a wall stopped the light (see bump.ts)
+let closeAt = -1;   // the level time the last near miss was counted (engine.ts), -1 if none: "CLOSE!" shows from then
 let resultView: ResultView | null = null;   // the result panel, laid out once when the level ends
 let asking = false;   // the level ended with no move input after its first second: "Still playing?"
 let board: Entry[] = [];
@@ -184,7 +185,8 @@ function startLevel() {
   nudge = null;
   shownRoute = null;
   bump = null;
-  cam = introCam([run.x, run.y], run.L.goal, 0);
+  closeAt = -1;
+  cam = introCam([run.x, run.y], run.L.goal, 0, playSpan(session!.i, 0));
   acc = 0;
   go('intro');
 }
@@ -410,8 +412,10 @@ function update(dt: number) {
       const dx = (steer('r') ? 1 : 0) - (steer('l') ? 1 : 0), dy = (steer('u') ? 1 : 0) - (steer('d') ? 1 : 0);
       nudge = null;
       if ((dx || dy) && run.t >= MOVE_GRACE_S) touched = true;
+      const near = run.nearMisses.length;
       run.step(dx, dy);
       recorder.push(dx, dy);
+      if (run.nearMisses.length > near) { closeAt = run.t; sfx.close(); }
       const b = nextBump(bump, run.blocked, run.t, run.x, run.y, dx, dy);
       if (b) { bump = b; sfx.bump(); }
     }
@@ -434,8 +438,9 @@ function update(dt: number) {
     go('attract');
   }
   // camera (guide.ts): the intro frames the runner and the goal, then eases into the follow camera play keeps
-  if (state === 'intro') cam = introCam([run!.x, run!.y], run!.L.goal, stateT);
-  if (state === 'play') cam = blendCam(cam, followCam(run!.x, run!.y), 1 - Math.pow(0.02, dt));
+  // (level 1 opens closer and eases out to the usual span, playSpan)
+  if (state === 'intro') cam = introCam([run!.x, run!.y], run!.L.goal, stateT, playSpan(session!.i, 0));
+  if (state === 'play') cam = blendCam(cam, followCam(run!.x, run!.y, playSpan(session!.i, run!.t)), 1 - Math.pow(0.02, dt));
 }
 
 // ---------- the route that existed ----------
@@ -490,6 +495,7 @@ function layoutResult(r: Run, route: Route | null): ResultView {
   add(head, fitSize(g, head, TEXT_W, 60, 800), r.outcome!.kind === 'reached' ? COL.goal : COL.gold, 800, 64);
   add(sub, 30, COL.text, 600);
   add(pointsLine(r), 28, COL.gold);
+  if (r.moved) add(closeCallsLine(r), 28, COL.goal);
   if (shownRoute) add(shownRoute.label, 28, COL.goal);
   const teach = lesson(r, route);
   if (teach) add(teach, Math.max(LESSON_MIN, fitSize(g, teach, TEXT_W, 28)), COL.text);
@@ -508,13 +514,17 @@ function verdict(r: Run): [string, string] {
   if (o.kind === 'caught') return [`SEEN BY ${o.by.toUpperCase()}`, `You were seen at ${clockAt(L, o.t)}.` + real];
   return ["TIME'S UP", real.trim() || 'The clock ran out before you got there.'];
 }
-// what the points are for
+// what the points are for (near misses on their own line, closeCallsLine)
 function pointsLine(r: Run) {
-  const n = r.score();
   if (!r.moved) return '+0 points: the light never moved';
+  const n = r.outcomePoints(r.outcome!);
   const kind = r.outcome!.kind;
   if (kind === 'reached') return `+${n} points for the goal and the time left`;
   return kind === 'caught' ? `+${n} points: half the distance, as you were seen` : `+${n} points for the distance, plus ${UNSEEN_BONUS} unseen`;
+}
+function closeCallsLine(r: Run) {
+  const n = r.nearMisses.length;
+  return `Close calls: ${n}` + (n ? `   +${n * NEAR_POINTS} points` : '');
 }
 // the latest events that fit the room left, in order, and the game's end last; a long one wraps under its text
 function timeline(L: LevelData, room: number) {
@@ -690,6 +700,10 @@ function drawPlay() {
   }
   const m = nearestMargin(r);
   vignette(g, Math.max(0, Math.min(1, 1 - m / 900)), vignetteStrength(r.t));
+  if (closeAt >= 0) {
+    const [sx, sy] = slab ? onSlab(r.x, r.y, PUCK_H) : toScreen(cam, r.x, r.y);
+    drawClose(g, sx, sy, t - closeAt);
+  }
   if (arrow) drawGoalArrow(g, arrow);
   hudAt(0, 0, () => hudLevel(L, clockAt(L, r.t)));
   hudAt(W, 0, () => hudTime(L.dur - r.t, L.dur));

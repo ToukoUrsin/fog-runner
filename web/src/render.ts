@@ -328,6 +328,23 @@ export function drawBump(g: CanvasRenderingContext2D, c: Cam, b: Bump | null, t:
   g.beginPath(); g.arc(x, y, Math.max(14, 90 * s) + Math.max(26, 260 * s) * k, 0, Math.PI * 2); g.stroke();
 }
 
+// a near miss counted: "CLOSE!" beside the light at (sx, sy) on screen for CLOSE_S seconds, popping in, rising, then
+// fading out; age: seconds since it was counted
+export const CLOSE_S = 0.6;
+const CLOSE_FONT = 48;
+export function drawClose(g: CanvasRenderingContext2D, sx: number, sy: number, age: number) {
+  if (age < 0 || age >= CLOSE_S) return;
+  const k = age / CLOSE_S;
+  const size = Math.round(CLOSE_FONT * (1 + 0.3 * Math.max(0, 1 - k * 4)));
+  const x = sx + RUNNER_R + 18, y = sy - 10 - 24 * k;
+  g.globalAlpha = k < 0.6 ? 1 : (1 - k) / 0.4;
+  g.font = `800 ${size}px ${FONT.ui}`; g.textAlign = 'left'; g.textBaseline = 'middle';
+  g.lineJoin = 'round'; g.lineWidth = 8; g.strokeStyle = 'rgba(3,6,12,0.9)';
+  g.strokeText('CLOSE!', x, y);
+  g.fillStyle = COL.goal; g.fillText('CLOSE!', x, y);
+  g.globalAlpha = 1; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+}
+
 function drawFan(g: CanvasRenderingContext2D, c: Cam, run: Run, x: number, y: number, t: number) {
   const s = H / c.span;
   // trail

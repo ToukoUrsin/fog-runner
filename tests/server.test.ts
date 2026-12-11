@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { Run, Walk, LevelData, NWC } from '../web/src/engine.ts';
+import { Run, Walk, LevelData, NWC, RC, NEAR_POINTS } from '../web/src/engine.ts';
 import { Recorder, replay, MAX_INPUT_CHARS } from '../web/src/record.ts';
 import { pickLevels } from '../web/src/daily.ts';
 
@@ -46,13 +46,17 @@ const OPEN_WALK = new Uint8Array(NWC * NWC).fill(1);
 function openLevel(id: string): LevelData {
   return { id, start: [1000, 1000], goal: [3000, 1000], dur: 20, players: [], towers: [], events: [], oracle_path: null } as unknown as LevelData;
 }
-function writeLevels(webRoot: string) {
+// the open level with one enemy standing 30 units outside sight of the straight walk to the goal, halfway along it
+function nearLevel(id: string): LevelData {
+  return { ...openLevel(id), players: [{ name: 'Busio', team: 'enemy', fan: false, samples: [[0, 2000, 1000 + RC + 30]], alive: [] }] };
+}
+function writeLevels(webRoot: string, make = openLevel) {
   const data = path.join(webRoot, 'data');
   fs.mkdirSync(path.join(data, 'levels'), { recursive: true });
   const levels = IDS.map((id, i) => ({ id, tier: i + 1, title: id }));
   fs.writeFileSync(path.join(data, 'index.json'), JSON.stringify({ levels, featured: null, attract: IDS[0] }));
   fs.writeFileSync(path.join(data, 'walk.bin'), OPEN_WALK);
-  for (const id of IDS) fs.writeFileSync(path.join(data, 'levels', `${id}.json`), JSON.stringify(openLevel(id)));
+  for (const id of IDS) fs.writeFileSync(path.join(data, 'levels', `${id}.json`), JSON.stringify(make(id)));
 }
 // what the server should store for these inputs on the open levels
 const openScore = (inputs: string[]) => inputs.reduce((sum, s, i) => sum + replay(openLevel(IDS[i]), new Walk(OPEN_WALK), s).score(), 0);
@@ -64,7 +68,7 @@ const walked = (initials: string, frames: number, extra: Partial<RunBody> = {}) 
 const pts = (frames: number) => openScore(walked('', frames).inputs);
 
 // A web root with two files, the open levels, a secret next to it and a sibling folder whose name starts with the root's name.
-function makeSite(withLevels: boolean): { webRoot: string } {
+function makeSite(withLevels: boolean, make = openLevel): { webRoot: string } {
   const top = tempDir('site');
   const webRoot = path.join(top, 'web');
   fs.mkdirSync(webRoot);
@@ -75,7 +79,7 @@ function makeSite(withLevels: boolean): { webRoot: string } {
   fs.writeFileSync(path.join(top, 'secret.txt'), SECRET);
   fs.mkdirSync(path.join(top, 'web-private'));
   fs.writeFileSync(path.join(top, 'web-private', 'secret.txt'), SECRET);
-  if (withLevels) writeLevels(webRoot);
+  if (withLevels) writeLevels(webRoot, make);
   return { webRoot };
 }
 const SITE = makeSite(true);
@@ -338,6 +342,29 @@ describe('replayed scores', () => {
     const again = JSON.parse((await post(s, body)).body);
     expect(again).toEqual(first);
     expect(stored(dataDir).filter(e => e.initials === 'TWC')).toHaveLength(1);
+  });
+});
+
+describe('a replayed run with a near miss', () => {
+  let s: Server;
+  beforeAll(async () => { s = await startServer(tempDir('near'), NOON, makeSite(true, nearLevel).webRoot); });
+  afterAll(() => s.stop());
+
+  // as the game plays it: right held until the level ends, each engine frame recorded
+  function played(id: string): { live: Run; input: string } {
+    const live = new Run(nearLevel(id), new Walk(OPEN_WALK)), rec = new Recorder();
+    while (!live.outcome) { live.step(1, 0); rec.push(1, 0); }
+    return { live, input: rec.text() };
+  }
+
+  it('scores the same on the server as in the game, near miss points included', async () => {
+    const games = IDS.map(played);
+    for (const g of games) expect(g.live.nearMisses.map(n => n.name)).toEqual(['Busio']);
+    const inGame = games.reduce((sum, g) => sum + g.live.score(), 0);
+    expect(inGame).toBe(openScore([WIN, WIN, WIN]) + 3 * NEAR_POINTS);
+    const r = await post(s, run('NMS', games.map(g => g.input)));
+    expect(r.status).toBe(200);
+    expect(JSON.parse(r.body).score).toBe(inGame);
   });
 });
 

@@ -56,6 +56,8 @@ export const sfx = {
   reveal() { tone(196, 1.2, 'sine', 0.12); tone(294, 1.2, 'sine', 0.08, 0.05); },
   event() { tone(1175, 0.06, 'square', 0.05); },
   bump() { tone(140, 0.09, 'triangle', 0.14, 0, 90); noise(0.06, 0.12, 900); },
+  // a near miss counted: a short rising whoop
+  close() { tone(520, 0.16, 'triangle', 0.14, 0, 1040); tone(780, 0.12, 'sine', 0.08, 0.1, 1560); },
   // heartbeat: called every frame with the distance margin to the nearest sight edge (units, >0 = outside)
   danger(margin: number, dt: number) {
     if (!ctx) return;

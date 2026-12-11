@@ -261,6 +261,8 @@ for (const [width, height] of [[1366, 768], [1280, 720]]) {
       const r = await page.evaluate(() => (window as any).__fog.result());
       expect(r.lines.length).toBeGreaterThan(3);
       for (const l of r.lines) expect(l, 'no ellipsis').not.toContain('\u2026');
+      const near = await page.evaluate(() => { const run = (window as any).__fog.run(); return { moved: run.moved, n: run.nearMisses.length }; });
+      if (near.moved) expect(r.lines.some((l: string) => l.startsWith(`Close calls: ${near.n}`)), 'close calls listed').toBe(true);
       const [x0, y0, x1, y1] = r.box;
       expect(y1, 'the panel fits the screen').toBeLessThanOrEqual(1080);
       const under = r.gold.filter(([x, y]: number[]) => x >= x0 && x <= x1 && y >= y0 && y <= y1);

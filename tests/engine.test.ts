@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Run, Walk, Track, RC, NWC, LevelData, goalField, fieldAt, downhill, wayPath, PROGRESS_POINTS, UNSEEN_BONUS } from '../web/src/engine';
+import { Run, Walk, Track, RC, NWC, LevelData, PlayerData, goalField, fieldAt, downhill, wayPath, PROGRESS_POINTS, UNSEEN_BONUS, NEAR, NEAR_POINTS, NEAR_MAX } from '../web/src/engine';
 
 const DATA = path.join(__dirname, '..', 'web', 'public', 'data');
 const hasData = fs.existsSync(path.join(DATA, 'index.json')) && fs.existsSync(path.join(DATA, 'walk.bin'));
@@ -368,5 +368,71 @@ describe('scoring', () => {
     hold(stopped, 1, 0, frames - 1); hold(stopped, 0, 0, 30 * 60);
     expect(stopped.outcome?.kind).toBe('time');
     expect(caught.score()).toBeLessThan(stopped.score());
+  });
+});
+
+describe('near misses', () => {
+  const open = room();
+  // the light walks east along y = 5000 from x = 3000 (11.5 units a frame); an enemy standing at y = 5000 + RC + off
+  // is passed off units outside its sight edge, closest at its x
+  const stander = (name: string, x: number, off: number, alive: [number, boolean][] = []): PlayerData =>
+    ({ name, team: 'enemy', fan: false, samples: [[0, x, 5000 + RC + off]], alive });
+  const walkEast = (players: PlayerData[], goal: [number, number] = [7000, 5000], frames = 1000) => {
+    const L = level([3000, 5000], goal, 60);
+    L.players = players;
+    const r = new Run(L, open);
+    hold(r, 1, 0, frames);
+    return r;
+  };
+
+  it('a pass within 60 units outside an enemy sight that stays unseen 0.5 s counts once and adds 25 points', () => {
+    const r = walkEast([stander('Busio', 5000, 30)]);
+    expect(r.outcome?.kind).toBe('reached');
+    expect(r.nearMisses.map(n => n.name)).toEqual(['Busio']);
+    const [n] = r.nearMisses;
+    expect(n.t).toBeGreaterThan(4.5); expect(n.t).toBeLessThan(5.5);      // the pass, near x = 4730
+    expect(r.score()).toBe(r.outcomePoints(r.outcome!) + NEAR_POINTS);
+  });
+
+  it('a pass farther out, or by a dead enemy, does not count', () => {
+    expect(walkEast([stander('Far', 5000, NEAR + 10)]).nearMisses).toEqual([]);
+    expect(walkEast([stander('Dead', 5000, 30, [[0, false]])]).nearMisses).toEqual([]);
+  });
+
+  it('a pass seen within the next 0.5 s does not count', () => {
+    // Eye on the path sees the light from x 4850, eight frames after the pass by Busio begins (x 4732)
+    const r = walkEast([stander('Busio', 5000, 30), { name: 'Eye', team: 'enemy', fan: false, samples: [[0, 6000, 5000]], alive: [] }]);
+    expect(r.outcome?.kind).toBe('caught');
+    expect(r.nearMisses).toEqual([]);
+    expect(r.score()).toBe(Math.round(PROGRESS_POINTS * r.progress() / 2));
+  });
+
+  it('a caught run keeps the near misses counted before it was seen', () => {
+    const r = walkEast([stander('Busio', 4000, 30), { name: 'Eye', team: 'enemy', fan: false, samples: [[0, 7000, 5000]], alive: [] }]);
+    expect(r.outcome?.kind).toBe('caught');
+    expect(r.nearMisses.map(n => n.name)).toEqual(['Busio']);
+    expect(r.score()).toBe(Math.round(PROGRESS_POINTS * r.progress() / 2) + NEAR_POINTS);
+  });
+
+  it('each enemy counts once per level, however often it is passed', () => {
+    const L = level([3000, 5000], [7500, 2500], 60);
+    L.players = [stander('Busio', 4500, 30)];
+    const r = new Run(L, open);
+    for (const dx of [1, -1, 1]) hold(r, dx, 0, 200);       // past it, back, past it again
+    expect(r.outcome).toBeNull();
+    expect(r.nearMisses.length).toBe(1);
+  });
+
+  it('at most 5 per level', () => {
+    const r = walkEast([3600, 4200, 4800, 5400, 6000, 6600, 7200].map((x, i) => stander(`E${i}`, x, 30)), [7800, 5000]);
+    expect(r.outcome?.kind).toBe('reached');
+    expect(r.nearMisses.map(n => n.name)).toEqual(['E0', 'E1', 'E2', 'E3', 'E4']);
+    expect(r.score()).toBe(r.outcomePoints(r.outcome!) + NEAR_MAX * NEAR_POINTS);
+  });
+
+  it('a pass the level ends on, unseen, counts even before 0.5 s', () => {
+    const r = walkEast([stander('Busio', 6900, 30)]);      // the goal ring is reached about 6 frames into the pass
+    expect(r.outcome?.kind).toBe('reached');
+    expect(r.nearMisses.map(n => n.name)).toEqual(['Busio']);
   });
 });

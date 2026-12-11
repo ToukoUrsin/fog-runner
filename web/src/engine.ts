@@ -16,6 +16,10 @@ export const LOOK = 8;         // steps of open floor compared on each side when
 export const AROUND = 35;      // steps looked across, on each side, for a way past an obstacle (4 walk cells)
 export const PROGRESS_POINTS = 600;   // the whole way from the start to the goal, unseen
 export const UNSEEN_BONUS = 200;      // still unseen when the time runs out
+export const NEAR = 60;               // a near miss: within this far outside an enemy player's sight edge
+export const NEAR_HOLD = 15;          // engine frames (0.5 s) the light must then stay unseen for it to count
+export const NEAR_POINTS = 25;        // per near miss
+export const NEAR_MAX = 5;            // near misses counted per level
 
 export interface Sample { t: number; x: number; y: number }
 export interface PlayerData { name: string; team: 'ally' | 'enemy'; fan: boolean; samples: [number, number, number][]; alive: [number, boolean][] }
@@ -302,6 +306,8 @@ function openFloorUpTo(walk: Walk, x: number, y: number, d: Vec, most: number): 
 }
 
 export type Outcome = { kind: 'reached'; t: number } | { kind: 'caught'; t: number; by: string; x: number; y: number } | { kind: 'time'; t: number };
+// one enemy player passed close: t is the time of the pass, k the enemy's index in Run.enemies
+export type NearMiss = { k: number; name: string; t: number; frame: number };
 
 export class Run {
   t = 0;               // seconds since the level started
@@ -318,6 +324,8 @@ export class Run {
   blocked = false;     // this frame an arrow was held and the light could not move at all
   across: Vec = [0, 0]; // the step across slide() took last frame to go around an obstacle; [0, 0] after the arrows change
   arrows: Vec = [0, 0];
+  nearMisses: NearMiss[] = [];   // counted: passed close and stayed unseen NEAR_HOLD frames (or to an unseen end)
+  nearPending: NearMiss[] = [];  // passed close, not yet held long enough
   L: LevelData;
   walk: Walk;
   field: Field;        // the walking distance to this level's goal (goalField)
@@ -364,8 +372,25 @@ export class Run {
     this.best = Math.min(this.best, this.goalDist());
     const by = this.seenBy(this.x, this.y, this.t);
     if (by) { this.outcome = { kind: 'caught', t: this.t, by, x: this.x, y: this.y }; return; }
-    if (this.goalDist() < GOALR) { this.outcome = { kind: 'reached', t: this.t }; return; }
-    if (this.t >= this.L.dur) this.outcome = { kind: 'time', t: this.t };
+    this.noteNearMisses();
+    if (this.goalDist() < GOALR) this.outcome = { kind: 'reached', t: this.t };
+    else if (this.t >= this.L.dur) this.outcome = { kind: 'time', t: this.t };
+    this.countNearMisses(this.outcome !== null);
+  }
+  // the first pass of each live enemy player within NEAR outside its sight edge (this frame is unseen)
+  noteNearMisses() {
+    this.enemies.forEach((e, k) => {
+      if (this.nearMisses.some(n => n.k === k) || this.nearPending.some(n => n.k === k) || !e.tr.isAlive(this.t)) return;
+      const [ex, ey] = e.tr.at(this.t);
+      const d = Math.hypot(this.x - ex, this.y - ey);
+      if (d >= RC && d < RC + NEAR) this.nearPending.push({ k, name: e.name, t: this.t, frame: this.frame });
+    });
+  }
+  // a pass counts once the light has stayed unseen NEAR_HOLD frames since, or the level ended unseen; at most NEAR_MAX
+  countNearMisses(endedUnseen: boolean) {
+    const due = this.nearPending.filter(n => endedUnseen || this.frame - n.frame >= NEAR_HOLD);
+    this.nearPending = this.nearPending.filter(n => !due.includes(n));
+    for (const n of due) if (this.nearMisses.length < NEAR_MAX) this.nearMisses.push(n);
   }
   // progress 0..1 toward the goal from the start
   progress() {
@@ -373,10 +398,14 @@ export class Run {
     return Math.max(0, Math.min(1, 1 - this.best / d0));
   }
   // a light that never left its start scores nothing; out of time pays for the closest it got plus a bonus for staying
-  // unseen, caught only half of that progress, so a run that is seen never beats stopping unseen where it was seen
+  // unseen, caught only half of that progress, so a run that is seen never beats stopping unseen where it was seen;
+  // each counted near miss adds NEAR_POINTS on top (a caught run keeps those counted before it was seen)
   score(): number {
     const o = this.outcome;
     if (!o || !this.moved) return 0;
+    return this.outcomePoints(o) + NEAR_POINTS * this.nearMisses.length;
+  }
+  outcomePoints(o: Outcome): number {
     if (o.kind === 'reached') return 1000 + Math.round((this.L.dur - o.t) * 20);
     const points = PROGRESS_POINTS * this.progress();
     return o.kind === 'caught' ? Math.round(points / 2) : Math.round(points) + UNSEEN_BONUS;
