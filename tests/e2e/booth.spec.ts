@@ -11,6 +11,10 @@ async function waitState(page: Page, s: string, ms = 120000) {
   await page.waitForFunction(x => (window as any).__fog?.state().state === x, s, { timeout: ms });
 }
 async function tap(page: Page, key = 'ArrowRight') { await page.keyboard.down(key); await page.keyboard.up(key); }
+// the game answers presses on its next frame: wait two frames so every key already sent has been acted on
+async function settle(page: Page) {
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+}
 // staff combo: hold Shift, press R twice, optionally keep the second R held
 async function operatorCombo(page: Page, holdMs = 0) {
   await page.keyboard.down('Shift');
@@ -40,6 +44,7 @@ async function playLevels(page: Page, i: number) {
       await page.waitForTimeout(40);
     }
     if (held) await page.keyboard.up(held);
+    await settle(page);   // the last arrow may still be waiting for its frame: read the state it leads to
     // at 10x the restless fan's last arrow can land 0.8 s of game time into the result screen and move on, as a real press would
     await page.waitForFunction(() => ['result', 'intro', 'final'].includes((window as any).__fog.state().state));
     if ((await st(page)).state === 'result') {
