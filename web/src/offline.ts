@@ -7,9 +7,10 @@ export function cacheForOffline(extra: string[] = []) {
     .then(reg => reg.active?.postMessage({ cache: loadedUrls(extra) }))
     .catch(() => { /* no worker: the game still runs online */ });
 }
-// the first visit loads before the worker runs, so tell it what was loaded
+// the first visit loads before the worker runs, so tell it what was loaded; the page without its query string
+// (?view=flat), which is how the worker keeps pages
 function loadedUrls(extra: string[]): string[] {
-  const page = location.href.split('#')[0];
+  const page = location.origin + location.pathname;
   const loaded = performance.getEntriesByType('resource').map(e => e.name);
   return [page, ...loaded, ...extra.map(u => new URL(u, page).href)];
 }
