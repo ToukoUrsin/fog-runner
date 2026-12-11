@@ -40,11 +40,14 @@ async function playLevels(page: Page, i: number) {
       await page.waitForTimeout(40);
     }
     if (held) await page.keyboard.up(held);
-    await waitState(page, 'result');
-    // the fan pressed to start the level, so one press moves on even when the light was seen before it moved
-    expect((await st(page)).asking, 'a fan who started the level is not asked whether still playing').toBe(false);
-    await page.waitForFunction(() => (window as any).__fog.state().stateT > 2.3);
-    await tap(page);
+    // at 10x the restless fan's last arrow can land 0.8 s of game time into the result screen and move on, as a real press would
+    await page.waitForFunction(() => ['result', 'intro', 'final'].includes((window as any).__fog.state().state));
+    if ((await st(page)).state === 'result') {
+      // the fan pressed to start the level, so one press moves on even when the light was seen before it moved
+      expect((await st(page)).asking, 'a fan who started the level is not asked whether still playing').toBe(false);
+      await page.waitForFunction(() => (window as any).__fog.state().stateT > 2.3);
+      await tap(page);
+    }
     if (lvl < 2) await waitState(page, 'intro');
   }
   await waitState(page, 'final');
