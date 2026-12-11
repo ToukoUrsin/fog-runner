@@ -64,6 +64,7 @@ let lastRank = 0;
 const keys = new Set<Dir>();
 let sessions = 0;
 let touched = false;   // any key, button or finger during the current level, its intro included
+let nudge: Dir | null = null;   // the arrow that cut the intro short: the light's first step goes that way
 
 // ---------- data ----------
 async function loadLevel(id: string): Promise<LevelData> {
@@ -148,6 +149,7 @@ function startLevel() {
   run = new Run(session!.levels[session!.i], walk);
   recorder = new Recorder();
   touched = false;
+  nudge = null;
   shownRoute = null;
   bump = null;
   cam = introCam([run.x, run.y], run.L.goal, 0);
@@ -188,7 +190,7 @@ function act(k: Press) {
   idleT = 0;
   if (state === 'intro' || state === 'play') touched = true;   // a fan who presses to start a level is there
   if (state === 'attract') { sfx.blip(); newSession(); return; }
-  if (state === 'intro' && stateT > 0.6) { go('play'); return; }
+  if (state === 'intro') { startNow(k); return; }
   if (state === 'result') { resultPress(); return; }
   if (state === 'final' && stateT > 1.2) { go('initials'); return; }
   if (state === 'initials') {
@@ -200,6 +202,11 @@ function act(k: Press) {
     return;
   }
   if (state === 'board' && stateT > 1.5) { go('attract'); }
+}
+// a press on the intro card starts the level at once; an arrow also moves the light, however short the tap
+function startNow(k: Press) {
+  nudge = k === 'a' ? null : k;
+  go('play');
 }
 function release(code: string) { const k = DIRK[code]; if (k) keys.delete(k); }
 window.addEventListener('keydown', e => {
@@ -237,7 +244,7 @@ function touchStart(e: TouchEvent) {
   if (finger) return;
   const t = e.changedTouches[0];
   finger = { id: t.identifier, x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY, farthest: 0 };
-  if (state === 'play') queuePress('a');
+  if (state === 'intro' || state === 'play') queuePress('a');   // a finger down starts the level and steers at once
 }
 function fingerOffset(e: TouchEvent): [number, number] | null {
   const t = [...e.changedTouches].find(c => c.identifier === finger?.id);
@@ -268,6 +275,7 @@ cv.addEventListener('touchend', touchFinish, { passive: false });
 cv.addEventListener('touchcancel', touchCancel);
 
 function held(k: Dir) { return keys.has(k) || pad.dirs.has(k) || fingerDirs.has(k); }
+function steer(k: Dir) { return held(k) || nudge === k; }
 function cue(keyWords: string, padText: string, touchText: string) { return words === 'touch' ? touchText : words === 'pad' ? padText : keyWords; }
 
 // ---------- operator keys (staff only, hidden) ----------
@@ -358,7 +366,8 @@ function update(dt: number) {
     acc += dt;
     while (acc >= 1 / FPS && !run.outcome) {
       acc -= 1 / FPS;
-      const dx = (held('r') ? 1 : 0) - (held('l') ? 1 : 0), dy = (held('u') ? 1 : 0) - (held('d') ? 1 : 0);
+      const dx = (steer('r') ? 1 : 0) - (steer('l') ? 1 : 0), dy = (steer('u') ? 1 : 0) - (steer('d') ? 1 : 0);
+      nudge = null;
       if (dx || dy) touched = true;
       run.step(dx, dy);
       recorder.push(dx, dy);
