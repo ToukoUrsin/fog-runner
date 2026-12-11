@@ -55,6 +55,16 @@ function offlineBoard(): Entry[] {
   const since = localBoard().filter(e => (e.at ?? 0) > (seen.at ?? 0));
   return [...seen.scores, ...since].sort(byScore).slice(0, 10);
 }
+// the board the moment a run is signed: the row in its place, before the server has answered
+export function withRow(list: Entry[], row: Entry): Entry[] {
+  return [...list, row].sort(byScore);
+}
+// the server's board once it answers, keeping the signed row until the server lists it (still in flight, or offline)
+export function mergeSigned(server: Entry[], row: Entry): Entry[] {
+  const listed = server.some(e => e.initials === row.initials && e.score === row.score);
+  return listed ? server : withRow(server, row);
+}
+
 // the operator's clear: this device's copies only
 export function clearDeviceBoard() {
   localStorage.removeItem(localKey());

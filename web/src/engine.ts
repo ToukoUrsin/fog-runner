@@ -14,6 +14,8 @@ export const WC = 100;         // walk-mask cell
 export const NWC = 150;
 export const LOOK = 8;         // steps of open floor compared on each side when a wall turns the light
 export const AROUND = 35;      // steps looked across, on each side, for a way past an obstacle (4 walk cells)
+export const PROGRESS_POINTS = 600;   // the whole way from the start to the goal, unseen
+export const UNSEEN_BONUS = 200;      // still unseen when the time runs out
 
 export interface Sample { t: number; x: number; y: number }
 export interface PlayerData { name: string; team: 'ally' | 'enemy'; fan: boolean; samples: [number, number, number][]; alive: [number, boolean][] }
@@ -370,11 +372,13 @@ export class Run {
     const d0 = Math.hypot(this.L.start[0] - this.L.goal[0], this.L.start[1] - this.L.goal[1]);
     return Math.max(0, Math.min(1, 1 - this.best / d0));
   }
-  // a light that never left its start scores nothing; caught or out of time pays for the closest it got
+  // a light that never left its start scores nothing; out of time pays for the closest it got plus a bonus for staying
+  // unseen, caught only half of that progress, so a run that is seen never beats stopping unseen where it was seen
   score(): number {
     const o = this.outcome;
     if (!o || !this.moved) return 0;
     if (o.kind === 'reached') return 1000 + Math.round((this.L.dur - o.t) * 20);
-    return Math.round(600 * this.progress());
+    const points = PROGRESS_POINTS * this.progress();
+    return o.kind === 'caught' ? Math.round(points / 2) : Math.round(points) + UNSEEN_BONUS;
   }
 }

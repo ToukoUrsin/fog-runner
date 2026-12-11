@@ -1,21 +1,21 @@
-import { LevelData, EventData, Run, Walk, FPS, RC, MAPN, downhill, wayPath } from './engine';
-import { W, H, COL, FONT, Cam, Box, Project, EdgeArrow, drawMap, drawWorld, drawBump, drawSlabOverlay, drawGoalArrow, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels } from './render';
+import { LevelData, EventData, Run, Walk, FPS, RC, MAPN, UNSEEN_BONUS, downhill, wayPath } from './engine';
+import { W, H, COL, FONT, Cam, Box, Project, EdgeArrow, drawMap, drawWorld, drawBump, drawSlabOverlay, drawGoalArrow, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnTagSize } from './render';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, HUD_SMALLEST } from './hud';
 import { Slab, createSlab, PUCK_H } from './slab';
 import { sfx, unlock, startDrone, stopDrone } from './audio';
 import { Dir, PadInput, readPads } from './pad';
 import { Press, PressQueue, padPresses } from './presses';
-import { touchDirs, touchEnd, stickKnob } from './touch';
+import { touchDirs, touchEnd, stickKnob, keepClear } from './touch';
 import { LEVELS_PER_RUN, pickLevels as pickDaily, today } from './daily';
 import { Recorder } from './record';
 import { Bump, nextBump } from './bump';
 import { Route, replayRoute } from './route';
-import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard } from './scores';
+import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, mergeSigned } from './scores';
 import { cacheForOffline } from './offline';
 import { lesson, clockAt } from './lesson';
-import { startView, guarded, verdict as speedVerdict, VIEW_KEY } from './speed';
+import { startView, guarded, FrameWindow, backingScale, RES_STEPS, VIEW_KEY, GUARD_OFF_KEY } from './speed';
 import { introCam, followCam, blendCam, edgeArrow, vignetteStrength } from './guide';
-import { INTRO_S, FINAL_S, runLine } from './session';
+import { INTRO_S, FINAL_S, runLine, frameSeconds } from './session';
 
 type IndexEntry = { id: string; tier: number; title: string };
 type State = 'loading' | 'attract' | 'intro' | 'play' | 'result' | 'final' | 'initials' | 'unsigned' | 'board';
@@ -25,12 +25,15 @@ const cv = document.getElementById('c') as HTMLCanvasElement;
 const g = cv.getContext('2d')!;
 // The slab view (slab.ts) draws attract, intro, play and result in 3D under #c; ?view=flat, a device the speed guard
 // found too slow (speed.ts, remembered in localStorage) or no WebGL2 keeps the 2D drawing. The Playwright flat project
-// sets the same localStorage key, so it needs no URL. The test build runs no guard: its software WebGL is slow on purpose.
+// sets the same localStorage key, so it needs no URL. The test build runs the guard as the booth does, unless a test
+// asks it not to act (GUARD_OFF_KEY, as the Playwright projects do: their software WebGL is slow on purpose).
 const slabCv = document.getElementById('slab') as HTMLCanvasElement;
 const VIEW = new URLSearchParams(location.search).get('view');
 const FLAT = startView(VIEW, localStorage.getItem(VIEW_KEY)) === 'flat';
-const GUARD = !TEST && guarded(VIEW);
-let slabFrames: number[] | null = null;   // the slab's frame times (ms) until the guard's verdict
+const VIEW_GUARD = guarded(VIEW);   // the guard may switch the slab to flat; the flat view's resolution steps always apply
+let watching = !(TEST && localStorage.getItem(GUARD_OFF_KEY) === 'off');
+const frames = new FrameWindow();   // the frame times (ms) of the last second of attract and play, guard acting or not
+let resStep = 0;                    // the flat view's resolution step (speed.ts RES_STEPS)
 const SLAB_TILT = Math.PI / 6;   // play and intro: 30 degrees from straight down
 const ORBIT = Math.PI * 2 / 150;  // attract: one slow turn every 150 s
 let slab: Slab | null = null;
@@ -57,37 +60,49 @@ let initials = ['A', 'A', 'A']; let initPos = 0; let initChanged = false;
 let shownRoute: { route: Route; label: string; legend: string } | null = null;
 let bump: Bump | null = null;   // the last time a wall stopped the light (see bump.ts)
 let resultView: ResultView | null = null;   // the result panel, laid out once when the level ends
-let asking = false;   // the level ended with no input at all: "Still playing?"
+let asking = false;   // the level ended with no move input after its first second: "Still playing?"
 let board: Entry[] = [];
 let boardOffline = false;   // the server did not answer: the last board it gave, kept on this device
 let lastRank = 0;
 const keys = new Set<Dir>();
 let sessions = 0;
-let touched = false;   // any key, button or finger during play, or an arrow that moved the light
+// a fan is there: an arrow, stick or finger moved the light after the level's first MOVE_GRACE_S seconds (the press
+// that starts or skips the intro, and a key still held from it, are not play)
+let touched = false;
+const MOVE_GRACE_S = 1;
 let nudge: Dir | null = null;   // the arrow that cut the intro short: the light's first step goes that way
 
 // ---------- data ----------
-async function loadLevel(id: string): Promise<LevelData> {
-  if (cache.has(id)) return cache.get(id)!;
-  const L = await (await fetch(`data/levels/${id}.json`)).json();
+const loading = new Map<string, Promise<LevelData>>();   // one request per level, however many ask for it
+function loadLevel(id: string): Promise<LevelData> {
+  if (!loading.has(id)) loading.set(id, fetchLevel(id));
+  return loading.get(id)!;
+}
+// ahead of need: a failed fetch is tried again when the level is needed
+function prefetch(id: string) { loadLevel(id).catch(() => {}); }
+async function fetchLevel(id: string): Promise<LevelData> {
+  const r = await fetch(`data/levels/${id}.json`);
+  const L = r.ok ? await r.json().catch(() => null) : null;
+  if (!L) { loading.delete(id); throw new Error(`level ${id}: ${r.status}`); }
   cache.set(id, L);
   return L;
 }
+// first load: the index, the walk grid, the map, the attract level and today's three, nothing more; the attract screen
+// shows as soon as its level is in (the board follows from go('attract')). The other levels load only on a staff key.
 async function boot() {
-  const [ix, wb] = await Promise.all([fetch('data/index.json').then(r => r.json()), fetch('data/walk.bin').then(r => r.arrayBuffer())]);
+  const img = new Image(); img.src = 'data/map.png';
+  const [ix, wb] = await Promise.all([fetch('data/index.json').then(r => r.json()), fetch('data/walk.bin').then(r => r.arrayBuffer()), img.decode()]);
   index = ix.levels;
   featured = ix.featured ?? null;
   walk = new Walk(new Uint8Array(wb));
   setWalls(walk.m);
-  const img = new Image(); img.src = 'data/map.png';
-  await img.decode(); setMap(img);
+  setMap(img);
   startSlab();
-  await Promise.all([document.fonts.load('600 20px "Inter"'), document.fonts.load('700 20px "Inter"'), document.fonts.load('500 20px "Plex Mono"')]).catch(() => {});
   const att = index.find(l => l.id === ix.attract) || index[0];
-  attractRun = new Run(await loadLevel(slab && featured ? featured : att.id), walk);   // the slab orbits the featured level
-  for (const l of index) loadLevel(l.id);   // warm the cache
-  if (featured) loadLevel(featured);
-  await fetchBoard();
+  const first = loadLevel(slab && featured ? featured : att.id);   // the slab orbits the featured level
+  for (const id of pickLevels()) prefetch(id);
+  await Promise.all([document.fonts.load('600 20px "Inter"'), document.fonts.load('700 20px "Inter"'), document.fonts.load('500 20px "Plex Mono"')]).catch(() => {});
+  attractRun = new Run(await first, walk);
   keepSending();
   if (import.meta.env.PROD && !TEST) keepForOffline();
   go('attract');
@@ -101,23 +116,30 @@ function startSlab() {
   if (!slab) return;
   slabCv.style.display = 'block';
   cv.style.background = 'transparent';
-  if (GUARD) slabFrames = [];
   fit();
 }
-// the speed guard: the slab's frames in attract and play until a verdict; too slow, and the flat view takes over
+// the speed guard, for as long as the booth runs: whenever the last seconds of attract and play were too slow, the flat
+// view takes over from the slab, and a slow flat view draws at the next lower resolution
 function watchSpeed(ms: number) {
-  if (!slab || !slabFrames || (state !== 'attract' && state !== 'play')) return;
-  slabFrames.push(ms);
-  const v = speedVerdict(slabFrames);
-  if (v) slabFrames = null;
-  if (v === 'slow') goFlat();
+  if (state !== 'attract' && state !== 'play') return;
+  if (frames.push(ms) === 'slow') slowDown();
 }
+// too slow: the flat view, or the flat view's next lower resolution
+function slowDown() {
+  if (!watching || (slab && !VIEW_GUARD)) return;
+  frames.clear();
+  if (slab) goFlat();
+  else if (resStep < RES_STEPS.length - 1) { resStep++; fit(); }
+}
+// mid-session too: from this frame on every screen draws flat (each checks `slab`). The slab is dropped before its
+// GPU memory is freed, so a context that fails to close cannot leave the game half on a dead slab.
 function goFlat() {
   localStorage.setItem(VIEW_KEY, 'flat');
-  slab!.dispose();
+  const old = slab!;
   slab = null;
   slabCv.style.display = 'none';
   cv.style.background = '';
+  try { old.dispose(); } catch { /* the flat view has taken over; the canvas is hidden either way */ }
 }
 
 // ---------- leaderboard (server, with a local fallback so a booth works offline; see scores.ts) ----------
@@ -125,9 +147,19 @@ async function fetchBoard() {
   const b = await loadBoard();
   board = b.scores; boardOffline = b.offline;
 }
+// the signed row shows at once; the server's board, when it answers, is merged around it
 async function submitScore(ini: string, score: number) {
+  const row: Entry = { initials: ini, score };
+  showBoard(withRow(board, row), row);
   await signRun({ initials: ini, levels: session!.ids, inputs: session!.inputs }, score);
-  await fetchBoard();
+  const b = await loadBoard();
+  boardOffline = b.offline;
+  if (state === 'board') showBoard(mergeSigned(b.scores, row), row);
+  else board = b.scores;
+}
+function showBoard(list: Entry[], row: Entry) {
+  board = list;
+  lastRank = list.findIndex(b => b.initials === row.initials && b.score === row.score) + 1;
 }
 
 // the service worker keeps the game and today's level files; the test build starts it only when a test asks (offline)
@@ -188,9 +220,6 @@ function actOnPresses() { for (const p of presses.take()) act(p); }
 // one press from any device; 'a' is the pad's A button or a tap, which only counts where a screen just needs a press
 function act(k: Press) {
   idleT = 0;
-  // only input during play shows a fan is there: a press that just cuts the intro short is not enough (an arrow there
-  // also moves the light, which counts in update)
-  if (state === 'play') touched = true;
   if (state === 'attract') { sfx.blip(); newSession(); return; }
   if (state === 'intro') { startNow(k); return; }
   if (state === 'result') { resultPress(); return; }
@@ -215,6 +244,7 @@ window.addEventListener('keydown', e => {
   if (DIRK[e.code]) e.preventDefault();
   if (e.repeat) return;
   if (e.code === 'KeyR' && e.shiftKey) operatorR(performance.now());
+  else if (e.code === 'KeyL' && e.shiftKey) loadAllLevels();
   else if (DIRK[e.code]) press(e.code);
   else if (asking) queuePress('a');   // "Still playing? Press any key": any key at all
 });
@@ -287,6 +317,7 @@ function cue(keyWords: string, padText: string, touchText: string) { return word
 // Shift+R twice within a second: back to the attract loop from any screen.
 // The same combo on the attract screen, kept held for three seconds: clear today's board on this device.
 // Only the local fallback board is cleared; the server board is never touched from the browser.
+// Shift+L: fetch every level file (the first load fetches only today's).
 const OP_DOUBLE_MS = 1000;
 const OP_HOLD_MS = 3000;
 let opLastR = -Infinity;
@@ -313,6 +344,11 @@ function operatorRelease() {
   clearTimeout(opHold); opHold = undefined;
   notice = null;
 }
+// Shift+L: fetch every level, not only today's (a staff check of the whole set; the booth never needs it)
+function loadAllLevels() {
+  for (const l of index) prefetch(l.id);
+  showNotice(`Loading all ${index.length} levels`);
+}
 function clearLocalBoard() {
   opHold = undefined;
   clearDeviceBoard();
@@ -335,11 +371,8 @@ guardBack();
 
 // leaves the initials screen at once, so a second press or the countdown can never sign twice
 async function finish(ini: string) {
-  const sc = total();
-  lastRank = 0;
   go('board');
-  await submitScore(ini, sc);
-  lastRank = board.findIndex(b => b.initials === ini && b.score === sc) + 1;
+  await submitScore(ini, total());
 }
 // the countdown ran out: keep the run if the fan picked any letter, else let it go
 function signOrLetGo() {
@@ -356,13 +389,16 @@ function next() {
 let last = performance.now();
 let speed = 1;   // test builds may run the clock faster
 let manual = false;   // film capture: the host steps the clock frame by frame
+let busyMs = 0;       // test builds: a slow device, this many ms of busy work every frame
 function frame(now: number) {
+  if (busyMs) spin(busyMs);
   const ms = now - last;
-  let dt = Math.min(0.1, ms / 1000); last = now;
+  last = now;
   actOnPresses();
-  if (!manual) { watchSpeed(ms); update(dt * speed); draw(); }
+  if (!manual) { watchSpeed(ms); update(frameSeconds(ms, speed)); draw(); }
   requestAnimationFrame(frame);
 }
+function spin(ms: number) { const end = performance.now() + ms; while (performance.now() < end); }
 function update(dt: number) {
   stateT += dt; idleT += dt;
   if (state === 'attract' && attractRun) { attractRun.t = (attractRun.t + dt) % attractRun.L.dur; }
@@ -373,7 +409,7 @@ function update(dt: number) {
       acc -= 1 / FPS;
       const dx = (steer('r') ? 1 : 0) - (steer('l') ? 1 : 0), dy = (steer('u') ? 1 : 0) - (steer('d') ? 1 : 0);
       nudge = null;
-      if (dx || dy) touched = true;
+      if ((dx || dy) && run.t >= MOVE_GRACE_S) touched = true;
       run.step(dx, dy);
       recorder.push(dx, dy);
       const b = nextBump(bump, run.blocked, run.t, run.x, run.y, dx, dy);
@@ -435,7 +471,7 @@ function showResult(r: Run) {
   go('result');
   cam = fitResult(r, resultView.box);
   slab?.setPaths({ gold: goldPath(r), white: realPath(r), green: shownRoute?.route.pts ?? null, span: cam.span });
-  asking = !touched;
+  asking = !touched && r.outcome!.t >= MOVE_GRACE_S;   // over inside its first second: no time to have moved
 }
 function resultPress() {
   if (asking) { asking = false; stateT = RESULT_READY_S; sfx.blip(); return; }   // the run goes on where it was
@@ -476,7 +512,9 @@ function verdict(r: Run): [string, string] {
 function pointsLine(r: Run) {
   const n = r.score();
   if (!r.moved) return '+0 points: the light never moved';
-  return r.outcome!.kind === 'reached' ? `+${n} points for the goal and the time left` : `+${n} points for the distance you covered`;
+  const kind = r.outcome!.kind;
+  if (kind === 'reached') return `+${n} points for the goal and the time left`;
+  return kind === 'caught' ? `+${n} points: half the distance, as you were seen` : `+${n} points for the distance, plus ${UNSEEN_BONUS} unseen`;
 }
 // the latest events that fit the room left, in order, and the game's end last; a long one wraps under its text
 function timeline(L: LevelData, room: number) {
@@ -658,7 +696,7 @@ function drawPlay() {
   hudAt(W / 2, H, () => text(g, `Reach the ${goalLabel(L)} unseen`, W / 2, 1052, 34, COL.goal, 800, 'center'), goalLift());
   hudAt(W, H, () => text(g, `LEVEL ${session!.i + 1}/${LEVELS_PER_RUN}   SCORE ${total()}`, W - 40, 1052, 26, COL.dim, 700, 'right', FONT.mono));
   if (hudMini) hudAt(0, H, () => minimap(g, r, t, r.x, r.y, MINI.x, MINI.y, MINI.size, hudLegend, wayPath(r.field, r.x, r.y)));
-  if (finger) drawStick(finger);
+  if (finger) drawStick(stickView(finger));
 }
 function hudTime(timeLeft: number, dur: number) {
   const left = Math.max(0, timeLeft);
@@ -668,17 +706,25 @@ function hudTime(timeLeft: number, dur: number) {
   g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(W - 330, 176, 302, 8);
   g.fillStyle = left < 10 ? COL.enemy : COL.goal; g.fillRect(W - 330, 176, 302 * left / dur, 8);
 }
-// the virtual stick under a steering finger: a ring where it went down, a knob under it (held on the ring)
-const STICK_RING = 110, STICK_KNOB = 46;
-function drawStick(f: { x0: number; y0: number; x: number; y: number }) {
-  const [cx, cy] = canvasAt(f.x0, f.y0), [fx, fy] = canvasAt(f.x, f.y);
-  const [kx, ky] = stickKnob(fx - cx, fy - cy, STICK_RING);
-  g.strokeStyle = 'rgba(255,214,102,0.7)'; g.lineWidth = 6;
-  g.beginPath(); g.arc(cx, cy, STICK_RING, 0, Math.PI * 2); g.stroke();
-  g.fillStyle = 'rgba(4,8,16,0.35)'; g.fill();
-  g.fillStyle = 'rgba(255,214,102,0.85)';
-  g.beginPath(); g.arc(cx + kx, cy + ky, STICK_KNOB, 0, Math.PI * 2); g.fill();
-  g.strokeStyle = COL.fan; g.lineWidth = 3; g.stroke();
+// the virtual stick under a steering finger: a ring where the thumb first touched, a semi-transparent knob under the
+// finger (held on the ring), its edge never within STICK_CLEAR_PX CSS px of the runner, so YOU stays in sight
+const STICK_RING = 110, STICK_KNOB = 46, STICK_CLEAR_PX = 80;
+type StickView = { ring: [number, number]; knob: [number, number]; runner: [number, number]; clear: number };
+function stickView(f: { x0: number; y0: number; x: number; y: number }): StickView {
+  const ring = canvasAt(f.x0, f.y0), [fx, fy] = canvasAt(f.x, f.y);
+  const [kx, ky] = stickKnob(fx - ring[0], fy - ring[1], STICK_RING);
+  const r = run!;
+  const runner = slab ? onSlab(r.x, r.y, 0) : toScreen(cam, r.x, r.y);
+  const clear = STICK_CLEAR_PX * W / cv.getBoundingClientRect().width + STICK_KNOB;
+  return { ring, knob: keepClear([ring[0] + kx, ring[1] + ky], runner, clear, ring), runner, clear };
+}
+function drawStick(s: StickView) {
+  g.strokeStyle = 'rgba(255,214,102,0.5)'; g.lineWidth = 6;
+  g.beginPath(); g.arc(s.ring[0], s.ring[1], STICK_RING, 0, Math.PI * 2); g.stroke();
+  g.fillStyle = 'rgba(4,8,16,0.25)'; g.fill();
+  g.fillStyle = 'rgba(255,214,102,0.45)';
+  g.beginPath(); g.arc(s.knob[0], s.knob[1], STICK_KNOB, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = 'rgba(255,214,102,0.7)'; g.lineWidth = 3; g.stroke();
 }
 // page pixels to the 1920x1080 canvas
 function canvasAt(px: number, py: number): [number, number] {
@@ -817,7 +863,7 @@ const MAX_BACKING = 3840;
 function fit() {
   const sw = window.innerWidth, sh = window.innerHeight;
   const sc = Math.min(sw / W, sh / H);
-  const dpr = Math.min(window.devicePixelRatio || 1, MAX_BACKING / (W * sc));
+  const dpr = Math.min(backingScale(resStep, window.devicePixelRatio || 1), MAX_BACKING / (W * sc));
   cv.style.width = `${W * sc}px`; cv.style.height = `${H * sc}px`;
   cv.width = Math.round(W * sc * dpr); cv.height = Math.round(cv.width * H / W);
   slab?.resize(W * sc, H * sc, window.devicePixelRatio || 1);
@@ -844,6 +890,14 @@ if (TEST) {
     view: (cx: number, cy: number, span: number) => { cam = { cx, cy, span }; draw(); },
     // the slab view: whether it is on, and a map point (map units, z up) on the 1920x1080 screen as last drawn
     slab: () => !!slab,
+    // TODAY'S BOARD as the game holds it, "INI score" per row
+    boardList: () => board.map(b => `${b.initials} ${b.score}`),
+    // the touch stick as drawn (canvas units): ring centre, knob centre, the runner and the clearance kept from it
+    stick: () => (finger && run && state === 'play' ? stickView(finger) : null),
+    // a slow device: busy work every frame, with the speed guard on. It acts at once on the frames it has measured
+    // (slow under software WebGL already), as one slab frame there can outlast a test's wait. And the resolution step.
+    slow: (ms: number) => { busyMs = ms; watching = true; if (frames.judge() === 'slow') slowDown(); },
+    resStep: () => resStep,
     project: (x: number, y: number, z = 0) => (slab ? slab.project(x, y, z) : toScreen(cam, x, y)),
     // the slab view: draw once with only the ground circle of the sight dome centred at (x, y) on the slab canvas
     ring: (x: number, y: number) => { slab?.probeRing([x, y]); draw(); slab?.probeRing(null); },
@@ -854,7 +908,8 @@ if (TEST) {
     // the screen direction the gold goal arrow points (also while the goal is on screen and the arrow is not drawn)
     goalWay: () => (run ? goalWay(run) : null),
     // the words drawn over the map in the last frame (YOU, the goal's name, name tags) and the play HUD's boxes
-    labels: () => ({ words: drawnLabels(), hud: playHud() }),
+    // tagPx: the pros' name tags as last drawn, in CSS px
+    labels: () => ({ words: drawnLabels(), hud: playHud(), tagPx: drawnTagSize() * cv.getBoundingClientRect().width / W }),
     // the play HUD's smallest text in CSS px, and the minimap's size in CSS px (0 when hidden)
     hudSizes: () => {
       const css = cv.getBoundingClientRect().height / H;

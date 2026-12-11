@@ -167,6 +167,26 @@ test('the slab view draws every floor cell clearly brighter than every stone top
   expect(Math.min(...floor), `darkest floor vs brightest stone top ${Math.max(...stone)}`).toBeGreaterThan(Math.max(...stone) + FLOOR_OVER_STONE);
 });
 
+// a weak booth laptop: every frame takes 60 ms of busy work once play starts; the guard watches attract and play all
+// along, so the flat view takes over within 3 s, and a flat view that is still slow draws at a lower resolution
+test('the slab view on a slow device: flat within 3 s of play, then a lower resolution', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForFunction(() => (window as any).__fog?.state().state === 'attract', null, { timeout: 30000 });
+  expect(await page.evaluate(() => (window as any).__fog.slab())).toBe(true);
+  await page.keyboard.press('ArrowRight');
+  await page.waitForFunction(() => (window as any).__fog.state().state === 'intro');
+  await page.keyboard.press('ArrowRight');
+  await page.waitForFunction(() => (window as any).__fog.state().state === 'play');
+  await page.evaluate(() => (window as any).__fog.slow(60));
+  // the switch itself happens on the next frame or two; tearing down the software WebGL context then blocks the page
+  // once for several seconds under SwiftShader (7.5 s measured), so the wait is wall clock with room for that
+  await page.waitForFunction(() => !(window as any).__fog.slab(), null, { timeout: 15000 });
+  await expect(page.locator('#slab')).toBeHidden();
+  expect(await page.evaluate(() => localStorage.getItem('fog-view'))).toBe('flat');
+  await page.waitForFunction(() => (window as any).__fog.resStep() > 0, null, { timeout: 6000 });
+  expect((await page.evaluate(() => (window as any).__fog.state())).state).toBe('play');
+});
+
 test('?view=flat keeps the 2D drawing in the slab view project', async ({ page }) => {
   await playOnFilmClock(page, '/?view=flat');
   expect(await page.evaluate(() => (window as any).__fog.slab())).toBe(false);

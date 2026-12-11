@@ -19,6 +19,12 @@ export function setEdgeMargin(m: number) { screen.margin = m; }
 // the words of the last drawn frame, for the test build's checks
 let drawnWords: Placed[] = [];
 export function drawnLabels() { return drawnWords.map(p => ({ s: p.s, box: p.box })); }
+// the pros' name tags (canvas units): larger as the camera zooms in, never under TAG_MIN, which is 14 CSS px on a
+// 1280x720 screen and grows with the screen (21 px on the 1080p booth)
+export const TAG_MIN = 21;
+export function tagFont(s: number) { return Math.max(TAG_MIN, 22 * s / 0.135); }
+let drawnTagFont = 0;
+export function drawnTagSize() { return drawnTagFont; }
 
 export function toScreen(c: Cam, x: number, y: number): [number, number] {
   const s = H / c.span;
@@ -262,7 +268,8 @@ function drawLabels(g: CanvasRenderingContext2D, s: number, L: LevelData, goal: 
   if (gp) taken.push(gp.box);
   if (gp && !arrow) { g.fillStyle = COL.goal; g.textAlign = 'left'; g.fillText(gp.s, gp.x, gp.y); }
   arrowWord = arrow ? gp : null;
-  const fs = Math.max(15, 22 * s / 0.135);
+  const fs = tagFont(s);
+  drawnTagFont = fs;
   g.font = `600 ${fs}px ${FONT.ui}`;
   const ordered = byPriority(tags.map(t => ({ ...t, w: g.measureText(t.s).width })), light);
   const placed = placeTags(ordered, Math.max(7, 120 * s), fs, taken, screen);

@@ -27,7 +27,7 @@ async function operatorCombo(page: Page, holdMs = 0) {
 }
 
 // attract -> three levels, played with the keys, up to the final screen. Driven by the screen the game shows, not by
-// a count of levels: at 30x one frame is up to 3 s of game time, so an arrow can land on the frame after a screen
+// a count of levels: at 30x one frame is up to 7.5 s of game time, so an arrow can land on the frame after a screen
 // moved on by itself (result -> intro -> play) and start the next level early, as a real press at that moment would.
 // The final screen lasts 2 s of game time, a single slow frame at 30x (software WebGL in the slab view), so a poll
 // may never see it: the session's levels are over once the final or the initials screen shows.
@@ -379,7 +379,9 @@ test.describe('still playing?', () => {
     expect(s.level).toBe(1);
   });
 
-  test('a fan who presses to start the level and is seen before moving is not asked', async ({ page }) => {
+  // the arrow that skips the intro moves the light one step, but it is not play: asked, unless the level was over
+  // inside its first second (no time to move)
+  test('a fan who presses to skip the intro and then nothing is asked', async ({ page }) => {
     await page.goto('/');
     await waitState(page, 'attract', 30000);
     await tap(page);
@@ -390,14 +392,35 @@ test.describe('still playing?', () => {
     const s = await page.evaluate(() => {
       const f = (window as any).__fog;
       while (f.state().state === 'play') f.tick(30);
-      return f.state();
+      return { ...f.state(), endedAt: f.run().outcome.t };
     });
     expect(s.state).toBe('result');
-    expect(s.asking).toBe(false);
+    expect(s.asking).toBe(s.endedAt >= 1);
+    await tap(page);                              // yes, still playing (or the next level, when not asked)
     await page.evaluate(() => (window as any).__fog.tick(60));
     await tap(page);
     await page.evaluate(() => (window as any).__fog.tick(1));
     expect((await st(page)).state).toBe('intro');
+  });
+
+  // the reviewer's walk-away: one press on attract, then nothing; level 1 ends in "Still playing?", never level 2
+  test('one start press, then nothing: "Still playing?" at the end of level 1', async ({ page }) => {
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    await page.keyboard.down('ArrowUp');
+    await page.waitForTimeout(150);              // a real press, not a 0 ms tap
+    await page.keyboard.up('ArrowUp');
+    await waitState(page, 'intro');
+    const s = await page.evaluate(() => {
+      const f = (window as any).__fog;
+      f.manual(true);
+      while (f.state().state === 'intro' || f.state().state === 'play') f.tick(30);
+      return { ...f.state(), endedAt: f.run().outcome.t };
+    });
+    expect(s.state).toBe('result');
+    expect(s.level).toBe(0);
+    expect(s.asking).toBe(s.endedAt >= 1);
+    if (s.asking) expect(await page.evaluate(() => (window as any).__fog.tick(11 * 60))).toBe('attract');
   });
 });
 
@@ -465,6 +488,48 @@ test.describe('quick presses', () => {
     await page.waitForFunction(() => (window as any).__fog.state().initials === 'DAA', null, { timeout: 2000 });
     await page.waitForTimeout(300);              // and no press is counted twice
     expect((await st(page)).initials).toBe('DAA');
+  });
+});
+
+// first load: only the index, the walk grid, the map, the attract level and today's three before the attract screen;
+// the other levels come only when staff press Shift+L
+test.describe('first load', () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+  test('at most 8 data requests before the attract screen', async ({ page }) => {
+    const data: string[] = [];
+    page.on('request', r => { const p = new URL(r.url()).pathname; if (p.includes('/data/')) data.push(p); });
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    const before = data.length;
+    expect(before, data.join('\n')).toBeLessThanOrEqual(8);
+    await page.waitForTimeout(1000);
+    expect(data.filter(p => p.includes('/levels/')).length, 'no other level fetched by itself').toBeLessThanOrEqual(4);
+    await page.keyboard.down('Shift');
+    await page.keyboard.press('KeyL');
+    await page.keyboard.up('Shift');
+    await expect.poll(() => data.length, { timeout: 10000 }).toBeGreaterThan(before + 4);
+  });
+});
+
+// the reviewer's empty board: right after signing, the game's TODAY'S BOARD has the signed row at once, and keeps it
+// when a slow server answers with a board that does not list it yet
+test.describe('the board after signing', () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+  test('the signed row shows at once and is never lost to a slow server', async ({ page }) => {
+    await page.route('**/api/scores', async r => {
+      if (r.request().method() === 'POST') await new Promise(x => setTimeout(x, 2500));
+      await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ scores: [] }) });
+    });
+    await toInitials(page);
+    await tap(page, 'ArrowUp');                   // B
+    for (let i = 0; i < 3; i++) await tap(page, 'ArrowRight');
+    await page.waitForFunction(() => (window as any).__fog.state().state === 'board', null, { timeout: 2000 });
+    const rows = async () => (await page.evaluate(() => (window as any).__fog.boardList())) as string[];
+    expect((await rows()).some(r => r.startsWith('BAA ')), 'the signed row, before the server answers').toBe(true);
+    for (let t = 0; t < 8; t++) {               // through the slow POST and the board fetched after it
+      await page.waitForTimeout(500);
+      expect((await rows()).some(r => r.startsWith('BAA ')), `the signed row at ${(t + 1) * 0.5} s`).toBe(true);
+    }
   });
 });
 
@@ -622,6 +687,29 @@ test.describe('touch', () => {
     expect(moved).toBe(true);
     expect(errors).toEqual([]);
   });
+
+  // the reviewer's hidden YOU: a thumb dragged right onto the runner leaves the knob's edge 80 CSS px off it
+  test('the stick knob never covers the runner', async ({ page }) => {
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    await page.touchscreen.tap(420, 200);
+    await waitState(page, 'intro', 5000);
+    await page.evaluate(() => { const f = (window as any).__fog; f.manual(true); f.tick(60); f.press('ArrowUp'); f.release('ArrowUp'); f.tick(1); });
+    expect((await st(page)).state).toBe('play');
+    const box = (await page.locator('#c').boundingBox())!;
+    const cdp = await page.context().newCDPSession(page);
+    const finger = (type: string, x: number, y: number) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] } as any);
+    const runner = await page.evaluate(() => { const f = (window as any).__fog, r = f.run(); return f.project(r.x, r.y) as [number, number]; });
+    const [rx, ry] = [box.x + runner[0] * box.width / 1920, box.y + runner[1] * box.height / 1080];
+    await finger('touchStart', rx + 60, ry + 40);   // the thumb goes down near the runner and slides onto it
+    await finger('touchMove', rx, ry);
+    const s = await page.evaluate(() => { const f = (window as any).__fog; f.tick(1); return f.stick(); });
+    await finger('touchEnd', rx, ry);
+    expect(s, 'the stick is drawn').not.toBeNull();
+    const knobEdgePx = (Math.hypot(s.knob[0] - s.runner[0], s.knob[1] - s.runner[1]) - 46) * box.width / 1920;
+    expect(knobEdgePx).toBeGreaterThanOrEqual(80 - 0.5);
+  });
 });
 
 test.describe('keyboard booth', () => {
@@ -687,9 +775,9 @@ test.describe('phone landscape', () => {
 });
 
 // Words over the map in the first seconds of every daily level: sampled every 0.5 s through the intro card and the
-// first 5 s of play (nobody steering), on the booth screen and a phone held sideways. No two words' boxes intersect,
-// and in play none sits on a HUD panel or the minimap.
-for (const [width, height] of [[1920, 1080], [844, 390]]) {
+// first 5 s of play (nobody steering), on the booth screen, a 1280x720 laptop and a phone held sideways. No two words'
+// boxes intersect, and in play none sits on a HUD panel or the minimap. At 1280x720 the name tags are at least 14 CSS px.
+for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
   test.describe(`labels in the first seconds at ${width}x${height}`, () => {
     test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
     test.use({ viewport: { width, height } });
@@ -730,6 +818,7 @@ for (const [width, height] of [[1920, 1080], [844, 390]]) {
             if (i < j) expect(overlap(a.box, b.box), `${at}: "${a.s}" and "${b.s}" overlap`).toBe(false);
           }));
           if (s.state === 'play') for (const w of s.words) for (const b of s.hud) expect(overlap(w.box, b), `${at}: "${w.s}" on the HUD`).toBe(false);
+          if (width >= 1280) expect(s.tagPx, `${at}: name tags in CSS px`).toBeGreaterThanOrEqual(14 * width / 1280 - 0.01);
         }
         samples += frames.length;
         await page.evaluate(() => { const f = (window as any).__fog; f.manual(false); });

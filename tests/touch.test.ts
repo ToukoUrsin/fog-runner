@@ -1,7 +1,7 @@
 // A finger reaches the game as arrow directions: held, it steers in 8 directions past a 24 px dead zone;
 // lifted, it is a tap or a swipe.
 import { describe, it, expect } from 'vitest';
-import { touchDirs, touchEnd, stickKnob, TOUCH_DEAD_ZONE } from '../web/src/touch';
+import { touchDirs, touchEnd, stickKnob, keepClear, TOUCH_DEAD_ZONE } from '../web/src/touch';
 
 const sorted = (d: Iterable<string>) => [...d].sort();
 const at = (deg: number, r = 100): [number, number] => [r * Math.cos(deg * Math.PI / 180), r * Math.sin(deg * Math.PI / 180)];
@@ -64,5 +64,23 @@ describe('virtual stick', () => {
   });
   it('a broken offset gives a centred knob', () => {
     expect(stickKnob(NaN, 5, 110)).toEqual([0, 0]);
+  });
+});
+
+// the knob never hides the runner: pushed out to the clearance, straight away from it
+describe('keepClear', () => {
+  const runner: [number, number] = [960, 540];
+  it('leaves a knob that is already clear where it is', () => {
+    expect(keepClear([960, 700], runner, 150, [960, 800])).toEqual([960, 700]);
+    expect(keepClear([960, 690], runner, 150, [960, 800])).toEqual([960, 690]);
+  });
+  it('pushes a knob near the runner out along the line from it', () => {
+    const [x, y] = keepClear([1000, 570], runner, 150, [960, 800]);
+    expect(Math.hypot(x - 960, y - 540)).toBeCloseTo(150, 6);
+    expect((x - 960) / (y - 540)).toBeCloseTo(40 / 30, 6);
+  });
+  it('pushes a knob right on the runner toward the ring, or down when the ring is there too', () => {
+    expect(keepClear(runner, runner, 150, [1260, 540])).toEqual([1110, 540]);
+    expect(keepClear(runner, runner, 150, runner)).toEqual([960, 690]);
   });
 });
