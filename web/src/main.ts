@@ -13,7 +13,7 @@ import { Route, replayRoute } from './route';
 import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, mergeSigned } from './scores';
 import { cacheForOffline } from './offline';
 import { lesson, clockAt } from './lesson';
-import { startView, guarded, FrameWindow, backingScale, RES_STEPS, VIEW_KEY } from './speed';
+import { startView, guarded, FrameWindow, backingScale, RES_STEPS, VIEW_KEY, GUARD_OFF_KEY } from './speed';
 import { introCam, followCam, blendCam, edgeArrow, vignetteStrength } from './guide';
 import { INTRO_S, FINAL_S, runLine, frameSeconds } from './session';
 
@@ -25,14 +25,14 @@ const cv = document.getElementById('c') as HTMLCanvasElement;
 const g = cv.getContext('2d')!;
 // The slab view (slab.ts) draws attract, intro, play and result in 3D under #c; ?view=flat, a device the speed guard
 // found too slow (speed.ts, remembered in localStorage) or no WebGL2 keeps the 2D drawing. The Playwright flat project
-// sets the same localStorage key, so it needs no URL. The test build runs no guard (its software WebGL is slow on
-// purpose) unless a test asks for it (__fog.slow).
+// sets the same localStorage key, so it needs no URL. The test build runs the guard as the booth does, unless a test
+// asks it not to act (GUARD_OFF_KEY, as the Playwright projects do: their software WebGL is slow on purpose).
 const slabCv = document.getElementById('slab') as HTMLCanvasElement;
 const VIEW = new URLSearchParams(location.search).get('view');
 const FLAT = startView(VIEW, localStorage.getItem(VIEW_KEY)) === 'flat';
 const VIEW_GUARD = guarded(VIEW);   // the guard may switch the slab to flat; the flat view's resolution steps always apply
-let watching = !TEST;
-const frames = new FrameWindow();   // the frame times (ms) of the last seconds of attract and play
+let watching = !(TEST && localStorage.getItem(GUARD_OFF_KEY) === 'off');
+const frames = new FrameWindow();   // the frame times (ms) of the last second of attract and play, guard acting or not
 let resStep = 0;                    // the flat view's resolution step (speed.ts RES_STEPS)
 const SLAB_TILT = Math.PI / 6;   // play and intro: 30 degrees from straight down
 const ORBIT = Math.PI * 2 / 150;  // attract: one slow turn every 150 s
@@ -121,8 +121,12 @@ function startSlab() {
 // the speed guard, for as long as the booth runs: whenever the last seconds of attract and play were too slow, the flat
 // view takes over from the slab, and a slow flat view draws at the next lower resolution
 function watchSpeed(ms: number) {
-  if (!watching || (state !== 'attract' && state !== 'play') || (slab && !VIEW_GUARD)) return;
-  if (frames.push(ms) !== 'slow') return;
+  if (state !== 'attract' && state !== 'play') return;
+  if (frames.push(ms) === 'slow') slowDown();
+}
+// too slow: the flat view, or the flat view's next lower resolution
+function slowDown() {
+  if (!watching || (slab && !VIEW_GUARD)) return;
   frames.clear();
   if (slab) goFlat();
   else if (resStep < RES_STEPS.length - 1) { resStep++; fit(); }
@@ -880,8 +884,9 @@ if (TEST) {
     boardList: () => board.map(b => `${b.initials} ${b.score}`),
     // the touch stick as drawn (canvas units): ring centre, knob centre, the runner and the clearance kept from it
     stick: () => (finger && run && state === 'play' ? stickView(finger) : null),
-    // a slow device: busy work every frame, with the speed guard on; and the flat view's resolution step
-    slow: (ms: number) => { busyMs = ms; watching = true; },
+    // a slow device: busy work every frame, with the speed guard on. It acts at once on the frames it has measured
+    // (slow under software WebGL already), as one slab frame there can outlast a test's wait. And the resolution step.
+    slow: (ms: number) => { busyMs = ms; watching = true; if (frames.judge() === 'slow') slowDown(); },
     resStep: () => resStep,
     project: (x: number, y: number, z = 0) => (slab ? slab.project(x, y, z) : toScreen(cam, x, y)),
     // the slab view: draw once with only the ground circle of the sight dome centred at (x, y) on the slab canvas

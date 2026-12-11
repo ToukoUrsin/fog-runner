@@ -52,6 +52,15 @@ describe('the verdict on the first seconds of the slab', () => {
     expect(w.push(16)).toBeNull();
     expect(frames(16).map(m => w.push(m)).pop()).toBe('ok');
   });
+  // __fog.slow() turns the guard on mid-play: it judges the second already measured, without waiting for a new frame
+  it('gives the verdict on the frames it holds without a new one', () => {
+    const w = new FrameWindow();
+    expect(w.judge()).toBeNull();
+    frames(150).forEach(m => w.push(m));
+    expect(w.judge()).toBe('slow');
+    frames(16).forEach(m => w.push(m));
+    expect(w.judge()).toBe('ok');
+  });
   it('takes the middle of an odd list and the mean of the middle two of an even one', () => {
     expect(median([3, 1, 2])).toBe(2);
     expect(median([4, 1, 3, 2])).toBe(2.5);

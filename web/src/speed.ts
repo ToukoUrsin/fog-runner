@@ -10,6 +10,9 @@ export type View = 'slab' | 'flat';
 export const GUARD_S = 1;
 export const SLOW_MS = 40;         // a median frame slower than this is too slow for the slab
 export const VIEW_KEY = 'fog-view';
+// test build only: 'off' here keeps the guard from acting (the Playwright projects and the film scripts, whose software
+// WebGL is slow on purpose); it still measures, so a test that turns it on (__fog.slow) gets a verdict at once
+export const GUARD_OFF_KEY = 'fog-guard';
 
 const forced = (query: string | null): query is View => query === 'slab' || query === 'flat';
 
@@ -40,8 +43,10 @@ export class FrameWindow {
   push(ms: number): 'slow' | 'ok' | null {
     this.ms.push(ms); this.sum += ms;
     while (this.ms.length > 1 && covers(this.sum - this.ms[0])) this.sum -= this.ms.shift()!;
-    return verdict(this.ms);
+    return this.judge();
   }
+  // the verdict on the frames held now, without a new one
+  judge() { return verdict(this.ms); }
   // after a change of view or resolution, judge only the frames drawn after it
   clear() { this.ms = []; this.sum = 0; }
 }

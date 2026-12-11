@@ -7,6 +7,7 @@ const b = await chromium.launch();
 const p = await b.newPage({ viewport: { width: 1920, height: 1080 } });
 const errors = [];
 p.on('pageerror', e => errors.push(String(e)));
+await p.addInitScript(() => localStorage.setItem('fog-guard', 'off'));   // software WebGL: the speed guard measures, never acts
 await p.goto(url);
 await p.waitForFunction(() => window.__fog && window.__fog.state().state === 'attract', null, { timeout: 30000 });
 await p.evaluate(() => window.__fog.manual(true));
