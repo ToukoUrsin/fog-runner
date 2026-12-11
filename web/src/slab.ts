@@ -312,8 +312,9 @@ function ribbonGeometry(pts: Pt[], width: number) {
   g.setIndex(new BufferAttribute(r.index, 1));
   return g;
 }
-// a bright core (core: its share of the width) and a soft glow to each side; drawn over everything, stone included,
-// so a wall never hides a path
+// a solid core in the path's own colour (core: its share of the width) and a soft glow to each side; drawn over
+// everything, stone included, so a wall never hides a path. Blended, not added: added over the lit floor (or over
+// another path) the gold core would burn toward white and read as the real pro's white path.
 function ribbonMaterial(color: string, core: number) {
   return new ShaderMaterial({
     uniforms: { uColor: { value: new Color(color) }, uCore: { value: core } },
@@ -326,9 +327,10 @@ function ribbonMaterial(color: string, core: number) {
         float a = abs(vA);
         float core = 1.0 - smoothstep(uCore, uCore + 0.06, a);
         float glow = pow(1.0 - a, 2.5) * 0.55;
-        gl_FragColor = vec4(mix(uColor, vec3(1.0), 0.35 * core), min(1.0, core + glow));
+        gl_FragColor = vec4(uColor, min(1.0, core + glow));
+        #include <colorspace_fragment>
       }`,
-    transparent: true, depthTest: false, depthWrite: false, blending: AdditiveBlending, side: DoubleSide,
+    transparent: true, depthTest: false, depthWrite: false, side: DoubleSide,
   });
 }
 
