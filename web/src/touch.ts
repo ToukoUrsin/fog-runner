@@ -20,3 +20,10 @@ export function touchEnd(dx: number, dy: number, farthest: number, dead = TOUCH_
   if (Math.abs(dx) >= Math.abs(dy)) return dx > 0 ? 'r' : 'l';
   return dy > 0 ? 'd' : 'u';
 }
+
+// the virtual stick's knob, offset from the ring's centre: under the finger, held on the ring when the finger goes past it
+export function stickKnob(dx: number, dy: number, ring: number): [number, number] {
+  const d = Math.hypot(dx, dy);
+  if (!Number.isFinite(d)) return [0, 0];
+  return d > ring ? [dx * ring / d, dy * ring / d] : [dx, dy];
+}

@@ -1,13 +1,14 @@
 import { LevelData, EventData, Run, Walk, FPS, RC, MAPN } from './engine';
-import { W, H, COL, FONT, Cam, Box, drawMap, drawWorld, drawFan, vignette, minimap, minimapBox, text, panel, setMap, setWalls, goalLabel, toScreen } from './render';
+import { W, H, COL, FONT, Cam, Box, drawMap, drawWorld, drawFan, vignette, minimap, minimapBox, text, panel, setMap, setWalls, goalLabel, toScreen, wrapText, fitSize } from './render';
 import { sfx, unlock, startDrone, stopDrone } from './audio';
 import { Dir, PadInput, readPads } from './pad';
-import { touchDirs, touchEnd } from './touch';
+import { touchDirs, touchEnd, stickKnob } from './touch';
 import { LEVELS_PER_RUN, pickLevels as pickDaily, today } from './daily';
 import { Recorder } from './record';
 import { Route, replayRoute } from './route';
-import { Entry, loadBoard, signRun, keepSending } from './scores';
+import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard } from './scores';
 import { cacheForOffline } from './offline';
+import { lesson, clockAt } from './lesson';
 
 type IndexEntry = { id: string; tier: number; title: string };
 type State = 'loading' | 'attract' | 'intro' | 'play' | 'result' | 'final' | 'initials' | 'unsigned' | 'board';
@@ -36,10 +37,12 @@ let attractRun: Run | null = null;
 let cam: Cam = { cx: 7500, cy: 7500, span: 15600 };
 let acc = 0;
 let initials = ['A', 'A', 'A']; let initPos = 0; let initChanged = false;
-let resultCam: Cam = { cx: 7500, cy: 7500, span: 15600 };
 // the unseen route the level search found, drawn green on the result screen (see routeToShow)
 let shownRoute: { route: Route; label: string; legend: string } | null = null;
+let resultView: ResultView | null = null;   // the result panel, laid out once when the level ends
+let asking = false;   // the level ended with no input at all: "Still playing?"
 let board: Entry[] = [];
+let boardOffline = false;   // the server did not answer: the last board it gave, kept on this device
 let lastRank = 0;
 const keys = new Set<Dir>();
 let sessions = 0;
@@ -72,7 +75,10 @@ async function boot() {
 }
 
 // ---------- leaderboard (server, with a local fallback so a booth works offline; see scores.ts) ----------
-async function fetchBoard() { board = await loadBoard(); }
+async function fetchBoard() {
+  const b = await loadBoard();
+  board = b.scores; boardOffline = b.offline;
+}
 async function submitScore(ini: string, score: number) {
   await signRun({ initials: ini, levels: session!.ids, inputs: session!.inputs }, score);
   await fetchBoard();
@@ -96,10 +102,10 @@ function startLevel() {
   go('intro');
 }
 function go(s: State) {
-  state = s; stateT = 0; idleT = 0;
+  state = s; stateT = 0; idleT = 0; asking = false;
   if (s === 'play') { startDrone(); sfx.start(); }
   if (s === 'result') { stopDrone(); }
-  if (s === 'attract') { session = null; run = null; shownRoute = null; keys.clear(); stopDrone(); fetchBoard(); }
+  if (s === 'attract') { session = null; run = null; shownRoute = null; resultView = null; keys.clear(); stopDrone(); fetchBoard(); }
   if (s === 'initials') { initials = ['A', 'A', 'A']; initPos = 0; initChanged = false; }
 }
 function total() { return session ? session.scores.reduce((a, b) => a + b, 0) : 0; }
@@ -116,11 +122,12 @@ function press(code: string) {
 // one press from any device; 'a' is the pad's A button or a tap, which only counts where a screen just needs a press
 function act(k: Dir | 'a') {
   unlock();
+  guardBackOnce();
   idleT = 0;
   if (state === 'play') touched = true;
   if (state === 'attract') { sfx.blip(); newSession(); return; }
   if (state === 'intro' && stateT > 0.6) { go('play'); return; }
-  if (state === 'result' && stateT > 2.2) { next(); return; }
+  if (state === 'result') { resultPress(); return; }
   if (state === 'final' && stateT > 1.2) { go('initials'); return; }
   if (state === 'initials') {
     if (k === 'a') return;
@@ -136,7 +143,9 @@ function release(code: string) { const k = DIRK[code]; if (k) keys.delete(k); }
 window.addEventListener('keydown', e => {
   if (DIRK[e.code]) e.preventDefault();
   if (e.repeat) return;
-  if (e.code === 'KeyR' && e.shiftKey) operatorR(performance.now()); else press(e.code);
+  if (e.code === 'KeyR' && e.shiftKey) operatorR(performance.now());
+  else if (DIRK[e.code]) press(e.code);
+  else if (asking) act('a');   // "Still playing? Press any key": any key at all
 });
 window.addEventListener('keyup', e => { if (e.code === 'KeyR' || e.key === 'Shift') operatorRelease(); release(e.code); });
 window.addEventListener('blur', () => { keys.clear(); touchCancel(); operatorRelease(); });
@@ -158,14 +167,14 @@ function pollPad() {
 
 // a finger: held, it steers like held arrows toward where it moved from its first touch; lifted, a tap is a press
 // and a swipe is an arrow (the initials screen takes swipes)
-let finger: { id: number; x0: number; y0: number; farthest: number } | null = null;
+let finger: { id: number; x0: number; y0: number; x: number; y: number; farthest: number } | null = null;
 const fingerDirs = new Set<Dir>();
 function touchStart(e: TouchEvent) {
   e.preventDefault();
   words = 'touch';
   if (finger) return;
   const t = e.changedTouches[0];
-  finger = { id: t.identifier, x0: t.clientX, y0: t.clientY, farthest: 0 };
+  finger = { id: t.identifier, x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY, farthest: 0 };
   if (state === 'play') act('a');
 }
 function fingerOffset(e: TouchEvent): [number, number] | null {
@@ -176,6 +185,7 @@ function touchMove(e: TouchEvent) {
   e.preventDefault();
   const d = fingerOffset(e);
   if (!d || !finger) return;
+  finger.x = finger.x0 + d[0]; finger.y = finger.y0 + d[1];
   finger.farthest = Math.max(finger.farthest, Math.hypot(d[0], d[1]));
   fingerDirs.clear();
   for (const k of touchDirs(d[0], d[1])) fingerDirs.add(k);
@@ -230,10 +240,23 @@ function operatorRelease() {
 }
 function clearLocalBoard() {
   opHold = undefined;
-  localStorage.removeItem('fog-board-' + today());
+  clearDeviceBoard();
   fetchBoard();
   showNotice("Today's board cleared on this device");
 }
+
+// ---------- kiosk: browser Back stays in the game ----------
+// Back lands on an entry of the game's own, which is put back at once. It is pushed again on the first press, as
+// browsers skip entries a page added before any user gesture.
+let backGuarded = false;
+function guardBack() { history.pushState({ fog: true }, ''); }
+function guardBackOnce() {
+  if (backGuarded) return;
+  backGuarded = true;
+  guardBack();
+}
+window.addEventListener('popstate', guardBack);
+guardBack();
 
 // leaves the initials screen at once, so a second press or the countdown can never sign twice
 async function finish(ini: string) {
@@ -273,6 +296,7 @@ function update(dt: number) {
     while (acc >= 1 / FPS && !run.outcome) {
       acc -= 1 / FPS;
       const dx = (held('r') ? 1 : 0) - (held('l') ? 1 : 0), dy = (held('u') ? 1 : 0) - (held('d') ? 1 : 0);
+      if (dx || dy) touched = true;
       run.step(dx, dy);
       recorder.push(dx, dy);
     }
@@ -280,12 +304,12 @@ function update(dt: number) {
     if (run.outcome) {
       session!.scores.push(run.score()); session!.outcomes.push(run.outcome.kind); session!.inputs.push(recorder.text());
       if (run.outcome.kind === 'caught') sfx.caught(); else if (run.outcome.kind === 'reached') sfx.reached(); else sfx.timeout();
-      shownRoute = routeToShow(run);
-      resultCam = fitResult(run);
-      go('result');
+      showResult(run);
     }
   }
-  if (state === 'result' && stateT > 12) next();
+  if (state === 'result' && !asking && stateT > RESULT_NEXT_S) next();
+  // nobody touched anything for a whole level: ask, then free the booth
+  if (state === 'result' && asking && stateT > STILL_S) go('attract');
   // a fan who walks off after the last level keeps the run: the final screen moves on, the initials screen signs
   if (state === 'final' && stateT > FINAL_S) go('initials');
   if (state === 'initials' && idleT > SIGN_S) signOrLetGo();
@@ -294,8 +318,6 @@ function update(dt: number) {
   if ((state === 'intro' && idleT > IDLE_S * 2) || (state === 'result' && idleT > IDLE_S + 12) || (state === 'board' && stateT > IDLE_S)) {
     go('attract');
   }
-  // nobody touched the keys for a whole level: the fan has gone, free the booth
-  if (state === 'result' && stateT > 5 && !touched) go('attract');
   // camera
   if (state === 'play' || state === 'intro') {
     const target: Cam = { cx: run!.x, cy: run!.y, span: state === 'intro' ? 15600 - Math.min(1, stateT / 3.5) * (15600 - 7600) : 7600 };
@@ -305,16 +327,12 @@ function update(dt: number) {
     cam.cx = Math.max(half * 0.55, Math.min(MAPN - half * 0.55, cam.cx));
     cam.cy = Math.max(cam.span * 0.3, Math.min(MAPN - cam.span * 0.3, cam.cy));
   }
-  if (state === 'result') {
-    const k = 1 - Math.pow(0.05, dt);
-    cam = { cx: cam.cx + (resultCam.cx - cam.cx) * k, cy: cam.cy + (resultCam.cy - cam.cy) * k, span: cam.span + (resultCam.span - cam.span) * k };
-  }
 }
 
 // ---------- the route that existed ----------
 // after a catch or time running out, the unseen route the level was shipped with; after a win, only when it was faster
-function routeToShow(r: Run) {
-  const route = replayRoute(r.L, walk), o = r.outcome!;
+function routeToShow(r: Run, route: Route | null) {
+  const o = r.outcome!;
   if (!route) return null;
   const s = route.arrival.toFixed(1);
   if (o.kind !== 'reached') return { route, label: `A route existed: ${s} s, unseen.`, legend: 'Green: the route that existed' };
@@ -322,28 +340,106 @@ function routeToShow(r: Run) {
   return null;
 }
 
-// ---------- result camera: all paths and the catch mark in the free area below the panels ----------
-function resultLeft(): Box { return [28, 26, 888, shownRoute ? 360 : 316]; }   // the verdict panel grows a line for the route
-const RESULT_LINES = 9;
-const RESULT_FOOT: Box = [W / 2 - 700, 1012, W / 2 + 700, 1062];
-function resultRight(lines: number): Box { return [W - 640, 26, W - 28, 26 + 60 + Math.max(1, lines) * 44]; }
-function resultFree(L: LevelData): Box {
-  const lines = Math.min(RESULT_LINES, L.events.filter(e => e.t <= L.dur + 45).length);
-  return [40, Math.max(resultLeft()[3], resultRight(lines)[3]) + 24, W - 40, RESULT_FOOT[1] - 12];
+// ---------- result screen ----------
+// The replay freezes at the moment the level ended. Every word sits in one panel on the left, laid out once (lines
+// wrap, never cut); the camera fits the paths into the free area beside it, so the panel never covers them.
+type Line = { s: string; x: number; y: number; size: number; color: string; weight: number };
+interface ResultView { box: Box; lines: Line[]; promptY: number }
+const PANEL_X = 28, PANEL_Y = 26, PANEL_W = 780, PANEL_PAD = 28, PANEL_MAX_Y = H - 40;
+const TEXT_W = PANEL_W - 2 * PANEL_PAD;
+const RESULT_READY_S = 0.8;   // "ARROW KEY FOR NEXT" shows, and works, this soon
+const RESULT_NEXT_S = 12;     // then the next level starts by itself
+const STILL_S = 10;           // "Still playing?" counts down this long, then back to attract
+const PROMPT_H = 100;         // room for the prompt, or the two lines that ask
+const LESSON_MIN = 24;
+const EVENT_SIZE = 24, EVENT_LEAD = 32, EVENT_GAP = 6;
+const FREE_GAP = 32, FIT_PAD = 350, FIT_MIN = 2000;
+
+function showResult(r: Run) {
+  const route = replayRoute(r.L, walk);
+  shownRoute = routeToShow(r, route);
+  resultView = layoutResult(r, route);
+  go('result');
+  cam = fitResult(r, resultView.box);
+  asking = !touched;
 }
-function fitResult(r: Run): Cam {
+function resultPress() {
+  if (asking) { asking = false; stateT = RESULT_READY_S; sfx.blip(); return; }   // the run goes on where it was
+  if (stateT > RESULT_READY_S) next();
+}
+
+function layoutResult(r: Run, route: Route | null): ResultView {
+  const lines: Line[] = [];
+  const x = PANEL_X + PANEL_PAD;
+  let y = PANEL_Y + 8;
+  const put = (parts: string[], size: number, color: string, weight: number, lead: number, indent = 0) =>
+    parts.forEach((s, i) => { y += lead; lines.push({ s, x: x + (i ? indent : 0), y, size, color, weight }); });
+  const add = (s: string, size: number, color: string, weight = 700, lead = Math.round(size * 1.4)) =>
+    put(wrapText(g, s, TEXT_W, size, weight), size, color, weight, lead);
+  const [head, sub] = verdict(r);
+  add(head, fitSize(g, head, TEXT_W, 60, 800), r.outcome!.kind === 'reached' ? COL.goal : COL.gold, 800, 64);
+  add(sub, 30, COL.text, 600);
+  add(pointsLine(r), 28, COL.gold);
+  if (shownRoute) add(shownRoute.label, 28, COL.goal);
+  const teach = lesson(r, route);
+  if (teach) add(teach, Math.max(LESSON_MIN, fitSize(g, teach, TEXT_W, 28)), COL.text);
+  add('Gold: you   White: the real one' + (shownRoute ? '   ' + shownRoute.legend : ''), 22, COL.dim, 500);
+  const promptY = y + 50;
+  y += PROMPT_H;
+  add('WHAT REALLY HAPPENED', 24, COL.goal, 800, 40);
+  for (const it of timeline(r.L, PANEL_MAX_Y - PANEL_PAD - y)) { put(it.parts, EVENT_SIZE, it.color, 600, EVENT_LEAD, it.indent); y += EVENT_GAP; }
+  return { box: [PANEL_X, PANEL_Y, PANEL_X + PANEL_W, y + PANEL_PAD], lines, promptY };
+}
+function verdict(r: Run): [string, string] {
   const L = r.L, o = r.outcome!;
-  const pts: [number, number][] = [...r.path.map(p => [p[1], p[2]] as [number, number]), ...L.fan_path.filter(p => p[0] <= L.dur + 45).map(p => [p[1], p[2]] as [number, number])];
-  if (o.kind === 'caught') pts.push([o.x, o.y]);
-  if (shownRoute) pts.push(...shownRoute.route.pts);
-  const pad = 350, minSide = 2000;
+  const fanDeath = L.events.find(e => e.kind === 'death' && e.text.startsWith(L.fan + ' '));
+  const real = fanDeath ? ` The real ${L.fan} was caught at ${fanDeath.clock}.` : '';
+  if (o.kind === 'reached') return ['YOU MADE IT', fanDeath ? `${L.fan} didn't make it: caught at ${fanDeath.clock}.` : `You got there in ${o.t.toFixed(1)} s.`];
+  if (o.kind === 'caught') return [`SEEN BY ${o.by.toUpperCase()}`, `You were seen at ${clockAt(L, o.t)}.` + real];
+  return ["TIME'S UP", real.trim() || 'The clock ran out before you got there.'];
+}
+// what the points are for
+function pointsLine(r: Run) {
+  const n = r.score();
+  if (!r.moved) return '+0 points: the light never moved';
+  return r.outcome!.kind === 'reached' ? `+${n} points for the goal and the time left` : `+${n} points for the distance you covered`;
+}
+// the latest events that fit the room left, in order, and the game's end last; a long one wraps under its text
+function timeline(L: LevelData, room: number) {
+  const items = L.events.filter(e => e.t <= L.dur + 45).map(e => timelineItem(`${e.clock}  `, short(eventText(e)), eventColor(e)));
+  const kept = [timelineItem('', `${L.winner} won the game at ${L.game_end}.`, COL.text)];
+  let h = itemHeight(kept[0]);
+  for (let i = items.length - 1; i >= 0 && h + itemHeight(items[i]) <= room; i--) { kept.unshift(items[i]); h += itemHeight(items[i]); }
+  return kept;
+}
+function timelineItem(clock: string, s: string, color: string) {
+  g.font = `600 ${EVENT_SIZE}px ${FONT.ui}`;
+  const indent = g.measureText(clock).width;
+  return { parts: wrapText(g, clock + s, TEXT_W, EVENT_SIZE, 600, TEXT_W - indent), indent, color };
+}
+function itemHeight(it: { parts: string[] }) { return it.parts.length * EVENT_LEAD + EVENT_GAP; }
+function eventColor(e: EventData) { return e.kind === 'death' ? '#ff9aa5' : e.kind === 'objective' ? COL.gold : COL.text; }
+
+// the fan's path up to where the light stopped, and the real pro's up to where he stood at that moment
+function goldPath(r: Run): [number, number][] { return [...r.path.map(p => [p[1], p[2]] as [number, number]), [r.x, r.y]]; }
+function realPath(r: Run): [number, number][] {
+  const t = r.outcome!.t;
+  const pts = r.L.fan_path.filter(p => p[0] <= t).map(p => [p[1], p[2]] as [number, number]);
+  const pro = r.allies.find(a => a.fan);
+  if (pro?.tr.isAlive(t)) { const at = pro.tr.at(t); if (!Number.isNaN(at[0])) pts.push(at); }
+  return pts;
+}
+function resultFree(box: Box): Box { return [box[2] + FREE_GAP, 40, W - 40, H - 40]; }
+// all paths and the catch mark (the light's last point) inside the free area beside the panel
+function fitResult(r: Run, box: Box): Cam {
+  const pts = [...goldPath(r), ...realPath(r), ...(shownRoute?.route.pts ?? [])];
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
-  const mx = (Math.min(...xs) + Math.max(...xs)) / 2, my = (Math.min(...ys) + Math.max(...ys)) / 2;
-  const bw = Math.max(minSide, Math.max(...xs) - Math.min(...xs) + 2 * pad), bh = Math.max(minSide, Math.max(...ys) - Math.min(...ys) + 2 * pad);
-  const [fx0, fy0, fx1, fy1] = resultFree(L);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const bw = Math.max(FIT_MIN, x1 - x0 + 2 * FIT_PAD), bh = Math.max(FIT_MIN, y1 - y0 + 2 * FIT_PAD);
+  const [fx0, fy0, fx1, fy1] = resultFree(box);
   const span = Math.max(bw * H / (fx1 - fx0), bh * H / (fy1 - fy0));
   const s = H / span;
-  return { cx: mx - ((fx0 + fx1) / 2 - W / 2) / s, cy: my + ((fy0 + fy1) / 2 - H / 2) / s, span };
+  return { cx: (x0 + x1) / 2 - ((fx0 + fx1) / 2 - W / 2) / s, cy: (y0 + y1) / 2 + ((fy0 + fy1) / 2 - H / 2) / s, span };
 }
 function nearestMargin(r: Run) {
   let m = 1e9;
@@ -385,7 +481,6 @@ function hudLevel(L: LevelData, gameClock: string) {
   text(g, gameClock, 52, 156, 40, COL.gold, 500, 'left', FONT.mono);
   text(g, L.date, 260, 154, 24, COL.faint, 500, 'left', FONT.mono);
 }
-function clockAt(L: LevelData, t: number) { const s = Math.floor(L.t0 + t); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
 function drawAttract() {
   const r = attractRun!;
   const c: Cam = { cx: 7500, cy: 7500, span: 15600 };
@@ -400,6 +495,7 @@ function drawAttract() {
   if (board.length) {
     panel(g, W - 420, 640, 380, 330);
     text(g, "TODAY'S BEST", W - 392, 685, 26, COL.goal, 800);
+    if (boardOffline) text(g, 'offline', W - 70, 685, 24, COL.dim, 700, 'right', FONT.mono);
     board.slice(0, 5).forEach((b, i) => { text(g, `${i + 1}. ${b.initials}`, W - 392, 735 + i * 46, 30, COL.text, 700, 'left', FONT.mono); text(g, String(b.score), W - 70, 735 + i * 46, 30, COL.gold, 700, 'right', FONT.mono); });
   }
 }
@@ -418,8 +514,8 @@ function drawIntro() {
   const tier = ['', 'ROOKIE', 'PRO', 'THE REAL MOMENT'][Math.min(3, session!.i + 1)];
   text(g, `LEVEL ${session!.i + 1} / ${LEVELS_PER_RUN} · ${tier}`, W / 2, 210, 36, COL.goal, 800, 'center');
   text(g, `${L.teams} · Game ${L.game} · ${L.date}`, W / 2, 280, 44, COL.text, 800, 'center');
-  text(g, `You start where ${L.fan} stood at ${L.clock_start}.`, W / 2, 350, 36, COL.dim, 600, 'center');
-  text(g, `Reach the ${goalLabel(L).toLowerCase()} in ${L.dur} s. Stay out of the red.`, W / 2, 400, 36, COL.dim, 600, 'center');
+  const task = `Start where ${L.fan} stood at ${L.clock_start}. Reach the ${goalLabel(L).toLowerCase()} unseen.`;
+  text(g, task, W / 2, 370, fitSize(g, task, W - 160, 40, 600), COL.text, 600, 'center');
   const n = Math.max(1, Math.min(3, Math.ceil(INTRO_S - stateT)));
   text(g, `GO IN ${n} · ${cue('or press an arrow key', 'or press A', 'or tap')}`, W / 2, 980, 40, COL.gold, 800, 'center');
 }
@@ -448,44 +544,55 @@ function drawPlay() {
   text(g, `Reach the ${goalLabel(L)} unseen`, W / 2, 1052, 34, COL.goal, 800, 'center');
   text(g, `LEVEL ${session!.i + 1}/${LEVELS_PER_RUN}   SCORE ${total()}`, W - 40, 1052, 26, COL.dim, 700, 'right', FONT.mono);
   minimap(g, r, t, r.x, r.y, MINI.x, MINI.y, MINI.size);
+  if (finger) drawStick(finger);
 }
+// the virtual stick under a steering finger: a ring where it went down, a knob under it (held on the ring)
+const STICK_RING = 110, STICK_KNOB = 46;
+function drawStick(f: { x0: number; y0: number; x: number; y: number }) {
+  const [cx, cy] = canvasAt(f.x0, f.y0), [fx, fy] = canvasAt(f.x, f.y);
+  const [kx, ky] = stickKnob(fx - cx, fy - cy, STICK_RING);
+  g.strokeStyle = 'rgba(255,214,102,0.7)'; g.lineWidth = 6;
+  g.beginPath(); g.arc(cx, cy, STICK_RING, 0, Math.PI * 2); g.stroke();
+  g.fillStyle = 'rgba(4,8,16,0.35)'; g.fill();
+  g.fillStyle = 'rgba(255,214,102,0.85)';
+  g.beginPath(); g.arc(cx + kx, cy + ky, STICK_KNOB, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = COL.fan; g.lineWidth = 3; g.stroke();
+}
+// page pixels to the 1920x1080 canvas
+function canvasAt(px: number, py: number): [number, number] {
+  const b = cv.getBoundingClientRect();
+  return [(px - b.left) * W / b.width, (py - b.top) * H / b.height];
+}
+// frozen at the end of the level: every actor where it stood, the paths up to that moment
 function drawResult() {
-  const r = run!; const L = r.L; const o = r.outcome!;
-  const tEnd = Math.min(L.dur + 45, o.t + stateT * 6);   // the real game plays on at 6x
-  const shown = L.events.filter(e => e.t <= tEnd);
-  const lines = Math.min(RESULT_LINES, shown.length);
+  const r = run!, o = r.outcome!, view = resultView!;
   drawMap(g, cam);
-  drawWorld(g, cam, r, Math.min(tEnd, L.dur + 3), { circles: false, labels: true, avoid: [resultLeft(), resultRight(lines), RESULT_FOOT] });
+  drawWorld(g, cam, r, o.t, { circles: false, labels: true, avoid: [view.box] });
   // the route that existed (green, under the others), the fan's path (gold) and the real pro's path (white)
   if (shownRoute) drawRoute(shownRoute.route);
-  g.lineWidth = 5; g.strokeStyle = 'rgba(255,214,102,0.95)'; g.beginPath();
-  r.path.forEach((p, i) => { const [x, y] = toScreen(cam, p[1], p[2]); if (i) g.lineTo(x, y); else g.moveTo(x, y); }); g.stroke();
-  g.lineWidth = 4; g.strokeStyle = 'rgba(255,255,255,0.85)'; g.setLineDash([10, 8]); g.beginPath();
-  L.fan_path.filter(p => p[0] <= tEnd).forEach((p, i) => { const [x, y] = toScreen(cam, p[1], p[2]); if (i) g.lineTo(x, y); else g.moveTo(x, y); }); g.stroke(); g.setLineDash([]);
+  g.lineWidth = 5; g.strokeStyle = 'rgba(255,214,102,0.95)'; stroke(goldPath(r));
+  g.lineWidth = 4; g.strokeStyle = 'rgba(255,255,255,0.85)'; g.setLineDash([10, 8]); stroke(realPath(r)); g.setLineDash([]);
   if (o.kind === 'caught') { const [x, y] = toScreen(cam, o.x, o.y); cross(x, y, COL.gold); }
-  for (const e of shown) if (e.kind === 'death' && e.x != null) { const [x, y] = toScreen(cam, e.x, e.y!); cross(x, y, COL.enemy); }
+  for (const e of r.L.events) if (e.t <= o.t && e.kind === 'death' && e.x != null) { const [x, y] = toScreen(cam, e.x, e.y!); cross(x, y, COL.enemy); }
   vignette(g, 0);
-  // verdict
-  const [vx0, vy0, vx1, vy1] = resultLeft();
-  panel(g, vx0, vy0, vx1 - vx0, vy1 - vy0, 0.86);
-  const fanDeath = L.events.find(e => e.kind === 'death' && e.text.startsWith(L.fan + ' '));
-  let head = '', sub = '';
-  if (o.kind === 'reached') { head = 'YOU MADE IT'; sub = fanDeath ? `${L.fan} didn't make it: caught at ${fanDeath.clock}.` : `You got there in ${o.t.toFixed(1)} s.`; }
-  else if (o.kind === 'caught') { head = `SEEN BY ${o.by.toUpperCase()}`; sub = `You were seen at ${clockAt(L, o.t)}.` + (fanDeath ? ` The real ${L.fan} was caught at ${fanDeath.clock}.` : ''); }
-  else { head = "TIME'S UP"; sub = fanDeath ? `The real ${L.fan} was caught at ${fanDeath.clock}.` : 'The clock ran out before you got there.'; }
-  text(g, head, 56, 96, 60, o.kind === 'reached' ? COL.goal : COL.gold, 800);
-  text(g, sub, 56, 146, 30, COL.text, 600);
-  text(g, `+${session!.scores[session!.i]} points`, 56, 196, 30, COL.gold, 700, 'left', FONT.mono);
-  let y = 236;
-  if (shownRoute) { text(g, shownRoute.label, 56, 240, 28, COL.goal, 700); y = 280; }
-  text(g, 'Gold: you   White: the real one' + (shownRoute ? '   ' + shownRoute.legend : ''), 56, y, 22, COL.dim, 500);
-  if (stateT > 2.2 && Math.floor(stateT * 2) % 2 === 0) text(g, cue('ARROW KEY FOR NEXT', 'PRESS A FOR NEXT', 'TAP FOR NEXT'), 56, y + 54, 26, COL.gold, 800);
-  // what really happened, as it happened
-  const [px0, py0, px1, py1] = resultRight(lines);
-  panel(g, px0, py0, px1 - px0, py1 - py0, 0.86);
-  text(g, 'WHAT REALLY HAPPENED', W - 612, 66, 24, COL.goal, 800);
-  shown.slice(-RESULT_LINES).forEach((e, i) => text(g, fitText(`${e.clock}  ${short(eventText(e))}`, 560, 24, 600), W - 612, 110 + i * 44, 24, e.kind === 'death' ? '#ff9aa5' : e.kind === 'objective' ? COL.gold : COL.text, 600, 'left'));
-  if (tEnd >= L.dur + 45) text(g, `${L.winner} won the game at ${L.game_end}.`, W / 2, 1050, 30, COL.text, 700, 'center');
+  const [x0, y0, x1, y1] = view.box;
+  panel(g, x0, y0, x1 - x0, y1 - y0, 0.88);
+  for (const l of view.lines) text(g, l.s, l.x, l.y, l.size, l.color, l.weight);
+  drawResultPrompt(view.promptY);
+}
+function drawResultPrompt(y: number) {
+  const x = PANEL_X + PANEL_PAD;
+  if (asking) {
+    text(g, cue('Still playing? Press any key', 'Still playing? Press A', 'Still playing? Tap'), x, y, 34, COL.gold, 800);
+    text(g, `Back to the start in ${Math.max(0, Math.ceil(STILL_S - stateT))} s`, x, y + 42, 26, COL.dim, 700, 'left', FONT.mono);
+    return;
+  }
+  if (stateT > RESULT_READY_S && Math.floor(stateT * 2) % 2 === 0) text(g, cue('ARROW KEY FOR NEXT', 'PRESS A FOR NEXT', 'TAP FOR NEXT'), x, y, 30, COL.gold, 800);
+}
+function stroke(pts: [number, number][]) {
+  g.beginPath();
+  pts.forEach(([px, py], i) => { const [x, y] = toScreen(cam, px, py); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
+  g.stroke();
 }
 // Level files written before the pipeline used original names still carry the official objective names.
 const OLD_WORDS: [RegExp, string][] = [
@@ -506,14 +613,8 @@ function short(s: string) {
   const who = m[2].split(', ');
   return who.length > 2 ? `${m[1]}${who[0]} and ${who.length - 1} more` : s;
 }
-function fitText(s: string, maxW: number, size: number, weight: number) {
-  g.font = `${weight} ${size}px ${FONT.ui}`;
-  if (g.measureText(s).width <= maxW) return s;
-  while (s.length > 4 && g.measureText(s + '…').width > maxW) s = s.slice(0, -1);
-  return s + '…';
-}
-// a green dashed line that grows from the start to the goal over ROUTE_GROW_S
-const ROUTE_GROW_S = 2;
+// a green dashed line that grows from the start to the goal over ROUTE_GROW_S, then stays whole
+const ROUTE_GROW_S = 0.6;
 function drawRoute(rt: Route) {
   const n = Math.max(2, Math.ceil(rt.pts.length * Math.min(1, stateT / ROUTE_GROW_S)));
   g.lineWidth = 5; g.lineCap = 'round'; g.strokeStyle = 'rgba(125,255,176,0.95)'; g.setLineDash([16, 12]); g.beginPath();
@@ -577,7 +678,9 @@ window.addEventListener('resize', fit); fit();
 // ---------- test hooks (only in the test build) ----------
 if (TEST) {
   (window as any).__fog = {
-    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText(), words, route: shownRoute?.label ?? '' }),
+    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText(), words, route: shownRoute?.label ?? '', asking, offline: boardOffline }),
+    // the result panel's box and lines, and the gold path on screen (1920x1080 canvas units)
+    result: () => resultView && run?.outcome ? { box: resultView.box, lines: resultView.lines.map(l => l.s), gold: goldPath(run).map(([x, y]) => toScreen(cam, x, y)) } : null,
     press: (code: string) => press(code), release: (code: string) => release(code),
     setSpeed: (s: number) => { speed = s; },
     // film capture: freeze the wall clock, then advance n frames of 1/fps seconds and draw once

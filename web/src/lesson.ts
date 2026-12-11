@@ -1,0 +1,98 @@
+// One line on the result screen that teaches the skill the game is about, map awareness: what caught you and where
+// the route went instead, or how close the closest call came. Computed from the level data with real names and
+// game clocks. Pure (no DOM).
+import { LevelData, Run, Outcome, FPS, RC, RT, MAPN } from './engine';
+import { Route } from './route';
+
+type Caught = Extract<Outcome, { kind: 'caught' }>;
+interface Call { margin: number; who: string; t: number }
+
+export function clockAt(L: LevelData, t: number) {
+  const s = Math.floor(L.t0 + t);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+// route: the route that existed (route.ts), or null when the level has none
+export function lesson(r: Run, route: Route | null): string {
+  const o = r.outcome;
+  if (!o) return '';
+  if (o.kind === 'caught') return caughtLine(r, o, route);
+  if (o.kind === 'time' && route) {
+    const c = closestCall(r, route.pts.map(([x, y], f) => [f / FPS, x, y]));
+    if (c) return `The route kept ${units(c.margin)} from ${sight(c.who)} at ${clockAt(r.L, c.t)}.`;
+  }
+  const c = closestCall(r, r.path);
+  return c ? `Closest call: ${units(c.margin)} from ${sight(c.who)} at ${clockAt(r.L, c.t)}.` : '';
+}
+
+// "Quid's sight covered the river at 28:53; the route went south of it."
+function caughtLine(r: Run, o: Caught, route: Route | null) {
+  const who = o.by === 'tower' ? 'A tower' : `${o.by}'s sight`;
+  const head = `${who} covered ${place(o.x, o.y, r.L.fan_side)} at ${clockAt(r.L, o.t)}`;
+  if (!route) return head + '.';
+  const f = Math.round(o.t * FPS);
+  if (f >= route.pts.length) return `${head}; the route got there by ${clockAt(r.L, route.arrival)}.`;
+  const [ex, ey] = eyeAt(r, o);
+  const [x, y] = route.pts[f];
+  return `${head}; the route went ${compass(x - ex, y - ey)} of it.`;
+}
+
+// where the sight that caught the light stood: the enemy player, or the nearest standing enemy tower
+function eyeAt(r: Run, o: Caught): [number, number] {
+  const e = r.enemies.find(p => p.name === o.by);
+  if (e) return e.tr.at(o.t);
+  const towers = r.enemyTowersAt(o.t);
+  if (!towers.length) return [o.x, o.y];
+  const near = towers.reduce((a, b) => (Math.hypot(b.x - o.x, b.y - o.y) < Math.hypot(a.x - o.x, a.y - o.y) ? b : a));
+  return [near.x, near.y];
+}
+
+// the nearest any enemy sight came to the points [t, x, y]: units outside its edge, whose, and when
+export function closestCall(r: Run, pts: [number, number, number][]): Call | null {
+  let best: Call | null = null;
+  for (const [t, x, y] of pts) {
+    for (const c of callsAt(r, t, x, y)) if (!best || c.margin < best.margin) best = c;
+  }
+  return best;
+}
+function callsAt(r: Run, t: number, x: number, y: number): Call[] {
+  const calls: Call[] = [];
+  for (const e of r.enemies) {
+    if (!e.tr.isAlive(t)) continue;
+    const [ex, ey] = e.tr.at(t);
+    if (!Number.isNaN(ex)) calls.push({ margin: Math.hypot(x - ex, y - ey) - RC, who: e.name, t });
+  }
+  for (const w of r.enemyTowersAt(t)) calls.push({ margin: Math.hypot(x - w.x, y - w.y) - RT, who: 'tower', t });
+  return calls;
+}
+
+function sight(who: string) { return who === 'tower' ? 'tower sight' : `${who}'s sight`; }
+function units(m: number) {
+  const r = Math.round(m / 10) * 10;
+  return r < 10 ? 'under 10 units' : `${r.toLocaleString('en-US')} units`;
+}
+
+const COMPASS = ['east', 'north-east', 'north', 'north-west', 'west', 'south-west', 'south', 'south-east'];
+// map y is up (north)
+export function compass(dx: number, dy: number) {
+  return COMPASS[(Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8];
+}
+
+// Plain words for an area of the map, to follow "covered": an article and two words at most. The blue base is the
+// south-west corner, the red base the north-east one; the river runs between the two pits (x + y = MAPN), the middle
+// lane from base to base (x = y).
+const BASE_R = 4800, RIVER_HALF = 1500, MID_HALF = 900, EDGE = 2000;
+export function place(x: number, y: number, fanSide?: string) {
+  const river = x + y - MAPN, mid = y - x;
+  if (Math.hypot(x, y) < BASE_R) return baseName('blue', fanSide);
+  if (Math.hypot(MAPN - x, MAPN - y) < BASE_R) return baseName('red', fanSide);
+  if (Math.abs(river) < RIVER_HALF) return 'the river';
+  if (Math.abs(mid) < MID_HALF) return 'the mid lane';
+  if (x < EDGE || y > MAPN - EDGE) return 'the top lane';
+  if (y < EDGE || x > MAPN - EDGE) return 'the bot lane';
+  return `the ${river < 0 ? (mid > 0 ? 'west' : 'south') : (mid > 0 ? 'north' : 'east')} jungle`;
+}
+function baseName(side: string, fanSide?: string) {
+  if (fanSide !== 'blue' && fanSide !== 'red') return 'a base';
+  return side === fanSide ? 'your base' : 'their base';
+}

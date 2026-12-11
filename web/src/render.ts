@@ -257,6 +257,26 @@ export function text(g: CanvasRenderingContext2D, s: string, x: number, y: numbe
   g.fillText(s, x, y);
 }
 
+// greedy word wrap to the given widths (the first line, then the rest), never cut with an ellipsis;
+// runs of spaces inside a line are kept
+export function wrapText(g: CanvasRenderingContext2D, s: string, firstW: number, size: number, weight = 700, restW = firstW, font = FONT.ui): string[] {
+  g.font = `${weight} ${size}px ${font}`;
+  const lines: string[] = [];
+  let cur = '';
+  for (const word of s.split(' ')) {
+    const next = cur ? cur + ' ' + word : word;
+    if (cur.trim() && g.measureText(next).width > (lines.length ? restW : firstW)) { lines.push(cur.trimEnd()); cur = word; } else cur = next;
+  }
+  if (cur.trim()) lines.push(cur.trimEnd());
+  return lines;
+}
+// the largest size up to `size` at which one line fits maxW
+export function fitSize(g: CanvasRenderingContext2D, s: string, maxW: number, size: number, weight = 700, font = FONT.ui) {
+  g.font = `${weight} ${size}px ${font}`;
+  const w = g.measureText(s).width;
+  return w <= maxW ? size : Math.floor(size * maxW / w);
+}
+
 export function panel(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, a = 0.78) {
   g.fillStyle = `rgba(4,8,16,${a})`; g.fillRect(x, y, w, h);
   g.fillStyle = 'rgba(125,255,176,0.9)'; g.fillRect(x, y, 4, h);
