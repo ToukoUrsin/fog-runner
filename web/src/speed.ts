@@ -25,9 +25,13 @@ export function guarded(query: string | null) { return !forced(query); }
 // frame times (ms) of the slab in attract or play: null while they cover less than GUARD_S (keep watching), then
 // 'slow' when their median is above SLOW_MS, else 'ok'
 export function verdict(frameMs: number[]): 'slow' | 'ok' | null {
-  if (frameMs.reduce((a, b) => a + b, 0) < GUARD_S * 1000) return null;
+  if (!covers(frameMs.reduce((a, b) => a + b, 0))) return null;
   return median(frameMs) > SLOW_MS ? 'slow' : 'ok';
 }
+
+// whether frames adding up to sumMs fill the window, to the whole millisecond: sixty 60 fps frames (1000/60 ms each)
+// add up to a hair under 1000 in floating point, and they do cover a second
+function covers(sumMs: number) { return Math.round(sumMs) >= GUARD_S * 1000; }
 
 // the frames of the last GUARD_S seconds: push one, get the verdict on the window
 export class FrameWindow {
@@ -35,7 +39,7 @@ export class FrameWindow {
   private sum = 0;
   push(ms: number): 'slow' | 'ok' | null {
     this.ms.push(ms); this.sum += ms;
-    while (this.ms.length > 1 && this.sum - this.ms[0] >= GUARD_S * 1000) this.sum -= this.ms.shift()!;
+    while (this.ms.length > 1 && covers(this.sum - this.ms[0])) this.sum -= this.ms.shift()!;
     return verdict(this.ms);
   }
   // after a change of view or resolution, judge only the frames drawn after it
