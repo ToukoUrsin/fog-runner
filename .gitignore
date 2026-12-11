@@ -12,3 +12,4 @@ web/public/data/
 *.pyc
 __pycache__/
 .env
+docs/junie-logs/*.raw.log

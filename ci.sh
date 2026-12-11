@@ -5,6 +5,8 @@ npm install --no-audit --no-fund >/dev/null 2>&1 || npm install --no-audit --no-
 npm run typecheck
 npm run build
 npm run build:test
+# the scoreboard server needs no GRID data, so its tests always run
+npx vitest run tests/server.test.ts
 if [ -f web/public/data/index.json ]; then
   npx vitest run
   if [ "${E2E:-1}" = "1" ]; then

@@ -1,0 +1,14 @@
+FROM node:22-alpine AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web/ web/
+RUN npx vite build web
+
+FROM node:22-alpine
+WORKDIR /app
+COPY server/ server/
+COPY --from=build /app/web/dist web/dist
+ENV PORT=8080 WEB_ROOT=/app/web/dist DATA_DIR=/data
+EXPOSE 8080
+CMD ["node", "server/server.mjs"]

@@ -15,6 +15,7 @@ let state: State = 'loading';
 let stateT = 0;                  // seconds in this state (wall clock)
 let idleT = 0;
 let index: IndexEntry[] = [];
+let featured: string | null = null;   // the real moment every run ends on
 const cache = new Map<string, LevelData>();
 let walk: Walk;
 let session: { levels: LevelData[]; i: number; scores: number[]; outcomes: string[] } | null = null;
@@ -39,6 +40,7 @@ async function loadLevel(id: string): Promise<LevelData> {
 async function boot() {
   const [ix, wb] = await Promise.all([fetch('data/index.json').then(r => r.json()), fetch('data/walk.bin').then(r => r.arrayBuffer())]);
   index = ix.levels;
+  featured = ix.featured ?? null;
   walk = new Walk(new Uint8Array(wb));
   const img = new Image(); img.src = 'data/map.png';
   await img.decode(); setMap(img);
@@ -46,6 +48,7 @@ async function boot() {
   const att = index.find(l => l.id === ix.attract) || index[0];
   attractRun = new Run(await loadLevel(att.id), walk);
   for (const l of index) loadLevel(l.id);   // warm the cache
+  if (featured) loadLevel(featured);
   await fetchBoard();
   go('attract');
 }
@@ -73,12 +76,18 @@ async function submitScore(ini: string, score: number) {
 }
 
 // ---------- flow ----------
-function pickLevels(): string[] {
+// Everyone plays the same three levels on the same day, so today's board is a fair race:
+// a rookie level and a pro level drawn from the date, then the real moment.
+function daySeed(day: string) { let h = 2166136261; for (const c of day) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; }
+function pickLevels(day = today()): string[] {
   const out: string[] = [];
+  let s = daySeed(day);
   for (let tier = 1; tier <= LEVELS_PER_RUN; tier++) {
+    if (tier === LEVELS_PER_RUN && featured) { out.push(featured); break; }
     const pool = index.filter(l => l.tier === tier);
     const p = pool.length ? pool : index;
-    out.push(p[Math.floor(Math.random() * p.length)].id);
+    s = Math.imul(s ^ (s >>> 15), 2246822519) >>> 0;
+    out.push(p[s % p.length].id);
   }
   return out;
 }
@@ -118,7 +127,7 @@ function press(code: string) {
   if (state === 'result' && stateT > 2.2) { next(); return; }
   if (state === 'final' && stateT > 1.2) { go('initials'); return; }
   if (state === 'initials') {
-    const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+    const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';   // the server only accepts three letters
     if (k === 'u' || k === 'd') { const i = A.indexOf(initials[initPos]); initials[initPos] = A[(i + (k === 'u' ? 1 : A.length - 1)) % A.length]; sfx.move(); }
     if (k === 'r') { if (initPos < 2) { initPos++; sfx.blip(); } else { sfx.reached(); finish(initials.join('')); } }
     if (k === 'l' && initPos > 0) { initPos--; sfx.blip(); }
@@ -146,11 +155,10 @@ function next() {
 // ---------- loop ----------
 let last = performance.now();
 let speed = 1;   // test builds may run the clock faster
+let manual = false;   // film capture: the host steps the clock frame by frame
 function frame(now: number) {
   let dt = Math.min(0.1, (now - last) / 1000); last = now;
-  dt *= speed;
-  update(dt);
-  draw();
+  if (!manual) { update(dt * speed); draw(); }
   requestAnimationFrame(frame);
 }
 function update(dt: number) {
@@ -354,6 +362,10 @@ if (TEST) {
     state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size }),
     press: (code: string) => press(code), release: (code: string) => release(code),
     setSpeed: (s: number) => { speed = s; },
+    // film capture: freeze the wall clock, then advance n frames of 1/fps seconds and draw once
+    manual: (on: boolean) => { manual = on; },
+    tick: (n = 1, fps = 60) => { for (let i = 0; i < n; i++) update(1 / fps); draw(); return state; },
+    levels: () => pickLevels(),
     run: () => run,
   };
 }
