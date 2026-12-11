@@ -1,8 +1,10 @@
 import { LevelData, EventData, Run, Walk, FPS, RC, MAPN } from './engine';
-import { W, H, COL, FONT, Cam, Box, Project, drawMap, drawWorld, drawFan, drawBump, drawSlabLabels, drawSlabYou, vignette, minimap, minimapBox, text, panel, setMap, setWalls, floorLayerCanvas, goalLabel, toScreen, wrapText, fitSize } from './render';
+import { W, H, COL, FONT, Cam, Box, Project, drawMap, drawWorld, drawFan, drawBump, drawSlabLabels, drawSlabYou, vignette, minimap, minimapBox, text, panel, setMap, setWalls, floorLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels } from './render';
+import { hudScale, scaleBox, edgeMargin } from './hud';
 import { Slab, createSlab, PUCK_H } from './slab';
 import { sfx, unlock, startDrone, stopDrone } from './audio';
 import { Dir, PadInput, readPads } from './pad';
+import { Press, PressQueue, padPresses } from './presses';
 import { touchDirs, touchEnd, stickKnob } from './touch';
 import { LEVELS_PER_RUN, pickLevels as pickDaily, today } from './daily';
 import { Recorder } from './record';
@@ -81,7 +83,7 @@ async function boot() {
   if (featured) loadLevel(featured);
   await fetchBoard();
   keepSending();
-  if (import.meta.env.PROD && !TEST) cacheForOffline(['data/index.json', ...pickLevels().map(id => `data/levels/${id}.json`)]);
+  if (import.meta.env.PROD && !TEST) keepForOffline();
   go('attract');
 }
 
@@ -106,13 +108,21 @@ async function submitScore(ini: string, score: number) {
   await fetchBoard();
 }
 
+// the service worker keeps the game and today's level files; the test build starts it only when a test asks (offline)
+function keepForOffline() { cacheForOffline(['data/index.json', ...pickLevels().map(id => `data/levels/${id}.json`)]); }
+
 // ---------- flow ----------
 function pickLevels(day = today()): string[] { return pickDaily(index, featured, day); }
+let starting = false;   // two presses in one frame on attract start one session, not two
 async function newSession() {
-  const ids = pickLevels();
-  session = { ids, levels: await Promise.all(ids.map(loadLevel)), i: 0, scores: [], outcomes: [], inputs: [] };
-  sessions++;
-  startLevel();
+  if (starting) return;
+  starting = true;
+  try {
+    const ids = pickLevels();
+    session = { ids, levels: await Promise.all(ids.map(loadLevel)), i: 0, scores: [], outcomes: [], inputs: [] };
+    sessions++;
+    startLevel();
+  } finally { starting = false; }
 }
 function startLevel() {
   run = new Run(session!.levels[session!.i], walk);
@@ -135,18 +145,26 @@ function go(s: State) {
 function total() { return session ? session.scores.reduce((a, b) => a + b, 0) : 0; }
 
 // ---------- input: arrow keys (WASD also works), a gamepad or a finger ----------
+// Held arrows steer (held()). Presses go through a queue: every keydown, pad button or tap counts once, however short,
+// and the screen answers it on the next frame (actOnPresses), in the order the presses came.
 const DIRK: Record<string, Dir> = { ArrowUp: 'u', ArrowDown: 'd', ArrowLeft: 'l', ArrowRight: 'r', KeyW: 'u', KeyS: 'd', KeyA: 'l', KeyD: 'r' };
+const presses = new PressQueue();
 function press(code: string) {
   const k = DIRK[code];
   if (!k) return;
   words = 'keys';
   keys.add(k);
-  act(k);
+  queuePress(k);
 }
-// one press from any device; 'a' is the pad's A button or a tap, which only counts where a screen just needs a press
-function act(k: Dir | 'a') {
+// what the browser only allows inside an input event (sound, the Back guard) happens now; the screen's answer next frame
+function queuePress(p: Press) {
   unlock();
   guardBackOnce();
+  presses.push(p);
+}
+function actOnPresses() { for (const p of presses.take()) act(p); }
+// one press from any device; 'a' is the pad's A button or a tap, which only counts where a screen just needs a press
+function act(k: Press) {
   idleT = 0;
   if (state === 'intro' || state === 'play') touched = true;   // a fan who presses to start a level is there
   if (state === 'attract') { sfx.blip(); newSession(); return; }
@@ -169,25 +187,25 @@ window.addEventListener('keydown', e => {
   if (e.repeat) return;
   if (e.code === 'KeyR' && e.shiftKey) operatorR(performance.now());
   else if (DIRK[e.code]) press(e.code);
-  else if (asking) act('a');   // "Still playing? Press any key": any key at all
+  else if (asking) queuePress('a');   // "Still playing? Press any key": any key at all
 });
 window.addEventListener('keyup', e => { if (e.code === 'KeyR' || e.key === 'Shift') operatorRelease(); release(e.code); });
 window.addEventListener('blur', () => { keys.clear(); touchCancel(); operatorRelease(); });
 
-// the pad is polled once a frame; a new direction or A is a press, a held stick or d-pad steers like a held arrow
+// the pad is polled every PAD_POLL_MS, more often than a slow frame, so a short tap is never missed between two
+// readings; a new direction or A is a press, a held stick or d-pad steers like a held arrow
+const PAD_POLL_MS = 8;
 let pad: PadInput = { dirs: new Set(), a: false, connected: false };
 // prompts name the device in hand; a touch-first device (phone, tablet) says TAP / SWIPE from the first screen
 let words: 'keys' | 'pad' | 'touch' = window.matchMedia('(pointer: coarse)').matches ? 'touch' : 'keys';
 function pollPad() {
   const now = readPads(navigator.getGamepads?.() ?? []);
-  if (now.connected && !pad.connected) words = 'pad';
-  const fresh = [...now.dirs].filter(d => !pad.dirs.has(d));
-  const pressA = now.a && !pad.a;
+  const fresh = padPresses(pad, now);
+  if ((now.connected && !pad.connected) || fresh.length) words = 'pad';
   pad = now;
-  if (fresh.length || pressA) words = 'pad';
-  for (const d of fresh) act(d);
-  if (pressA) act('a');
+  for (const p of fresh) queuePress(p);
 }
+setInterval(pollPad, PAD_POLL_MS);
 
 // a finger: held, it steers like held arrows toward where it moved from its first touch; lifted, a tap is a press
 // and a swipe is an arrow (the initials screen takes swipes)
@@ -199,7 +217,7 @@ function touchStart(e: TouchEvent) {
   if (finger) return;
   const t = e.changedTouches[0];
   finger = { id: t.identifier, x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY, farthest: 0 };
-  if (state === 'play') act('a');
+  if (state === 'play') queuePress('a');
 }
 function fingerOffset(e: TouchEvent): [number, number] | null {
   const t = [...e.changedTouches].find(c => c.identifier === finger?.id);
@@ -221,7 +239,7 @@ function touchFinish(e: TouchEvent) {
   const end = touchEnd(d[0], d[1], Math.max(finger.farthest, Math.hypot(d[0], d[1])));
   finger = null; fingerDirs.clear();
   if (state === 'play' || !end) return;
-  act(end === 'tap' ? 'a' : end);
+  queuePress(end === 'tap' ? 'a' : end);
 }
 function touchCancel() { finger = null; fingerDirs.clear(); }
 cv.addEventListener('touchstart', touchStart, { passive: false });
@@ -307,7 +325,7 @@ let speed = 1;   // test builds may run the clock faster
 let manual = false;   // film capture: the host steps the clock frame by frame
 function frame(now: number) {
   let dt = Math.min(0.1, (now - last) / 1000); last = now;
-  pollPad();
+  actOnPresses();
   if (!manual) { update(dt * speed); draw(); }
   requestAnimationFrame(frame);
 }
@@ -538,7 +556,7 @@ function drawIntro() {
   const r = run!; const L = r.L;
   if (slab) {
     drawSlab(cam, SLAB_TILT, 0, r, 0, stateT > 1.5, [r.x, r.y], stateT);
-    drawSlabLabels(g, onSlab, H / cam.span, r, 0, PUCK_H, [INTRO_BAND, INTRO_PROMPT]);
+    drawSlabLabels(g, onSlab, H / cam.span, r, 0, PUCK_H, [INTRO_BAND, INTRO_PROMPT], [r.x, r.y]);
     drawSlabYou(g, onSlab, H / cam.span, r.x, r.y);
   } else {
     drawMap(g, cam);
@@ -558,40 +576,55 @@ function drawIntro() {
   const n = Math.max(1, Math.min(3, Math.ceil(INTRO_S - stateT)));
   text(g, `GO IN ${n} · ${cue('or press an arrow key', 'or press A', 'or tap')}`, W / 2, 980, 40, COL.gold, 800, 'center');
 }
-// HUD panels, the minimap with its legend, and the bottom lines: name tags stay off them
+// HUD panels, the minimap with its legend, and the bottom lines, each with the screen corner or edge it shrinks
+// toward on a short screen (hud.ts); name tags stay off them
 const MINI = { x: 40, y: H - 400, size: 220 };
-const PLAY_HUD: Box[] = [
-  [28, 26, 668, 176], [W - 330, 26, W - 28, 184],
-  minimapBox(MINI.x, MINI.y, MINI.size),
-  [W / 2 - 380, 1014, W / 2 + 380, 1064], [W - 600, 1020, W - 30, 1062],
+const HUD_PARTS: { box: Box; at: [number, number] }[] = [
+  { box: [28, 26, 668, 176], at: [0, 0] },
+  { box: [W - 330, 26, W - 28, 184], at: [W, 0] },
+  { box: minimapBox(MINI.x, MINI.y, MINI.size), at: [0, H] },
+  { box: [W / 2 - 380, 1014, W / 2 + 380, 1064], at: [W / 2, H] },
+  { box: [W - 600, 1020, W - 30, 1062], at: [W, H] },
 ];
+let hudK = 1;   // the play HUD's scale, from the canvas's height on screen (fit)
+function playHud(): Box[] { return HUD_PARTS.map(p => scaleBox(p.box, p.at[0], p.at[1], hudK)); }
+// draw one HUD part scaled by hudK toward its corner or edge (ax, ay)
+function hudAt(ax: number, ay: number, drawPart: () => void) {
+  g.save(); g.translate(ax, ay); g.scale(hudK, hudK); g.translate(-ax, -ay);
+  drawPart();
+  g.restore();
+}
 function drawPlay() {
   const r = run!; const L = r.L;
   const t = r.t + Math.min(acc, 1 / FPS);
+  const hud = playHud();
   if (slab) {
     drawSlab(cam, SLAB_TILT, 0, r, t, true, [r.x, r.y], t);
-    drawSlabLabels(g, onSlab, H / cam.span, r, t, PUCK_H, PLAY_HUD);
+    drawSlabLabels(g, onSlab, H / cam.span, r, t, PUCK_H, hud, [r.x, r.y]);
     drawSlabYou(g, onSlab, H / cam.span, r.x, r.y);
     drawBump(g, cam, bump, t, onSlab);
   } else {
     drawMap(g, cam);
-    drawWorld(g, cam, r, t, { runner: [r.x, r.y], avoid: PLAY_HUD });
+    drawWorld(g, cam, r, t, { runner: [r.x, r.y], avoid: hud });
     drawFan(g, cam, r, r.x, r.y, t);
     drawBump(g, cam, bump, t);
   }
   const m = nearestMargin(r);
   vignette(g, Math.max(0, Math.min(1, 1 - m / 900)));
-  hudLevel(L, clockAt(L, r.t));
-  const left = Math.max(0, L.dur - r.t);
+  hudAt(0, 0, () => hudLevel(L, clockAt(L, r.t)));
+  hudAt(W, 0, () => hudTime(L.dur - r.t, L.dur));
+  hudAt(W / 2, H, () => text(g, `Reach the ${goalLabel(L)} unseen`, W / 2, 1052, 34, COL.goal, 800, 'center'));
+  hudAt(W, H, () => text(g, `LEVEL ${session!.i + 1}/${LEVELS_PER_RUN}   SCORE ${total()}`, W - 40, 1052, 26, COL.dim, 700, 'right', FONT.mono));
+  hudAt(0, H, () => minimap(g, r, t, r.x, r.y, MINI.x, MINI.y, MINI.size));
+  if (finger) drawStick(finger);
+}
+function hudTime(timeLeft: number, dur: number) {
+  const left = Math.max(0, timeLeft);
   panel(g, W - 330, 26, 302, 150);
   text(g, 'TIME', W - 302, 66, 24, COL.dim, 700);
   text(g, left.toFixed(1), W - 302, 150, 76, left < 10 ? COL.enemy : COL.text, 500, 'left', FONT.mono);
   g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(W - 330, 176, 302, 8);
-  g.fillStyle = left < 10 ? COL.enemy : COL.goal; g.fillRect(W - 330, 176, 302 * left / L.dur, 8);
-  text(g, `Reach the ${goalLabel(L)} unseen`, W / 2, 1052, 34, COL.goal, 800, 'center');
-  text(g, `LEVEL ${session!.i + 1}/${LEVELS_PER_RUN}   SCORE ${total()}`, W - 40, 1052, 26, COL.dim, 700, 'right', FONT.mono);
-  minimap(g, r, t, r.x, r.y, MINI.x, MINI.y, MINI.size);
-  if (finger) drawStick(finger);
+  g.fillStyle = left < 10 ? COL.enemy : COL.goal; g.fillRect(W - 330, 176, 302 * left / dur, 8);
 }
 // the virtual stick under a steering finger: a ring where it went down, a knob under it (held on the ring)
 const STICK_RING = 110, STICK_KNOB = 46;
@@ -617,7 +650,7 @@ function drawResult() {
     // straight down, so the fitted camera keeps the paths beside the panel; the paths glow on the slab
     slab.grow(stateT / ROUTE_GROW_S);
     drawSlab(cam, 0, 0, r, o.t, false, null, stateT);
-    drawSlabLabels(g, onSlab, H / cam.span, r, o.t, PUCK_H, [view.box]);
+    drawSlabLabels(g, onSlab, H / cam.span, r, o.t, PUCK_H, [view.box], null);
   } else {
     drawMap(g, cam);
     drawWorld(g, cam, r, o.t, { circles: false, labels: true, avoid: [view.box] });
@@ -727,20 +760,23 @@ function fit() {
   cv.style.width = `${W * sc}px`; cv.style.height = `${H * sc}px`;
   cv.width = Math.round(W * sc * dpr); cv.height = Math.round(cv.width * H / W);
   slab?.resize(W * sc, H * sc, window.devicePixelRatio || 1);
+  hudK = hudScale(H * sc);
+  setEdgeMargin(edgeMargin(W * sc, W));
 }
 window.addEventListener('resize', fit); fit();
 
 // ---------- test hooks (only in the test build) ----------
 if (TEST) {
   (window as any).__fog = {
-    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText(), words, route: shownRoute?.label ?? '', asking, offline: boardOffline }),
+    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText(), words, route: shownRoute?.label ?? '', asking, offline: boardOffline, initials: initials.join('') }),
     // the result panel's box and lines, and the gold path on screen (1920x1080 canvas units)
     result: () => resultView && run?.outcome ? { box: resultView.box, lines: resultView.lines.map(l => l.s), gold: goldPath(run).map(([x, y]) => toScreen(cam, x, y)) } : null,
-    press: (code: string) => press(code), release: (code: string) => release(code),
+    // a key press from a test acts at once, as if a frame had passed
+    press: (code: string) => { press(code); actOnPresses(); }, release: (code: string) => release(code),
     setSpeed: (s: number) => { speed = s; },
     // film capture: freeze the wall clock, then advance n frames of 1/fps seconds and draw once
     manual: (on: boolean) => { manual = on; },
-    tick: (n = 1, fps = 60) => { for (let i = 0; i < n; i++) update(1 / fps); draw(); return state; },
+    tick: (n = 1, fps = 60) => { actOnPresses(); for (let i = 0; i < n; i++) update(1 / fps); draw(); return state; },
     // look checks: point the camera at a map spot (map units) and draw once, with the clock frozen (manual)
     view: (cx: number, cy: number, span: number) => { cam = { cx, cy, span }; draw(); },
     // the slab view: whether it is on, and a map point (map units, z up) on the 1920x1080 screen as last drawn
@@ -750,6 +786,10 @@ if (TEST) {
     ring: (x: number, y: number) => { slab?.probeRing([x, y]); draw(); slab?.probeRing(null); },
     levels: () => pickLevels(),
     run: () => run,
+    // the words drawn over the map in the last frame (YOU, the goal's name, name tags) and the play HUD's boxes
+    labels: () => ({ words: drawnLabels(), hud: playHud() }),
+    // start the service worker as the public build does after loading (the other tests run without it)
+    offline: () => keepForOffline(),
   };
 }
 

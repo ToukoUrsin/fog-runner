@@ -1,6 +1,8 @@
 import { LevelData, Run, RC, RT, MAPN, GOALR, NWC } from './engine';
 import { wallContours, Loop } from './walls';
 import { Bump, bumpAge } from './bump';
+import { Box, Placed, Screen, placeYou, placeGoal, placeTags } from './labels';
+export type { Box };
 
 export const W = 1920, H = 1080;
 export const COL = {
@@ -10,7 +12,13 @@ export const COL = {
 export const FONT = { ui: '"Inter", system-ui, sans-serif', mono: '"Plex Mono", ui-monospace, monospace' };
 
 export interface Cam { cx: number; cy: number; span: number }   // span = map units shown across the screen height
-export type Box = [number, number, number, number];             // screen x0, y0, x1, y1
+
+// words stay this far inside the screen's edge (canvas units; main.ts sets it from the window's size)
+const screen: Screen = { w: W, h: H, margin: 12 };
+export function setEdgeMargin(m: number) { screen.margin = m; }
+// the words of the last drawn frame, for the test build's checks
+let drawnWords: Placed[] = [];
+export function drawnLabels() { return drawnWords.map(p => ({ s: p.s, box: p.box })); }
 
 export function toScreen(c: Cam, x: number, y: number): [number, number] {
   const s = H / c.span;
@@ -137,8 +145,6 @@ export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: numb
   g.globalAlpha = 0.25 * pulse; g.lineWidth = 2;
   g.beginPath(); g.arc(gx, gy, GOALR * s * (1.4 + pulse * 0.5), 0, Math.PI * 2); g.stroke();
   g.globalAlpha = 1;
-  g.fillStyle = COL.goal; g.font = `700 ${Math.max(18, 26 * s / 0.135)}px ${FONT.ui}`; g.textAlign = 'center';
-  g.fillText(goalLabel(L), gx, gy - GOALR * s - 14);
   // enemy towers and sight
   if (circles) {
     g.globalCompositeOperation = 'lighter';
@@ -179,8 +185,6 @@ export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: numb
   }
   // players
   const r = Math.max(7, 120 * s);
-  const fs = Math.max(15, 22 * s / 0.135);
-  g.font = `600 ${fs}px ${FONT.ui}`; g.textAlign = 'center';
   const tags: { s: string; x: number; y: number }[] = [];
   for (const p of [...run.allies.map(a => ({ ...a, team: 'ally' })), ...run.enemies.map(e => ({ ...e, fan: false, team: 'enemy' }))]) {
     if (!p.tr.isAlive(t)) continue;
@@ -195,19 +199,18 @@ export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: numb
     glowDot(g, x, y, r, col, 2.2);
     if (labels) tags.push({ s: p.name + (p.fan ? ' (real)' : ''), x, y });
   }
-  if (labels) placeLabels(g, tags, r, fs, opts.avoid ?? []);
+  const goal = { x: gx, y: gy, top: gy - GOALR * s, bottom: gy + GOALR * s };
+  drawLabels(g, s, L, goal, opts.runner ? toScreen(c, opts.runner[0], opts.runner[1]) : null, tags, opts.avoid ?? []);
 }
 
 // The slab view's labels on the 2D canvas over it: the goal's name and the name tags, each at its point on the slab
 // (project: map point and height to 1920x1080 screen; s: screen pixels per map unit at the camera's target).
 export type Project = (x: number, y: number, z?: number) => [number, number];
-export function drawSlabLabels(g: CanvasRenderingContext2D, project: Project, s: number, run: Run, t: number, tagZ: number, avoid: Box[]) {
+// runner: the light (map units) whose "YOU" drawSlabYou draws, or null when there is none
+export function drawSlabLabels(g: CanvasRenderingContext2D, project: Project, s: number, run: Run, t: number, tagZ: number, avoid: Box[], runner: [number, number] | null) {
   const L = run.L;
-  const [gx, gy] = project(L.goal[0], L.goal[1] + GOALR);
-  g.fillStyle = COL.goal; g.font = `700 ${Math.max(18, 26 * s / 0.135)}px ${FONT.ui}`; g.textAlign = 'center';
-  g.fillText(goalLabel(L), gx, gy - 14);
-  const r = Math.max(7, 120 * s), fs = Math.max(15, 22 * s / 0.135);
-  g.font = `600 ${fs}px ${FONT.ui}`;
+  const [gx, gy] = project(L.goal[0], L.goal[1]);
+  const goal = { x: gx, y: gy, top: project(L.goal[0], L.goal[1] + GOALR)[1], bottom: project(L.goal[0], L.goal[1] - GOALR)[1] };
   const tags: { s: string; x: number; y: number }[] = [];
   for (const p of [...run.allies, ...run.enemies.map(e => ({ ...e, fan: false }))]) {
     if (!p.tr.isAlive(t)) continue;
@@ -215,32 +218,50 @@ export function drawSlabLabels(g: CanvasRenderingContext2D, project: Project, s:
     const [x, y] = project(px, py, tagZ);
     tags.push({ s: p.name + (p.fan ? ' (real)' : ''), x, y });
   }
-  placeLabels(g, tags, r, fs, avoid);
+  drawLabels(g, s, L, goal, runner ? project(runner[0], runner[1]) : null, tags, avoid);
 }
 // "YOU" under the runner's light on the slab
 export function drawSlabYou(g: CanvasRenderingContext2D, project: Project, s: number, x: number, y: number) {
   const [sx, sy] = project(x, y);
-  g.font = `800 ${Math.max(16, 24 * s / 0.135)}px ${FONT.ui}`; g.fillStyle = COL.gold; g.textAlign = 'center';
-  g.fillText('YOU', sx, sy + Math.max(10, 150 * s) * 2.6 + 14);
+  drawYou(g, sx, sy, s);
 }
 
-// name tags that never sit on top of each other or on the boxes to avoid: try above, below, right, left;
-// drop the tag if all four collide
-function placeLabels(g: CanvasRenderingContext2D, tags: { s: string; x: number; y: number }[], r: number, fs: number, avoid: Box[]) {
-  const boxes: Box[] = [...avoid];
-  const hit = (b: Box) => boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
+// The words over the actors, both views (labels.ts places them). "YOU" keeps its spot under the light (light: the
+// runner on screen; drawFan or drawSlabYou draws it), then the goal's name (goal: its centre and the top and bottom
+// of its ring on screen), then the name tags on free sides, never on `avoid` (HUD panels, the minimap).
+type GoalOnScreen = { x: number; y: number; top: number; bottom: number };
+function drawLabels(g: CanvasRenderingContext2D, s: number, L: LevelData, goal: GoalOnScreen, light: [number, number] | null, tags: { s: string; x: number; y: number }[], avoid: Box[]) {
+  const taken = [...avoid];
+  const you = light ? youSpot(g, light[0], light[1], s) : null;
+  if (you) taken.push(you.box);
+  const gs = goalFont(s);
+  g.font = `700 ${gs}px ${FONT.ui}`;
+  const name = goalLabel(L);
+  const gp = placeGoal(name, goal.x, goal.y, goal.top, goal.bottom, g.measureText(name).width, gs, taken, screen);
+  if (gp) { taken.push(gp.box); g.fillStyle = COL.goal; g.textAlign = 'left'; g.fillText(gp.s, gp.x, gp.y); }
+  const fs = Math.max(15, 22 * s / 0.135);
+  g.font = `600 ${fs}px ${FONT.ui}`;
+  const placed = placeTags(tags.map(t => ({ ...t, w: g.measureText(t.s).width })), Math.max(7, 120 * s), fs, taken, screen);
+  placed.forEach(p => nameTag(g, p));
+  g.textAlign = 'center';
+  drawnWords = [...(you ? [you] : []), ...(gp ? [gp] : []), ...placed];
+}
+const goalFont = (s: number) => Math.max(18, 26 * s / 0.135);
+function nameTag(g: CanvasRenderingContext2D, p: Placed) {
   g.lineJoin = 'round'; g.lineWidth = 4; g.strokeStyle = 'rgba(3,6,12,0.85)'; g.textAlign = 'left';
-  for (const t of tags) {
-    const w = g.measureText(t.s).width, h = fs;
-    const spots: [number, number][] = [[t.x - w / 2, t.y - r - 10], [t.x - w / 2, t.y + r + 8 + h], [t.x + r + 8, t.y + h / 3], [t.x - r - 8 - w, t.y + h / 3]];
-    for (const [lx, by] of spots) {
-      const b: Box = [lx - 2, by - h, lx + w + 2, by + 4];
-      if (hit(b)) continue;
-      boxes.push(b);
-      g.strokeText(t.s, lx, by); g.fillStyle = 'rgba(240,246,255,0.92)'; g.fillText(t.s, lx, by);
-      break;
-    }
-  }
+  g.strokeText(p.s, p.x, p.y); g.fillStyle = 'rgba(240,246,255,0.92)'; g.fillText(p.s, p.x, p.y);
+}
+// "YOU" under the light at (sx, sy) on screen: its font is set, its spot is kept inside the screen
+function youSpot(g: CanvasRenderingContext2D, sx: number, sy: number, s: number) {
+  const fs = Math.max(16, 24 * s / 0.135);
+  g.font = `800 ${fs}px ${FONT.ui}`;
+  return placeYou(sx, sy, sy + Math.max(10, 150 * s) * 2.6 + 14, g.measureText('YOU').width, fs, screen);
+}
+function drawYou(g: CanvasRenderingContext2D, sx: number, sy: number, s: number) {
+  const p = youSpot(g, sx, sy, s);
+  if (!p) return;
+  g.fillStyle = COL.gold; g.textAlign = 'left';
+  g.fillText(p.s, p.x, p.y);
   g.textAlign = 'center';
 }
 
@@ -273,8 +294,7 @@ export function drawFan(g: CanvasRenderingContext2D, c: Cam, run: Run, x: number
   g.fillStyle = gr; g.beginPath(); g.arc(sx, sy, rr * 4.5 * flick, 0, Math.PI * 2); g.fill();
   g.globalCompositeOperation = 'source-over';
   g.fillStyle = '#ffffff'; g.beginPath(); g.arc(sx, sy, rr * 0.55, 0, Math.PI * 2); g.fill();
-  g.font = `800 ${Math.max(16, 24 * s / 0.135)}px ${FONT.ui}`; g.fillStyle = COL.gold; g.textAlign = 'center';
-  g.fillText('YOU', sx, sy + rr * 2.6 + 14);
+  drawYou(g, sx, sy, s);
 }
 
 export function vignette(g: CanvasRenderingContext2D, danger: number) {

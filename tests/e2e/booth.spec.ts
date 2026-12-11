@@ -11,6 +11,10 @@ async function waitState(page: Page, s: string, ms = 120000) {
   await page.waitForFunction(x => (window as any).__fog?.state().state === x, s, { timeout: ms });
 }
 async function tap(page: Page, key = 'ArrowRight') { await page.keyboard.down(key); await page.keyboard.up(key); }
+// the game answers presses on its next frame: wait two frames so every key already sent has been acted on
+async function settle(page: Page) {
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+}
 // staff combo: hold Shift, press R twice, optionally keep the second R held
 async function operatorCombo(page: Page, holdMs = 0) {
   await page.keyboard.down('Shift');
@@ -21,42 +25,45 @@ async function operatorCombo(page: Page, holdMs = 0) {
   await page.keyboard.up('Shift');
 }
 
-// attract -> three levels, played with the keys, up to the final screen
+// attract -> three levels, played with the keys, up to the final screen. Driven by the screen the game shows, not by
+// a count of levels: at 30x one frame is up to 3 s of game time, so an arrow can land on the frame after a screen
+// moved on by itself (result -> intro -> play) and start the next level early, as a real press at that moment would.
+// The final screen lasts 3 s of game time, a single slow frame at 30x (software WebGL in the slab view), so a poll
+// may never see it: the session's levels are over once the final or the initials screen shows.
+const ARROWS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+const LEVELS_OVER = ['final', 'initials'];
 async function playLevels(page: Page, i: number) {
   await waitState(page, 'attract');
   await tap(page);
   await waitState(page, 'intro');
-  for (let lvl = 0; lvl < 3; lvl++) {
-    await page.waitForFunction(() => (window as any).__fog.state().stateT > 0.7);
-    await tap(page);
-    await waitState(page, 'play');
-    // a restless fan: random arrows until the level ends
-    const keys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
-    let held: string | null = null;
-    while ((await st(page)).state === 'play') {
-      if (held) await page.keyboard.up(held);
-      held = keys[(i * 7 + lvl * 3 + Math.floor(Math.random() * 4)) % 4];
-      await page.keyboard.down(held);
-      await page.waitForTimeout(40);
-    }
-    if (held) await page.keyboard.up(held);
-    // at 10x the restless fan's last arrow can land 0.8 s of game time into the result screen and move on, as a real press would
-    await page.waitForFunction(() => ['result', 'intro', 'final'].includes((window as any).__fog.state().state));
-    if ((await st(page)).state === 'result') {
+  for (let s = await st(page); !LEVELS_OVER.includes(s.state); s = await st(page)) {
+    expect(['intro', 'play', 'result'], 'the session is still on').toContain(s.state);
+    if (s.state === 'intro' && s.stateT > 0.7) { await tap(page); await settle(page); }
+    else if (s.state === 'play') await restless(page, ARROWS[(i * 7 + s.level * 3 + Math.floor(Math.random() * 4)) % 4]);
+    else if (s.state === 'result' && s.stateT > 2.3) {
       // the fan pressed to start the level, so one press moves on even when the light was seen before it moved
-      expect((await st(page)).asking, 'a fan who started the level is not asked whether still playing').toBe(false);
-      await page.waitForFunction(() => (window as any).__fog.state().stateT > 2.3);
-      await tap(page);
-    }
-    if (lvl < 2) await waitState(page, 'intro');
+      expect(s.asking, 'a fan who started the level is not asked whether still playing').toBe(false);
+      await tap(page); await settle(page);
+    } else await page.waitForTimeout(10);
   }
-  await waitState(page, 'final');
+}
+// a restless fan: one random arrow held for 40 ms
+async function restless(page: Page, key: string) {
+  await page.keyboard.down(key);
+  await page.waitForTimeout(40);
+  await page.keyboard.up(key);
 }
 
 async function playSession(page: Page, i: number) {
   await playLevels(page, i);
   await waitState(page, 'initials');           // the final screen moves on by itself
-  for (let k = 0; k < 3; k++) { await tap(page, 'ArrowUp'); await tap(page, 'ArrowRight'); }
+  await sign(page);
+}
+// one letter up, then next, until the run is signed (three rounds from the first letter; six at most), then the board
+async function sign(page: Page) {
+  for (let k = 0; k < 6 && (await st(page)).state === 'initials'; k++) {
+    await tap(page, 'ArrowUp'); await tap(page, 'ArrowRight'); await settle(page);
+  }
   await waitState(page, 'board');
 }
 
@@ -322,6 +329,7 @@ test.describe('still playing?', () => {
     await idleLevel(page);
     await page.evaluate(() => (window as any).__fog.tick(5 * 60));
     await tap(page, 'Space');                     // not an arrow: any key counts here
+    await page.waitForFunction(() => !(window as any).__fog.state().asking);   // presses are answered on the next frame
     let s = await st(page);
     expect(s.state).toBe('result');
     expect(s.asking).toBe(false);
@@ -341,7 +349,7 @@ test.describe('still playing?', () => {
     await waitState(page, 'intro');
     await page.evaluate(() => { const f = (window as any).__fog; f.manual(true); f.tick(60); });
     await tap(page);                              // GO, then not a single arrow in play
-    expect((await st(page)).state).toBe('play');
+    await waitState(page, 'play', 2000);          // presses are answered on the next frame
     const s = await page.evaluate(() => {
       const f = (window as any).__fog;
       while (f.state().state === 'play') f.tick(30);
@@ -353,6 +361,45 @@ test.describe('still playing?', () => {
     await tap(page);
     await page.evaluate(() => (window as any).__fog.tick(1));
     expect((await st(page)).state).toBe('intro');
+  });
+});
+
+// attract -> three levels -> initials on the film-capture clock, nobody steering; the clock stays frozen there, so the
+// 30 s signing countdown waits while the test presses (presses are still answered every animation frame)
+async function toInitials(page: Page) {
+  await page.goto('/');
+  await waitState(page, 'attract', 30000);
+  await tap(page);
+  await waitState(page, 'intro');
+  const s = await page.evaluate(() => {
+    const f = (window as any).__fog;
+    f.manual(true);
+    for (let i = 0; i < 5000 && f.state().state !== 'initials'; i++) {
+      const now = f.state();
+      if (now.state === 'result' && now.stateT > 1) { f.press('ArrowRight'); f.release('ArrowRight'); }
+      f.tick(30);
+    }
+    return f.state();
+  });
+  expect(s.state).toBe('initials');
+  expect(s.initials).toBe('AAA');
+}
+
+// every press counts once, however short: a fan taps fast on the initials screen
+test.describe('quick presses', () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+
+  test('3 presses of 20 ms each move the letter 3 times', async ({ page }) => {
+    await toInitials(page);
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.down('ArrowUp');
+      await page.waitForTimeout(20);
+      await page.keyboard.up('ArrowUp');
+      await page.waitForTimeout(20);
+    }
+    await page.waitForFunction(() => (window as any).__fog.state().initials === 'DAA', null, { timeout: 2000 });
+    await page.waitForTimeout(300);              // and no press is counted twice
+    expect((await st(page)).initials).toBe('DAA');
   });
 });
 
@@ -388,7 +435,7 @@ test.describe('kiosk', () => {
 });
 
 // a pad on the table instead of a keyboard: a fake standard-mapping pad the page polls every frame
-const PAD_A = 0, PAD_RIGHT = 15;
+const PAD_A = 0, PAD_UP = 12, PAD_RIGHT = 15;
 async function setPad(page: Page, s: { axes?: number[]; buttons?: number[] }) {
   await page.evaluate(s => {
     const p = (window as any).__pad;
@@ -454,6 +501,19 @@ test.describe('gamepad', () => {
     expect(moved).toBe(true);
     expect(errors).toEqual([]);
   });
+
+  test('3 d-pad presses of 20 ms each move the letter 3 times', async ({ page }) => {
+    await toInitials(page);
+    for (let i = 0; i < 3; i++) {
+      await setPad(page, { buttons: [PAD_UP] });
+      await page.waitForTimeout(20);
+      await setPad(page, {});
+      await page.waitForTimeout(20);
+    }
+    await page.waitForFunction(() => (window as any).__fog.state().initials === 'DAA', null, { timeout: 2000 });
+    await page.waitForTimeout(300);
+    expect((await st(page)).initials).toBe('DAA');
+  });
 });
 
 // a phone held sideways: no keyboard, one finger
@@ -505,6 +565,49 @@ test.describe('keyboard booth', () => {
     await page.goto('/');
     await waitState(page, 'attract', 30000);
     expect((await st(page)).words).toBe('keys');
+  });
+});
+
+// a phone held sideways at 844x390: every word over the map stays inside the screen with a margin, no two overlap,
+// tags stay off the HUD, and the HUD is drawn smaller so it covers less of the map
+test.describe('phone landscape', () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+  test.use({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+  const overlap = (a: number[], b: number[]) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+
+  async function checkWords(page: Page, screen: string) {
+    const cssW = (await page.locator('#c').boundingBox())!.width;
+    const margin = 8 * 1920 / cssW - 0.5;   // 8 CSS px, in canvas units
+    const { words, hud } = await page.evaluate(() => (window as any).__fog.labels());
+    expect(words.length, `${screen}: words drawn`).toBeGreaterThan(0);
+    for (const w of words) {
+      const [x0, y0, x1, y1] = w.box;
+      expect(x0 >= margin && y0 >= margin && x1 <= 1920 - margin && y1 <= 1080 - margin, `${screen}: "${w.s}" inside the screen`).toBe(true);
+    }
+    words.forEach((a: any, i: number) => words.forEach((b: any, j: number) => {
+      if (i < j) expect(overlap(a.box, b.box), `${screen}: "${a.s}" and "${b.s}" overlap`).toBe(false);
+    }));
+    if (screen === 'play') {
+      for (const w of words.filter((w: any) => w.s !== 'YOU')) for (const b of hud) expect(overlap(w.box, b), `"${w.s}" on the HUD`).toBe(false);
+      expect(hud[0][2], 'the level panel is smaller than on the booth screen').toBeLessThan(668);
+    }
+  }
+
+  test('labels and HUD fit the screen on the intro card and at the start of play', async ({ page }, info) => {
+    const errors: string[] = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    await page.touchscreen.tap(420, 200);
+    await waitState(page, 'intro', 5000);
+    await page.evaluate(() => { const f = (window as any).__fog; f.manual(true); f.tick(60); });
+    await checkWords(page, 'intro');
+    await page.screenshot({ path: info.outputPath('intro-844x390.png') });
+    await page.evaluate(() => { const f = (window as any).__fog; f.press('ArrowUp'); f.release('ArrowUp'); f.tick(30); });
+    expect((await st(page)).state).toBe('play');
+    await checkWords(page, 'play');
+    await page.screenshot({ path: info.outputPath('play-844x390.png') });
+    expect(errors).toEqual([]);
   });
 });
 

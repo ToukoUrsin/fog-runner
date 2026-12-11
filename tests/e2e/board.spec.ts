@@ -57,7 +57,7 @@ test.describe('second-monitor board', () => {
     const score: number = (await st(game)).score;
     await sign(game);
     const signedAt = Date.now();
-    expect((await st(game)).state).toBe('board');
+    await waitState(game, 'board', 1000);       // the game answers the last press on its next frame
 
     await board.waitForFunction(
       ([ini, sc]) => (window as any).__board.rows().some((e: any) => e.initials === ini && e.score === sc),
