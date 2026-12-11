@@ -74,9 +74,12 @@ test("the slab view draws a dome's ground circle within one cell of the engine r
       const p = g.getImageData(Math.round(sx * k), Math.round(sy * k), 1, 1).data;
       return p[0] - p[1];
     };
-    // along each way out from the enemy: the distance where the red band ends (the sharpest drop in redness)
+    // along each way out from the enemy: the distance where the red band ends (the sharpest drop in redness).
+    // Only ways out that face the camera (south, east, west; the camera tilts from the south): there the line of
+    // sight to a floor point just outside the circle never passes through the dome's shell. On the north side it
+    // does, and the drop found there is the shell's silhouette, not the ground circle.
     const edges: number[] = [];
-    for (const [ux, uy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7071, 0.7071], [-0.7071, 0.7071], [0.7071, -0.7071], [-0.7071, -0.7071]]) {
+    for (const [ux, uy] of [[1, 0], [-1, 0], [0, -1], [0.7071, -0.7071], [-0.7071, -0.7071]]) {
       let best = 0, at = -1, prev: number | null = null;
       for (let d = RC - 300; d <= RC + 300; d += 10) {
         const v = red(ex + ux * d, ey + uy * d);
