@@ -17,8 +17,8 @@ const shot = async (name) => { await p.screenshot({ path: `${out}/${name}.png` }
 await tick(90); await shot('01-attract');
 await p.evaluate(() => window.__fog.press('ArrowUp')); await p.evaluate(() => window.__fog.release('ArrowUp'));
 await tick(30); await shot('02-intro-early');
-await tick(150); await shot('03-intro-late');
-await tick(60);
+await tick(120); await shot('03-intro-late');
+await tick(90);
 // play level 1 by replaying the oracle path through key presses
 const playLevel = async (tag) => {
   const moves = await p.evaluate(() => window.__fog.run().L.oracle_path || []);

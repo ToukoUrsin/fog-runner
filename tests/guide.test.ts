@@ -3,6 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import { introCam, frameBoth, followCam, blendCam, edgeArrow, vignetteStrength, FRAME_BOX, FRAME_S, EASE_S, ARROW_BOX, FOLLOW_SPAN } from '../web/src/guide';
 import { toScreen, W, H, Box } from '../web/src/render';
+import { INTRO_S } from '../web/src/session';
 
 const inside = ([x, y]: [number, number], [x0, y0, x1, y1]: Box, slack = 1e-6) =>
   x >= x0 - slack && x <= x1 + slack && y >= y0 - slack && y <= y1 + slack;
@@ -30,6 +31,7 @@ describe('the intro camera', () => {
   });
 
   it('then lands on the follow camera before the level starts, and eases there without jumps', () => {
+    expect(FRAME_S + EASE_S).toBeLessThan(INTRO_S);
     const end = introCam(runner, goal, FRAME_S + EASE_S), follow = followCam(...runner);
     expect(end.cx).toBeCloseTo(follow.cx, 6); expect(end.cy).toBeCloseTo(follow.cy, 6); expect(end.span).toBeCloseTo(follow.span, 6);
     let last = introCam(runner, goal, FRAME_S);

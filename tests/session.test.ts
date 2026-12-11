@@ -23,6 +23,11 @@ describe('session length', () => {
     expect(sessionSeconds(play)).toBeCloseTo(60 + 3 * (INTRO_S + RESULT_PRESS_S) + FINAL_S + INITIALS_S, 6);
   });
 
+  it('keeps the screens outside play to 32 s a session: a 3 s intro, a press 3 s into each result, 2 s final, 12 s initials', () => {
+    expect([INTRO_S, RESULT_PRESS_S, FINAL_S, INITIALS_S]).toEqual([3, 3, 2, 12]);
+    expect(sessionSeconds([0, 0, 0])).toBeCloseTo(32, 6);
+  });
+
   it('counts a sharp bot walking straight to the goal of a hand-made level', () => {
     const r = playLevel(room(60), open, 'sharp', random(1));
     expect(r.outcome?.kind).toBe('reached');

@@ -8,8 +8,8 @@ import { MAPN } from './engine';
 type Pt = [number, number];
 export const FOLLOW_SPAN = 7600;           // the play camera: map units across the screen height
 export const FRAME_BOX: Box = [140, 480, W - 140, 900];   // screen area the intro frames both in (below its text band)
-export const FRAME_S = 2.2;                // intro seconds with both in frame
-export const EASE_S = 1.8;                 // then this long to ease into the follow camera
+export const FRAME_S = 1.6;                // intro seconds with both in frame
+export const EASE_S = 1.3;                 // then this long to ease into the follow camera (both within the 3 s intro)
 export const ARROW_BOX: Box = [300, 230, W - 90, H - 110];   // the arrow runs on this box's edge, clear of the HUD
 const CALM_S = 3;                          // seconds of play over which the vignette comes up to full strength
 const CALM_MIN = 0.35;                     // its strength at the very start
