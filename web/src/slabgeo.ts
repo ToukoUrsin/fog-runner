@@ -38,7 +38,8 @@ export function boardGeometry(m: ArrayLike<number>, n: number): Geo & { floorEnd
   const floorEnd = b.idx.length;
   const loops = smoothContours(m, n).map(l => simplify(l, SIMPLIFY));
   const { parent, depth } = nesting(loops);
-  const edge: Loop = [[-0.5, -0.5], [n + 0.5, -0.5], [n + 0.5, n + 0.5], [-0.5, n + 0.5]];   // the slab's own rim
+  // the slab's own rim, a cell out: an outline just inside the map's border moves out by up to twice the bevel
+  const edge: Loop = [[-1, -1], [n + 1, -1], [n + 1, n + 1], [-1, n + 1]];
   const faces = new Map<Loop, Facing>([[edge, facing(edge, false)], ...loops.map((l, i): [Loop, Facing] => [l, facing(l, depth[i] % 2 === 0)])]);
   const inset = (l: Loop) => l.map((p, i) => bevelPoint(p, faces.get(l)!, i, 1));
   for (const [outer, holes] of wallAreas(loops, parent, depth, edge)) top(b, inset(outer), holes.map(inset), n);
