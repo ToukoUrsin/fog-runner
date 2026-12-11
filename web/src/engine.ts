@@ -102,14 +102,14 @@ export function slide(walk: Walk, x: number, y: number, dx: number, dy: number, 
   const h: Vec = [dx / n, dy / n];
   const going = was[0] !== 0 || was[1] !== 0, backing = dot(was, h) < 0;
   const on: Vec[] = backing ? [h] : [h, was];   // backing out, the floor behind does not count
-  const leads = (s: Step | null): s is Step => s !== null && (!going || passes(walk, s.p[0], s.p[1], [s.u, ...on]));
+  const leads = (s: Step | null): boolean => s !== null && (!going || passes(walk, s.p[0], s.p[1], [s.u, ...on]));
   const straight = firstStep(walk, x, y, [h]);
   // backing out of a dead end goes on until the straight step is out of it
-  if (leads(straight) && !(backing && deadEnd(walk, straight.p[0], straight.p[1], h))) return [straight.p[0], straight.p[1], NONE];
+  if (straight && leads(straight) && !(backing && deadEnd(walk, straight.p[0], straight.p[1], h))) return [straight.p[0], straight.p[1], NONE];
   const t = turns(walk, x, y, h);
   const tries: Vec[] = [t.near, t.far, [h[0], 0], [0, h[1]]];
   const ahead = firstStep(walk, x, y, tries.filter(u => dot(u, was) >= 0));
-  if (leads(ahead)) return [ahead.p[0], ahead.p[1], was];
+  if (ahead && leads(ahead)) return [ahead.p[0], ahead.p[1], was];
   const w = around(walk, x, y, h, was);
   const across = w ? firstOpen(walk, x, y, [...(w.a === h ? [] : [w.a]), w.d, [w.d[0], 0], [0, w.d[1]]]) : null;
   if (w && across) return [across[0], across[1], w.d];
