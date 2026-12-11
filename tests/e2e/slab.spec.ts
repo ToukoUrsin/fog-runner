@@ -63,40 +63,39 @@ test("the slab view draws a dome's ground circle within one cell of the engine r
     if (!e) return null;
     const [ex, ey] = e.at(r.t);
     f.view(ex, ey, 7600);   // camera on the enemy, the play view's span and tilt
+    // one frame with nothing on the slab canvas but this enemy's ground circle (no board, pieces, shell or other
+    // domes; the 2D overlay is a separate canvas), so the only red edge is the one the player reads as "seen"
+    f.ring(ex, ey);
     const c = document.getElementById('slab') as HTMLCanvasElement;
     const copy = document.createElement('canvas'); copy.width = c.width; copy.height = c.height;
     const g = copy.getContext('2d')!; g.drawImage(c, 0, 0);
     const k = c.width / 1920;
-    // how much redder than green a map point (z = 0) is drawn; null where it is off screen, or not open floor with
-    // open floor on its camera side too (a stone 220 tall, seen 30° from the south, hides up to ~130 units of floor)
+    // how much redder than green a map point (z = 0) is drawn; null off screen
     const red = (x: number, y: number) => {
-      if (!r.walk.ok(x, y) || !r.walk.ok(x, y - 200)) return null;
       const [sx, sy] = f.project(x, y, 0);
       if (sx < 0 || sx >= 1920 || sy < 0 || sy >= 1080) return null;
       const p = g.getImageData(Math.round(sx * k), Math.round(sy * k), 1, 1).data;
       return p[0] - p[1];
     };
-    // along each way out from the enemy: the distance where the red band ends (the sharpest drop in redness).
-    // Only ways out that face the camera (south, east, west; the camera tilts from the south): there the line of
-    // sight to a floor point just outside the circle never passes through the dome's shell. On the north side it
-    // does, and the drop found there is the shell's silhouette, not the ground circle.
+    // along each way out from the enemy: the farthest distance still drawn red (the outer edge of the ground band)
     const edges: number[] = [];
-    for (const [ux, uy] of [[1, 0], [-1, 0], [0, -1], [0.7071, -0.7071], [-0.7071, -0.7071]]) {
-      let best = 0, at = -1, prev: number | null = null;
-      for (let d = RC - 300; d <= RC + 300; d += 10) {
+    for (let a = 0; a < 16; a++) {
+      const ux = Math.cos(a * Math.PI / 8), uy = Math.sin(a * Math.PI / 8);
+      let at = -1, seen = false;
+      for (let d = RC - 300; d <= RC + 300; d += 5) {
         const v = red(ex + ux * d, ey + uy * d);
-        if (v === null) { prev = null; continue; }
-        if (prev !== null && prev - v > best) { best = prev - v; at = d - 5; }
-        prev = v;
+        if (v === null) continue;
+        seen = true;
+        if (v > 60) at = d;
       }
-      if (best > 25) edges.push(at);
+      if (seen) edges.push(at);
     }
     return { edges, RC, WC };
   });
   test.skip(!found, 'no enemy alive at the start of this level');
   await page.screenshot({ path: test.info().outputPath('slab-dome.png') });
   const { edges, RC, WC } = found!;
-  expect(edges.length, 'the ground circle shows on open floor somewhere around the enemy').toBeGreaterThan(0);
+  expect(edges.length, 'the ground circle is on screen around the enemy').toBeGreaterThan(8);
   for (const d of edges) expect(Math.abs(d - RC)).toBeLessThanOrEqual(WC);
 });
 

@@ -745,6 +745,8 @@ if (TEST) {
     // the slab view: whether it is on, and a map point (map units, z up) on the 1920x1080 screen as last drawn
     slab: () => !!slab,
     project: (x: number, y: number, z = 0) => (slab ? slab.project(x, y, z) : toScreen(cam, x, y)),
+    // the slab view: draw once with only the ground circle of the sight dome centred at (x, y) on the slab canvas
+    ring: (x: number, y: number) => { slab?.probeRing([x, y]); draw(); slab?.probeRing(null); },
     levels: () => pickLevels(),
     run: () => run,
   };

@@ -7,7 +7,7 @@ import {
   WebGLRenderer, Scene, PerspectiveCamera, Mesh, InstancedMesh, BufferGeometry, BufferAttribute, CanvasTexture,
   SRGBColorSpace, MeshStandardMaterial, MeshBasicMaterial, ShaderMaterial, SpriteMaterial, Sprite, DirectionalLight,
   PointLight, CylinderGeometry, SphereGeometry, CircleGeometry, RingGeometry, Matrix4, Color, Vector2, Vector3,
-  AdditiveBlending, DoubleSide,
+  AdditiveBlending, DoubleSide, Object3D,
 } from 'three';
 import { Run, Track, NWC, GOALR } from './engine';
 import { W, H, COL, Cam } from './render';
@@ -59,6 +59,8 @@ export class Slab {
   private goal: Mesh;
   private goalLook: MeshBasicMaterial;
   private paths: Mesh[];               // green (under), white, gold
+  private rest: Object3D[];            // everything but the domes, hidden while a ring is probed
+  private probe: [number, number] | null = null;
   private m4 = new Matrix4();
   private v3 = new Vector3();
   private ally = new Color(COL.ally);
@@ -67,7 +69,6 @@ export class Slab {
   constructor(canvas: HTMLCanvasElement, walkMask: Uint8Array, layer: HTMLCanvasElement, keepFrames: boolean) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: keepFrames, powerPreference: 'high-performance' });
     this.renderer.setClearColor(COL.bg);
-    this.scene.add(boardMesh(walkMask, layer));
     const key = new DirectionalLight(0xdfe9ff, 1.6);
     key.position.set(-5000, 9000, 16000);
     this.scene.add(key);
@@ -87,7 +88,9 @@ export class Slab {
       p.renderOrder = 10 + i; p.visible = false; p.frustumCulled = false;
       return p;
     });
-    this.scene.add(this.pucks, this.domes, this.runner, this.halo, this.light, this.goal, ...this.paths);
+    const board = boardMesh(walkMask, layer);
+    this.rest = [board, this.pucks, this.runner, this.halo, this.goal, ...this.paths];
+    this.scene.add(board, this.pucks, this.domes, this.runner, this.halo, this.light, this.goal, ...this.paths);
     this.renderer.compile(this.scene, this.camera);
   }
 
@@ -102,7 +105,19 @@ export class Slab {
     this.placeDomes(f.run, f.t, f.circles, f.runner);
     this.placeRunner(f.runner, f.pulse);
     this.placeGoal(f.run, f.pulse);
+    if (this.probe) this.renderProbe(); else this.renderer.render(this.scene, this.camera);
+  }
+
+  // Look checks (test build): while set, frames show only the ground circle of the sight dome centred nearest to `at`
+  // (map units) on the bare background: no board, pieces, shell or paths, so the circle is the only edge in the frame.
+  probeRing(at: [number, number] | null) { this.probe = at; }
+  private renderProbe() {
+    const shown = this.rest.map(o => o.visible);
+    this.rest.forEach(o => { o.visible = false; });
+    this.domeLook.uniforms.uRingOnly.value = 1;
     this.renderer.render(this.scene, this.camera);
+    this.domeLook.uniforms.uRingOnly.value = 0;
+    this.rest.forEach((o, i) => { o.visible = shown[i]; });
   }
 
   // a map point (z up, map units) on the 1920x1080 screen, as the last frame drew it
@@ -153,16 +168,14 @@ export class Slab {
 
   // each enemy's sight on the floor, with exactly the engine's radius
   private placeDomes(run: Run, t: number, circles: boolean, runner: [number, number] | null) {
-    let n = 0;
-    const put = (x: number, y: number, R: number) => {
-      if (n >= MAX_DOMES) return;
-      this.domes.setMatrixAt(n++, this.m4.makeScale(R, R, R).setPosition(x, y, 0));
-    };
+    const all: [number, number, number][] = [];
     if (circles) {
-      for (const e of run.enemies) { const p = alive(e.tr, t); if (p) put(p[0], p[1], sightRadius(false)); }
-      for (const w of run.enemyTowersAt(t)) put(w.x, w.y, sightRadius(true));
+      for (const e of run.enemies) { const p = alive(e.tr, t); if (p) all.push([p[0], p[1], sightRadius(false)]); }
+      for (const w of run.enemyTowersAt(t)) all.push([w.x, w.y, sightRadius(true)]);
     }
-    this.domes.count = n;
+    const shown = this.probe ? nearest(all, this.probe) : all.slice(0, MAX_DOMES);
+    shown.forEach(([x, y, R], i) => this.domes.setMatrixAt(i, this.m4.makeScale(R, R, R).setPosition(x, y, 0)));
+    this.domes.count = shown.length;
     this.domes.instanceMatrix.needsUpdate = true;
     (this.domeLook.uniforms.uRunner.value as Vector2).set(runner?.[0] ?? NOWHERE, runner?.[1] ?? NOWHERE);
   }
@@ -189,6 +202,11 @@ function alive(tr: Track, t: number): [number, number] | null {
   if (!tr.isAlive(t)) return null;
   const p = tr.at(t);
   return Number.isNaN(p[0]) ? null : p;
+}
+// the one dome (x, y, R) centred nearest to `at`, or none
+function nearest(domes: [number, number, number][], at: [number, number]) {
+  const d = (q: [number, number, number]) => Math.hypot(q[0] - at[0], q[1] - at[1]);
+  return domes.length ? [domes.reduce((a, b) => (d(b) < d(a) ? b : a))] : [];
 }
 
 // ---------- the board: one mesh, one material, one draw call ----------
@@ -253,7 +271,7 @@ function domeGeometry() {
 // and the shell glows at its rim. Additive, so it only ever adds light.
 function domeMaterial() {
   return new ShaderMaterial({
-    uniforms: { uRunner: { value: new Vector2(NOWHERE, NOWHERE) }, uColor: { value: new Color(COL.enemy) } },
+    uniforms: { uRunner: { value: new Vector2(NOWHERE, NOWHERE) }, uColor: { value: new Color(COL.enemy) }, uRingOnly: { value: 0 } },
     vertexShader: `
       varying vec3 vLocal; varying vec3 vNormal; varying vec2 vCentre; varying float vR;
       void main() {
@@ -265,7 +283,7 @@ function domeMaterial() {
         gl_Position = projectionMatrix * modelViewMatrix * p;
       }`,
     fragmentShader: `
-      uniform vec2 uRunner; uniform vec3 uColor;
+      uniform vec2 uRunner; uniform vec3 uColor; uniform float uRingOnly;
       varying vec3 vLocal; varying vec3 vNormal; varying vec2 vCentre; varying float vR;
       void main() {
         float r = length(vLocal.xy);
@@ -278,6 +296,7 @@ function domeMaterial() {
         float edge = smoothstep(band - 0.012, band, r) * (1.0 - smoothstep(0.0, 0.07, vLocal.z));
         float fill = onFloor * (0.06 + 0.16 * smoothstep(0.5, 1.0, r));
         float rim = (1.0 - onFloor) * (0.03 + 0.22 * pow(1.0 - abs(normalize(vNormal).z), 3.0));
+        if (uRingOnly > 0.5) { if (onFloor * edge <= 0.0) discard; gl_FragColor = vec4(uColor, onFloor * edge); return; }
         gl_FragColor = vec4(uColor, min(1.0, fill + rim + 0.75 * edge));
       }`,
     transparent: true, depthWrite: false, blending: AdditiveBlending, side: DoubleSide,
