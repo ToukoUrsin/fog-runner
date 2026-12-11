@@ -47,3 +47,10 @@ The booth brief asks for a live high-score list on a separate monitor, stored an
 - Offline booth: "npm run booth" builds and starts the server on localhost with DATA_DIR=./booth-data so the board lives in a file on the booth laptop and survives restarts; the game and fonts load with no network. A service worker (web/sw.js) caches the game, fonts and today's level files after the first visit, so the hosted game keeps working if the Wi-Fi drops; scores made offline wait in localStorage and are sent when the server answers again (each once).
 - Booth setup in the IDE: add shared run configurations in .run/ (JetBrains format) for "Booth (offline)", "Board monitor" (opens /board), "Unit tests" and "Booth tests (Playwright)".
 - Playwright: tests/e2e/board.spec.ts opens the game and /board in two pages, signs a run in the game and sees it appear on the board within 2 s.
+
+## Task 7: walls that look drawn, not pixelated
+On the booth screen the walls now show as stair-stepped outlines of the 100-unit walk cells, which looks crude next to the soft glow of the map. Keep what blocks the light exactly as it is (the walk mask in engine.ts), and change only how walls are drawn (render.ts):
+- Build the wall layer once from walk.bin: a smooth contour of the mask (upsample the 150x150 mask with bilinear filtering, then marching squares at 0.5, then a couple of Chaikin passes), filled darker than the floor, with a soft inner shadow and a thin, faint light edge. The drawn edge must stay within half a cell of the real boundary everywhere, so what a fan sees is what stops them; add a vitest unit test for the contour builder (pure function) that checks this on a small mask with a diagonal wall and a one-cell hole.
+- The minimap uses the same layer, scaled.
+- On a touch-first device (matchMedia('(pointer: coarse)')) the prompts say TAP / SWIPE from the first screen, not only after the first touch.
+- The legend "Red = in sight (1,150 units: the data has no wards)" sits on the map with low contrast; put it on the minimap's panel so it reads at two metres.
