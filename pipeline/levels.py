@@ -148,17 +148,20 @@ def shipped_oracle(lv):
     """The winning path the game ships: 120 units of spare sight margin and a wall margin, so the replay is safe frame by frame."""
     return oracle(lv, want_path=True, extra=120.0, erode=True)
 
+def pack(r):
+    return None if r is None else dict(n=r['n'], wins=r['wins'], rate=round(r['rate'], 3), wilson95=wilson(r['wins'], r['n']), median_time_s=r['median_time'])
+
+def bot_stats(lv):
+    """The casual, sharp and random bots on one level, as the level file's stats store them (rebot.py re-runs these)."""
+    return dict(casual=pack(sim('greedy', lv, 400, 21)), sharp=pack(sim('greedy', lv, 200, 22, sigma=0, margin=400, react=0.0)),
+                random=pack(sim('random', lv, 400, 23)))
+
 def final_one(c):
     lv = lvl_of(c)
     out = dict(c)
-    cas = sim('greedy', lv, 400, 21)
-    shp = sim('greedy', lv, 200, 22, sigma=0, margin=400, react=0.0)
-    rnd = sim('random', lv, 400, 23)
     orc = shipped_oracle(lv)
     orj = oracle(lv, nstart=10, jit=150, seed=5)
-    def pack(r):
-        return None if r is None else dict(n=r['n'], wins=r['wins'], rate=round(r['rate'], 3), wilson95=wilson(r['wins'], r['n']), median_time_s=r['median_time'])
-    out.update(casual=pack(cas), sharp=pack(shp), random=pack(rnd), oracle=dict(exact_start=bool(orc['winnable'])),
+    out.update(bot_stats(lv), oracle=dict(exact_start=bool(orc['winnable'])),
                oracle_jitter=dict(n=orj['n'], winnable=orj['winnable']), oracle_path=orc['path'])
     return out
 
