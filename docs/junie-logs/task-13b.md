@@ -257,7 +257,7 @@ Created tests/e2e/offline.spec.ts
 | 59 <scratch>
 | ...
 | 22 passed (3.6m)
-| drun: exit 1
+| exit 1
 The test run finished with 22 passing, 4 failing, 1 skipped, and 4 not run, with the failures in the board, booth, and offline end-to-end tests.
 - Opened file
 tests/e2e/board.spec.ts

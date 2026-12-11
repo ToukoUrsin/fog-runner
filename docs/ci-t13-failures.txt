@@ -9,7 +9,7 @@
       61 |
       62 |     await board.waitForFunction(
       63 |       ([ini, sc]) => (window as any).__board.rows().some((e: any) => e.initials === ini && e.score === sc),
-        at /home/daytona/w/tests/e2e/board.spec.ts:60:36
+        at <repo>/tests/e2e/board.spec.ts:60:36
     Error Context: test-results/board-second-monitor-board-8e348-appears-on-board-within-2-s-flat/error-context.md
   2) [flat] › tests/e2e/booth.spec.ts:63:1 › booth loop: clean reset across sessions, no leaks ─────
     TimeoutError: page.waitForFunction: Timeout 120000ms exceeded.
@@ -20,10 +20,10 @@
       12 | }
       13 | async function tap(page: Page, key = 'ArrowRight') { await page.keyboard.down(key); await page.keyboard.up(key); }
       14 | // staff combo: hold Shift, press R twice, optionally keep the second R held
-        at waitState (/home/daytona/w/tests/e2e/booth.spec.ts:11:14)
-        at playLevels (/home/daytona/w/tests/e2e/booth.spec.ts:51:24)
-        at playSession (/home/daytona/w/tests/e2e/booth.spec.ts:57:3)
-        at /home/daytona/w/tests/e2e/booth.spec.ts:76:5
+        at waitState (<repo>/tests/e2e/booth.spec.ts:11:14)
+        at playLevels (<repo>/tests/e2e/booth.spec.ts:51:24)
+        at playSession (<repo>/tests/e2e/booth.spec.ts:57:3)
+        at <repo>/tests/e2e/booth.spec.ts:76:5
     Error Context: test-results/booth-booth-loop-clean-reset-across-sessions-no-leaks-flat/error-context.md
   3) [flat] › tests/e2e/offline.spec.ts:26:1 › with the worker active, /?view=flat and /?x=1 load online 
     TimeoutError: page.waitForFunction: Timeout 30000ms exceeded.
@@ -34,8 +34,8 @@
       11 |   // the page and its scripts are kept (the page tells the worker what it loaded before the worker ran)
       12 |   await page.waitForFunction(async () => {
       13 |     const scripts = [...document.querySelectorAll<HTMLScriptElement>('script[src]')].map(s => s.src);
-        at workerActive (/home/daytona/w/tests/e2e/offline.spec.ts:10:14)
-        at /home/daytona/w/tests/e2e/offline.spec.ts:27:3
+        at workerActive (<repo>/tests/e2e/offline.spec.ts:10:14)
+        at <repo>/tests/e2e/offline.spec.ts:27:3
     Error Context: test-results/offline-with-the-worker-active-view-flat-and-x-1-load-online-flat/error-context.md
   4) [flat] › tests/e2e/offline.spec.ts:31:1 › with the worker active and the network gone, /?view=flat and /?x=1 load from the cached game page 
     TimeoutError: page.waitForFunction: Timeout 30000ms exceeded.
@@ -46,8 +46,8 @@
       11 |   // the page and its scripts are kept (the page tells the worker what it loaded before the worker ran)
       12 |   await page.waitForFunction(async () => {
       13 |     const scripts = [...document.querySelectorAll<HTMLScriptElement>('script[src]')].map(s => s.src);
-        at workerActive (/home/daytona/w/tests/e2e/offline.spec.ts:10:14)
-        at /home/daytona/w/tests/e2e/offline.spec.ts:32:3
+        at workerActive (<repo>/tests/e2e/offline.spec.ts:10:14)
+        at <repo>/tests/e2e/offline.spec.ts:32:3
     Error Context: test-results/offline-with-the-worker-ac-61797-d-from-the-cached-game-page-flat/error-context.md
   4 failed
     [flat] › tests/e2e/board.spec.ts:45:3 › second-monitor board › a run signed in the game appears on /board within 2 s 
@@ -57,4 +57,4 @@
   1 skipped
   4 did not run
   22 passed (3.6m)
-drun: exit 1
+exit 1

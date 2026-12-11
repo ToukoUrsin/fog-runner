@@ -1,0 +1,70 @@
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 1.48s
+
+> fog-runner@0.1.0 build:test
+> VITE_TEST=1 vite build web --outDir dist-test
+
+vite v5.4.21 building for production...
+transforming...
+
+fonts/InterTT-SemiBold.ttf referenced in fonts/InterTT-SemiBold.ttf didn't resolve at build time, it will remain unchanged to be resolved at runtime
+
+fonts/InterTT-Bold.ttf referenced in fonts/InterTT-Bold.ttf didn't resolve at build time, it will remain unchanged to be resolved at runtime
+
+fonts/IBMPlexMono-Medium.ttf referenced in fonts/IBMPlexMono-Medium.ttf didn't resolve at build time, it will remain unchanged to be resolved at runtime
+✓ 31 modules transformed.
+rendering chunks...
+computing gzip size...
+dist-test/board.html                   1.06 kB │ gzip:   0.54 kB
+dist-test/index.html                   1.81 kB │ gzip:   0.90 kB
+dist-test/sw.js                        1.21 kB │ gzip:   0.61 kB
+dist-test/assets/board-DjcoZQmE.js     2.38 kB │ gzip:   1.37 kB
+dist-test/assets/scores-DRjsKFC6.js   24.67 kB │ gzip:   9.47 kB
+dist-test/assets/main-ouLz6CbS.js    530.76 kB │ gzip: 140.52 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 1.39s
+
+ RUN  v2.1.9 <repo>
+
+ ✓ tests/server.test.ts (91 tests) 3898ms
+   ✓ persistence > writes DATA_DIR/scores-YYYY-MM-DD.json and survives a restart 423ms
+
+ Test Files  1 passed (1)
+      Tests  91 passed (91)
+   Start at  17:34:20
+   Duration  4.35s (transform 105ms, setup 0ms, collect 169ms, tests 3.90s, environment 0ms, prepare 62ms)
+
+................................F..........................              [100%]
+=================================== FAILURES ===================================
+_________________ test_long_wall_at_equal_ways_keeps_its_side __________________
+
+    def test_long_wall_at_equal_ways_keeps_its_side():
+        t = trail_to(blob(50, 50, 30, 70), (4995, 5000), (1, 0), 300, (7500, 5000))
+>       assert (t[:151, 0] == 4995).all() and np.diff(t[:151, 1]) == pytest.approx(np.full(150, ST))   # a tie: left (up), kept
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AssertionError: assert (np.True_ and array([-11.5,...-11.5, -11.5]) == approx([11.5 ....5 ± 1.2e-05])
+E        +  where np.True_ = <built-in method all of numpy.ndarray object at 0x7fb7537a0db0>()
+E        +    where <built-in method all of numpy.ndarray object at 0x7fb7537a0db0> = array([4995., 4995., 4995., 4995., 4995., 4995., 4995., 4995., 4995.,\n       4995., 4995., 4995., 4995., 4995., 4995.,...4995., 4995., 4995., 4995., 4995., 4995., 4995., 4995., 4995.,\n       4995., 4995., 4995., 4995., 4995., 4995., 4995.]) == 4995.all
+E         
+E         comparison failed. Mismatched elements: 150 / 150:
+E         Max absolute difference: 23.0
+E         Max relative difference: 2.0
+E         Index  | Obtained | Expected      
+E         (0,)   | -11.5    | 11.5 ± 1.2e-05
+E         (1,)   | -11.5    | 11.5 ± 1.2e-05...
+E         
+E         ...Full output truncated (148 lines hidden), use '-vv' to show)
+
+pipeline/tests/test_move.py:158: AssertionError
+=========================== short test summary info ============================
+FAILED pipeline/tests/test_move.py::test_long_wall_at_equal_ways_keeps_its_side
+1 failed, 58 passed in 11.71s
+

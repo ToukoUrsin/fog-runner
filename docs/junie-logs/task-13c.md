@@ -256,7 +256,7 @@ Created tests/e2e/offline.spec.ts
 | 59 <scratch>
 | ...
 | 22 passed (3.6m)
-| drun: exit 1
+| exit 1
 The test run finished with 22 passing, 4 failing, 1 skipped, and 4 not run, with the failures in the board, booth, and offline end-to-end tests.
 - Opened file
 tests/e2e/board.spec.ts
@@ -404,7 +404,7 @@ Updated tests/e2e/offline.spec.ts
 | 20 <scratch>
 | ...
 | 29 passed (2.6m)
-| drun: exit 1
+| exit 1
 The test run finished with 29 passed, 1 failed, and 1 skipped, with the failure in the booth loop clean-reset test, where the session was still in the "initials" state rather than one of the expected states.
 - Found "go\('(final|initials|board)'|case 'final'|case 'initials'" in web/src/main.ts
 web/src/main.ts [171—175]

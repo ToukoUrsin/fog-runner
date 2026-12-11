@@ -31,7 +31,7 @@ Running 26 tests using 2 workers
       95 | });
       96 |
       97 | test('?view=flat keeps the 2D drawing in the slab view project', async ({ page }) => {
-        at /home/daytona/w/tests/e2e/slab.spec.ts:94:51
+        at <repo>/tests/e2e/slab.spec.ts:94:51
     Error Context: test-results/slab-the-slab-view-draws-a-38721-e-cell-of-the-engine-radius-slab/error-context.md
   1 failed
     [slab] › tests/e2e/slab.spec.ts:57:1 › the slab view draws a dome's ground circle within one cell of the engine radius 

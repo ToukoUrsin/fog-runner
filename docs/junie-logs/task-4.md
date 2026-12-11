@@ -205,7 +205,7 @@ I've written the Task 4 tests and the refactor they needed, but nothing has been
 Commands to run on the remote sandbox:
 - `python3 -m pip install pytest numpy && python3 -m pytest -q pipeline/tests`
 - `npm install && npm run typecheck && npx vitest run`
-- To regenerate the levels so the parity test can pass: on drun in `pipeline/`, run `MERGE=<n> python3 levels.py && python3 publish.py web_data`, then copy `web_data` to `web/public/data` (or run the full `./run_data.sh`).
+- To regenerate the levels so the parity test can pass: on a remote machine in `pipeline/`, run `MERGE=<n> python3 levels.py && python3 publish.py web_data`, then copy `web_data` to `web/public/data` (or run the full `./run_data.sh`).
 ### Notes
 - `ci.sh` now installs pytest and numpy on the sandbox before running the pipeline tests.
 # FILES

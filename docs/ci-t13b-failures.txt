@@ -10,12 +10,12 @@
       38 |     if (s.state === 'intro' && s.stateT > 0.7) { await tap(page); await settle(page); }
       39 |     else if (s.state === 'play') await restless(page, ARROWS[(i * 7 + s.level * 3 + Math.floor(Math.random() * 4)) % 4]);
       40 |     else if (s.state === 'result' && s.stateT > 2.3) {
-        at playLevels (/home/daytona/w/tests/e2e/booth.spec.ts:37:68)
-        at playSession (/home/daytona/w/tests/e2e/booth.spec.ts:55:3)
-        at /home/daytona/w/tests/e2e/booth.spec.ts:74:5
+        at playLevels (<repo>/tests/e2e/booth.spec.ts:37:68)
+        at playSession (<repo>/tests/e2e/booth.spec.ts:55:3)
+        at <repo>/tests/e2e/booth.spec.ts:74:5
     Error Context: test-results/booth-booth-loop-clean-reset-across-sessions-no-leaks-slab/error-context.md
   1 failed
     [slab] › tests/e2e/booth.spec.ts:61:1 › booth loop: clean reset across sessions, no leaks ──────
   1 skipped
   29 passed (2.6m)
-drun: exit 1
+exit 1

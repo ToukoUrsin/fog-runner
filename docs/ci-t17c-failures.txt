@@ -1,0 +1,70 @@
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 1.36s
+
+ RUN  v2.1.9 <repo>
+
+ ✓ tests/server.test.ts (92 tests) 3324ms
+   ✓ persistence > writes DATA_DIR/scores-YYYY-MM-DD.json and survives a restart 374ms
+
+ Test Files  1 passed (1)
+      Tests  92 passed (92)
+   Start at  17:54:48
+   Duration  3.73s (transform 102ms, setup 0ms, collect 119ms, tests 3.32s, environment 0ms, prepare 63ms)
+
+......................................................                   [100%]
+54 passed in 11.17s
+
+ RUN  v2.1.9 <repo>
+
+ ✓ tests/slab.test.ts (15 tests) 110ms
+ ✓ tests/engine.test.ts (282 tests) 468ms
+ ✓ tests/labels.test.ts (20 tests) 13ms
+ ✓ tests/walls.test.ts (16 tests) 451ms
+ ✓ tests/scores.test.ts (10 tests) 24ms
+ ✓ tests/lesson.test.ts (8 tests) 27ms
+ ✓ tests/guide.test.ts (10 tests) 12ms
+ ✓ tests/session.test.ts (8 tests) 10ms
+ ✓ tests/touch.test.ts (13 tests) 8ms
+ ✓ tests/record.test.ts (9 tests) 18ms
+ ✓ tests/route.test.ts (7 tests) 1846ms
+   ✓ the route that existed, on every shipped level > starts at the start, stays on the floor and unseen, and ends in the goal ring 1830ms
+ ❯ tests/speed.test.ts (12 tests | 1 failed) 23ms
+   × the verdict on the first seconds of the slab > keeps the slab at 60 fps and at exactly the limit 7ms
+     → expected null to be 'ok' // Object.is equality
+ ✓ tests/pad.test.ts (10 tests) 7ms
+ ✓ tests/text.test.ts (9 tests) 7ms
+ ✓ tests/bump.test.ts (5 tests) 6ms
+ ✓ tests/presses.test.ts (8 tests) 5ms
+ ✓ tests/server.test.ts (92 tests) 3828ms
+   ✓ persistence > writes DATA_DIR/scores-YYYY-MM-DD.json and survives a restart 420ms
+ ✓ tests/parity.test.ts (130 tests) 195ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/speed.test.ts > the verdict on the first seconds of the slab > keeps the slab at 60 fps and at exactly the limit
+AssertionError: expected null to be 'ok' // Object.is equality
+
+- Expected: 
+"ok"
+
++ Received: 
+null
+
+ ❯ tests/speed.test.ts:31:40
+     29|   });
+     30|   it('keeps the slab at 60 fps and at exactly the limit', () => {
+     31|     expect(verdict(frames(1000 / 60))).toBe('ok');
+       |                                        ^
+     32|     expect(verdict(frames(SLOW_MS))).toBe('ok');
+     33|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+ Test Files  1 failed | 17 passed (18)
+      Tests  1 failed | 663 passed (664)
+   Start at  17:55:05
+   Duration  4.44s (transform 534ms, setup 0ms, collect 957ms, tests 7.05s, environment 4ms, prepare 1.25s)
+
+

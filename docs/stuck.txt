@@ -776,3 +776,21 @@ total                                    holds 207432  windows 35578  long wall 
     ...............
     ...............
     ...............
+
+
+After Task 18 (a held arrow at a long wall slides toward the goal), node scripts/stuck.mjs:
+2885340-g1-3635-vulcan-pit               holds   1608  windows   107  long wall     0 ->     0  wedges    1: small 0  pocket 0  dither 0  slow 1  (detours 107)
+2885340-g1-3654-apa-pit                  holds   1608  windows   125  long wall     0 ->     0  wedges    5: small 0  pocket 0  dither 5  slow 0  (detours 124)
+2980509-g2-1743-blaber-home              holds   1608  windows   156  long wall    29 ->    16  wedges    4: small 0  pocket 0  dither 2  slow 2  (detours 153)
+3000372-g3-4151-blaber-pit               holds   1608  windows   120  long wall     1 ->     0  wedges    2: small 0  pocket 0  dither 0  slow 2  (detours 118)
+2796178-g1-2659-loki-pit                 holds   1608  windows   140  long wall    25 ->    10  wedges    1: small 0  pocket 0  dither 0  slow 1  (detours 140)
+2796222-g3-2844-blaber-home              holds   1608  windows   132  long wall    14 ->     3  wedges    2: small 0  pocket 0  dither 1  slow 1  (detours 130)
+2911120-g3-2016-zven-home                holds   1608  windows   141  long wall    17 ->    15  wedges    7: small 0  pocket 0  dither 1  slow 6  (detours 141)
+2958259-g3-2341-thanatos-pit             holds   1608  windows   155  long wall    11 ->     0  wedges    1: small 0  pocket 0  dither 1  slow 0  (detours 155)
+2825047-g5-2554-blaber-home              holds   1608  windows   114  long wall     0 ->     0  wedges    0: small 0  pocket 0  dither 0  slow 0  (detours 114)
+2825047-g5-2544-blaber-home              holds   1608  windows   114  long wall     0 ->     0  wedges    0: small 0  pocket 0  dither 0  slow 0  (detours 114)
+2825047-g5-2604-thanatos-pit             holds   1608  windows   132  long wall    26 ->     4  wedges    7: small 0  pocket 1  dither 3  slow 3  (detours 130)
+2825047-g5-2624-thanatos-home            holds   1608  windows   155  long wall    15 ->    11  wedges    2: small 0  pocket 0  dither 1  slow 1  (detours 154)
+2885358-g4-2105-blaber-home              holds   1608  windows   120  long wall     7 ->     1  wedges    2: small 0  pocket 0  dither 2  slow 0  (detours 119)
+2885358-g4-2124-zven-home                holds   1608  windows   103  long wall     1 ->     0  wedges    0: small 0  pocket 0  dither 0  slow 0  (detours 103)
+total                                    holds 207432  windows 16916  long wall  2362 ->   753  wedges  358: small 1  pocket 2  dither 115  slow 240  (detours 16755)

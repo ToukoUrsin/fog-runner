@@ -8,9 +8,9 @@
       12 | }
       13 | async function tap(page: Page, key = 'ArrowRight') { await page.keyboard.down(key); await page.keyboard.up(key); }
       14 | // staff combo: hold Shift, press R twice, optionally keep the second R held
-        at waitState (/home/daytona/w/tests/e2e/booth.spec.ts:11:14)
-        at playLevels (/home/daytona/w/tests/e2e/booth.spec.ts:51:24)
-        at /home/daytona/w/tests/e2e/booth.spec.ts:123:5
+        at waitState (<repo>/tests/e2e/booth.spec.ts:11:14)
+        at playLevels (<repo>/tests/e2e/booth.spec.ts:51:24)
+        at <repo>/tests/e2e/booth.spec.ts:123:5
     Error Context: test-results/booth-signing-a-fan-who-wa-610af--not-signed-back-to-attract-flat/error-context.md
   2) [slab] › tests/e2e/slab.spec.ts:57:1 › the slab view draws a dome's ground circle within one cell of the engine radius 
     Error: expect(received).toBeLessThanOrEqual(expected)
@@ -23,11 +23,11 @@
       101 | });
       102 |
       103 | test('?view=flat keeps the 2D drawing in the slab view project', async ({ page }) => {
-        at /home/daytona/w/tests/e2e/slab.spec.ts:100:51
+        at <repo>/tests/e2e/slab.spec.ts:100:51
     Error Context: test-results/slab-the-slab-view-draws-a-38721-e-cell-of-the-engine-radius-slab/error-context.md
   2 failed
     [flat] › tests/e2e/booth.spec.ts:119:3 › signing › a fan who walks off without picking a letter: not signed, back to attract 
     [slab] › tests/e2e/slab.spec.ts:57:1 › the slab view draws a dome's ground circle within one cell of the engine radius 
   1 skipped
   23 passed (3.7m)
-drun: exit 1
+exit 1
