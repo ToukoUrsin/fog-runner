@@ -187,17 +187,33 @@ describe('small blobs and corners never stick', () => {
     expect(r.y).toBeGreaterThanOrEqual(4100);
   });
 
-  it('straight into a long wall, the goal straight behind it at equal ways: slides one way along it, never through, never back', () => {
-    const w = blob(50, 50, 30, 70);                  // x 5000..5100, y 3000..7100: no way around within reach
-    const r = new Run(level([4995, 5000], [7500, 5000], 60), w);
+  // The wall's cells 30..70 and the light's cell 50 are symmetric about y = 5050, so a goal ring centred on y = 5050
+  // makes both ways round equally long (with the goal at y = 5000 the south way is a cell shorter, and the light rightly
+  // goes down). The tie rule: last frame's side, else the left of the arrow (up for right).
+  const equalWays = (across: [number, number]) => {
+    const r = new Run(level([4995, 5000], [7500, 5050], 60), blob(50, 50, 30, 70));   // x 5000..5100, y 3000..7100
+    r.arrows = [1, 0]; r.across = across;
+    const dys: number[] = [];
     for (let f = 0; f < 150; f++) {
       const y = r.y;
       r.step(1, 0);
-      expect(r.x).toBe(4995);
-      expect(r.y).toBeCloseTo(y + 345 / 30, 9);   // a tie: the left of the arrow (up), kept every frame
+      expect(r.x).toBe(4995);                         // never through
+      dys.push(r.y - y);
     }
     hold(r, 1, 0, 150);
+    return { dys, r };
+  };
+
+  it('straight into a long wall at equal ways, no side yet: slides left of the arrow (up), never through, never back', () => {
+    const { dys, r } = equalWays([0, 0]);
+    for (const dy of dys) expect(dy).toBeCloseTo(345 / 30, 9);
     expect(r.x).toBeGreaterThan(5100); expect(r.y).toBeGreaterThan(7100);
+  });
+
+  it('straight into a long wall at equal ways, last frame down: keeps its side (down)', () => {
+    const { dys, r } = equalWays([0, -1]);
+    for (const dy of dys) expect(dy).toBeCloseTo(-345 / 30, 9);
+    expect(r.x).toBeGreaterThan(5100); expect(r.y).toBeLessThan(3000);
   });
 });
 

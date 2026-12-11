@@ -124,11 +124,12 @@ def test_straight_into_a_long_wall_does_not_go_through():
 ST = lib.SPEED / lib.FPS
 TURN = ST * math.sqrt(0.5)
 
-def trail_to(w, start, heading, frames, goal):
-    """Every position of holding the heading with the goal field of goal, as engine.ts Run moves the light."""
+def trail_to(w, start, heading, frames, goal, was=None):
+    """Every position of holding the heading with the goal field of goal, as engine.ts Run moves the light (was: the
+    step across it took the frame before, None for none)."""
     lib.set_walk(w)
     F = lib.goal_field(goal)
-    P = np.array([start], float); W = None
+    P = np.array([start], float); W = None if was is None else np.array([was], float)
     H = np.array([heading], float); H /= np.linalg.norm(H)
     out = [P[0]]
     for _ in range(frames):
@@ -153,10 +154,18 @@ def test_long_wall_with_the_goal_straight_behind_picks_the_shorter_side():
     assert s[60][0] == 4995 and s[60][1] < 4000
     assert s[150][0] > 5100 and s[150][1] < 3000
 
-def test_long_wall_at_equal_ways_keeps_its_side():
-    t = trail_to(blob(50, 50, 30, 70), (4995, 5000), (1, 0), 300, (7500, 5000))
-    assert (t[:151, 0] == 4995).all() and np.diff(t[:151, 1]) == pytest.approx(np.full(150, ST))   # a tie: left (up), kept
+# The wall's cells 30..70 and the light's cell 50 are symmetric about y = 5050, so a goal ring centred on y = 5050 makes
+# both ways round equally long (with the goal at y = 5000 the south way is a cell shorter, and the light rightly goes
+# down). The tie rule: last frame's side, else the left of the arrow (up for right).
+def test_long_wall_at_equal_ways_goes_left_without_a_side():
+    t = trail_to(blob(50, 50, 30, 70), (4995, 5000), (1, 0), 300, (7500, 5050))
+    assert (t[:151, 0] == 4995).all() and np.diff(t[:151, 1]) == pytest.approx(np.full(150, ST))   # a tie: left (up)
     assert t[300][0] > 5100 and t[300][1] > 7100
+
+def test_long_wall_at_equal_ways_keeps_last_frames_side():
+    t = trail_to(blob(50, 50, 30, 70), (4995, 5000), (1, 0), 300, (7500, 5050), was=(0.0, -1.0))
+    assert (t[:151, 0] == 4995).all() and np.diff(t[:151, 1]) == pytest.approx(np.full(150, -ST))  # a tie: right (down), kept
+    assert t[300][0] > 5100 and t[300][1] < 3000
 
 def test_a_flat_wall_pushed_away_from_the_goal_still_stops_the_light():
     t = trail_to(room(lambda i, j: i < 61), (5000, 3000), (1, 0), 200, (2500, 3000))
