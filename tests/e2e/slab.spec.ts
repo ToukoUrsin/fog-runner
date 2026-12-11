@@ -1,5 +1,6 @@
-// The slab view on the screen: the 3D board renders, the runner is a light, a sight dome's ground circle sits at the
-// engine's radius (checked by projecting the engine's own position), and ?view=flat keeps the 2D drawing.
+// The slab view on the screen: the 3D board renders at the full tier within its draw budget, the runner is a light, a
+// sight dome's ground circle sits at the engine's radius (checked by projecting the engine's own position), a slow
+// device steps full -> lite -> flat for that load only, and ?view=flat keeps the 2D drawing.
 // Runs in the "slab" Playwright project against the test build (npm run build:test); skips without level data.
 import { test, expect, Page } from '@playwright/test';
 import { existsSync } from 'node:fs';
@@ -115,18 +116,25 @@ test("the slab view draws a dome's ground circle within one cell of the engine r
 });
 
 // Only raised stone may look like a wall: every sampled floor cell is drawn clearly brighter than every sampled stone
-// top. Cells come from walk.bin: floor with open floor two cells all round (no stone in front of it from the tilted
-// camera), stone tops with stone two cells all round (off the lighter rim). Samples near a sight dome, a puck, the
-// runner's light or the goal ring are left out: those add light on purpose.
+// top. A check of the materials, so it runs at the lite tier, where software WebGL would put the game: the full tier's
+// shadows, focus blur and vignette darken floor on purpose. Cells come from walk.bin: floor with open floor two cells
+// all round and SOUTH_CLEAR cells to the south (the camera looks north from 35 degrees over the table, so stone up to
+// that far south stands in front of the floor), stone tops with stone two cells all round (off the lighter rim).
+// Samples near a sight dome, a puck, the runner's light or the goal ring are left out: those add light on purpose.
+// So is floor just north of a tower, which the tower stands in front of.
 const FLOOR_OVER_STONE = 25;   // luminance, 0-255
+// walk cells: a 220-unit wall seen at 70 degrees from straight down (the film's 55 plus half the 30 degree field of
+// view, the top of the screen) hides 220 * tan 70 = 604 units of floor behind it, about 6 cells; one more for the rim
+const SOUTH_CLEAR = 7;
 test('the slab view draws every floor cell clearly brighter than every stone top', async ({ page }) => {
   await playOnFilmClock(page);
-  const looks = await page.evaluate(() => {
+  expect(await page.evaluate(() => (window as any).__fog.lite())).toBe('lite');
+  const looks = await page.evaluate(south => {
     const f = (window as any).__fog, r = f.run();
     const N = 150, WC = 100, WALL_H = 220, RC = 1150, RT = 1100;
     const m: Uint8Array = r.walk.m;
-    const same = (i: number, j: number, want: number) => {
-      for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) {
+    const same = (i: number, j: number, want: number, back = 2) => {
+      for (let a = -2; a <= 2; a++) for (let b = -back; b <= 2; b++) {
         const p = i + a, q = j + b;
         if ((p >= 0 && p < N && q >= 0 && q < N ? m[p * N + q] : 0) !== want) return false;
       }
@@ -137,29 +145,33 @@ test('the slab view draws every floor cell clearly brighter than every stone top
     for (const a of r.allies) if (a.tr.isAlive(r.t)) { const [x, y] = a.tr.at(r.t); lit.push([x, y, 250]); }
     for (const w of r.enemyTowersAt(r.t)) lit.push([w.x, w.y, RT + 150]);
     for (const w of r.towers) lit.push([w.x, w.y, 250]);
-    const dark = (x: number, y: number) => lit.every(([lx, ly, R]) => Math.hypot(x - lx, y - ly) > R);
+    // a tower (240 high, radius 80) stands in front of the floor north of it, like stone: 240 * tan 70 = 660 units;
+    // toward the screen's sides it leans out in perspective, up to about half its height
+    const tall = r.towers.map((w: any) => [w.x, w.y]);
+    const hidden = (x: number, y: number) => tall.some(([tx, ty]: number[]) => Math.abs(x - tx) <= 80 + WC + 120 && y - ty >= 0 && y - ty <= 660 + WC);
+    const dark = (x: number, y: number) => lit.every(([lx, ly, R]) => Math.hypot(x - lx, y - ly) > R) && !hidden(x, y);
     f.view(7500, 7500, 7600);
     const c = document.getElementById('slab') as HTMLCanvasElement;
     const copy = document.createElement('canvas'); copy.width = c.width; copy.height = c.height;
     const g = copy.getContext('2d')!; g.drawImage(c, 0, 0);
-    const k = c.width / 1920;
+    const k = c.width / 1920, px = g.getImageData(0, 0, c.width, c.height).data;
     const lum = (x: number, y: number, z: number) => {
       const [sx, sy] = f.project(x, y, z);
       if (sx < 10 || sx > 1910 || sy < 10 || sy > 1070) return null;
-      const p = g.getImageData(Math.round(sx * k), Math.round(sy * k), 1, 1).data;
-      return 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
+      const o = (Math.round(sy * k) * c.width + Math.round(sx * k)) * 4;
+      return 0.2126 * px[o] + 0.7152 * px[o + 1] + 0.0722 * px[o + 2];
     };
     const floor: number[] = [], stone: number[] = [];
-    for (let i = 0; i < N; i += 2) for (let j = 0; j < N; j += 2) {
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
       const x = (i + 0.5) * WC, y = (j + 0.5) * WC;
       if (!dark(x, y)) continue;
-      const open = same(i, j, 1), walled = !open && same(i, j, 0);
+      const open = same(i, j, 1, south), walled = !open && same(i, j, 0);
       const v = open ? lum(x, y, 0) : walled ? lum(x, y, WALL_H) : null;
       if (v === null) continue;
       (open ? floor : stone).push(v);
     }
     return { floor, stone };
-  });
+  }, SOUTH_CLEAR);
   await page.screenshot({ path: test.info().outputPath('slab-floor-stone.png') });
   const { floor, stone } = looks;
   expect(floor.length, 'floor cells sampled').toBeGreaterThan(50);
@@ -167,28 +179,61 @@ test('the slab view draws every floor cell clearly brighter than every stone top
   expect(Math.min(...floor), `darkest floor vs brightest stone top ${Math.max(...stone)}`).toBeGreaterThan(Math.max(...stone) + FLOOR_OVER_STONE);
 });
 
+test('the slab view boots at the full tier and draws a play frame in at most 40 draw calls', async ({ page }) => {
+  await playOnFilmClock(page);
+  const seen = await page.evaluate(() => {
+    const f = (window as any).__fog;
+    f.tick(1);
+    return { tier: f.tier(), calls: f.drawCalls(), session: sessionStorage.getItem('fog-tier') };
+  });
+  expect(seen.tier).toBe('full');
+  expect(seen.session).toBe('full');
+  expect(seen.calls, 'draw calls, shadow and focus passes included').toBeGreaterThan(0);
+  expect(seen.calls).toBeLessThanOrEqual(40);
+});
+
 // a weak booth laptop: every frame takes 60 ms of busy work once play starts; the guard watches attract and play all
-// along, so the flat view takes over within 3 s, and a flat view that is still slow draws at a lower resolution
-test('the slab view on a slow device: flat within 3 s of play, then a lower resolution', async ({ page }) => {
+// along and steps down one tier at most every 3 s: lite, then the flat view, then a lower flat resolution. The step is
+// for this load only: localStorage is untouched, and a reload starts at full again.
+// The page is a quarter of 1080p: software WebGL takes seconds per full-size slab frame, and the guard judges 3 s of
+// frames, so at 1080p each step waits on a handful of frames and the test on the renderer, not on the ladder.
+test('the slab view on a slow device: full, then lite, then flat; a reload starts at full again', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.setViewportSize({ width: 960, height: 540 });
   await page.goto('/');
   await page.waitForFunction(() => (window as any).__fog?.state().state === 'attract', null, { timeout: 30000 });
-  expect(await page.evaluate(() => (window as any).__fog.slab())).toBe(true);
+  expect(await page.evaluate(() => (window as any).__fog.tier())).toBe('full');
   await page.keyboard.press('ArrowRight');
   await page.waitForFunction(() => (window as any).__fog.state().state === 'intro');
   await page.keyboard.press('ArrowRight');
   await page.waitForFunction(() => (window as any).__fog.state().state === 'play');
   await page.evaluate(() => (window as any).__fog.slow(60));
-  // the switch itself happens on the next frame or two; tearing down the software WebGL context then blocks the page
-  // once for several seconds under SwiftShader (7.5 s measured), so the wait is wall clock with room for that
-  await page.waitForFunction(() => !(window as any).__fog.slab(), null, { timeout: 15000 });
+  await page.waitForFunction(() => (window as any).__fog.tier() === 'lite', null, { timeout: 20000 });
+  expect(await page.evaluate(() => (window as any).__fog.slab())).toBe(true);
+  // tearing down the software WebGL context blocks the page once for several seconds under SwiftShader (7.5 s
+  // measured), so the wait is wall clock with room for that
+  await page.waitForFunction(() => !(window as any).__fog.slab(), null, { timeout: 45000 });
+  expect(await page.evaluate(() => (window as any).__fog.tier())).toBe('flat');
   await expect(page.locator('#slab')).toBeHidden();
-  expect(await page.evaluate(() => localStorage.getItem('fog-view'))).toBe('flat');
-  await page.waitForFunction(() => (window as any).__fog.resStep() > 0, null, { timeout: 6000 });
+  await page.waitForFunction(() => (window as any).__fog.resStep() > 0, null, { timeout: 8000 });
   expect((await page.evaluate(() => (window as any).__fog.state())).state).toBe('play');
+  expect(await page.evaluate(() => [sessionStorage.getItem('fog-tier'), localStorage.getItem('fog-view')])).toEqual(['flat', null]);
+
+  await page.reload();
+  await page.waitForFunction(() => (window as any).__fog?.state().state === 'attract', null, { timeout: 30000 });
+  expect(await page.evaluate(() => [(window as any).__fog.tier(), (window as any).__fog.slab()])).toEqual(['full', true]);
+});
+
+test('?film always draws the full tier, however slow the device', async ({ page }) => {
+  await page.goto('/?film');
+  await page.waitForFunction(() => (window as any).__fog?.state().state === 'attract', null, { timeout: 30000 });
+  await page.evaluate(() => (window as any).__fog.slow(60));
+  await page.waitForTimeout(5000);
+  expect(await page.evaluate(() => [(window as any).__fog.tier(), (window as any).__fog.slab()])).toEqual(['full', true]);
 });
 
 test('?view=flat keeps the 2D drawing in the slab view project', async ({ page }) => {
   await playOnFilmClock(page, '/?view=flat');
-  expect(await page.evaluate(() => (window as any).__fog.slab())).toBe(false);
+  expect(await page.evaluate(() => [(window as any).__fog.slab(), (window as any).__fog.tier()])).toEqual([false, 'flat']);
   await expect(page.locator('#slab')).toBeHidden();
 });

@@ -15,6 +15,52 @@ export function wallContours(m: ArrayLike<number>, n: number, passes = 3): Loop[
   return traceLoops(boundaryEdges(m, n), n).map(l => chaikin(l, passes));
 }
 
+// The slab view's stone outline: smooth blobs, not the cell staircase. Marching squares at the 0.5 level over the
+// cell centres (outside the mask blocked), then Chaikin passes. Every point stays within half a cell of the mask's
+// boundary, every cell centre stays on its own side, and at a saddle the two blocked cells are joined, as above.
+export function smoothContours(m: ArrayLike<number>, n: number, passes = 2): Loop[] {
+  return chainSegments(marchingSquares(m, n)).map(l => chaikin(l, passes));
+}
+
+// one square between the centres of cells (a, b) to (a + 1, b + 1), corners c0..c3 counter-clockwise from (a, b);
+// where edge k (c_k to c_k+1) changes between floor and wall, the outline crosses its middle
+const CORNERS: Pt[] = [[0, 0], [1, 0], [1, 1], [0, 1]];
+const CROSSINGS: Pt[] = [[1, 0.5], [1.5, 1], [1, 1.5], [0.5, 1]];
+// every square's outline pieces, from crossing to crossing with the floor on the left: around each run of floor
+// corners going counter-clockwise, so the floor corners of a saddle stay apart
+function marchingSquares(m: ArrayLike<number>, n: number): [Pt, Pt][] {
+  const out: [Pt, Pt][] = [];
+  for (let a = -1; a < n; a++) for (let b = -1; b < n; b++) {
+    const open = CORNERS.map(([i, j]) => cellAt(m, n, a + i, b + j));
+    const at = (k: number): Pt => [a + CROSSINGS[k][0], b + CROSSINGS[k][1]];
+    for (let k = 0; k < 4; k++) {
+      if (open[k] || !open[(k + 1) % 4]) continue;
+      let e = (k + 1) % 4;
+      while (open[(e + 1) % 4]) e = (e + 1) % 4;
+      out.push([at(e), at(k)]);
+    }
+  }
+  return out;
+}
+// joins the pieces end to start into closed loops (each crossing starts one piece and ends one)
+function chainSegments(pieces: [Pt, Pt][]): Loop[] {
+  const key = (p: Pt) => `${p[0]},${p[1]}`;
+  const next = new Map(pieces.map(([p, q]) => [key(p), q] as [string, Pt]));
+  const loops: Loop[] = [];
+  for (const [start] of pieces) {
+    if (!next.has(key(start))) continue;
+    const loop: Loop = [];
+    for (let p: Pt | undefined = start; p && next.has(key(p)); ) {
+      loop.push(p);
+      const q: Pt | undefined = next.get(key(p));
+      next.delete(key(p));
+      p = q;
+    }
+    loops.push(loop);
+  }
+  return loops;
+}
+
 const cellAt = (m: ArrayLike<number>, n: number, i: number, j: number) => i >= 0 && i < n && j >= 0 && j < n && m[i * n + j] === 1;
 
 // every cell side between open floor and a blocked cell, as a step from vertex to vertex with the floor on its left;

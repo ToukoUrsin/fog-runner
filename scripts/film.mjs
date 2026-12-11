@@ -1,5 +1,6 @@
 // Film capture: the booth's own frames, stepped by the host clock (test build), 30 frames a second.
 // usage: node scripts/film.mjs http://localhost:8090 OUTDIR   -> OUTDIR/<segment>/f00001.jpg ...
+// ?film pins the slab view's full tier (shadows, focus), whatever the machine's speed.
 import { chromium } from '@playwright/test';
 import fs from 'node:fs';
 const [url = 'http://localhost:8090', out = 'film'] = process.argv.slice(2);
@@ -8,7 +9,8 @@ const p = await b.newPage({ viewport: { width: 1920, height: 1080 } });
 const errors = [];
 p.on('pageerror', e => errors.push(String(e)));
 await p.addInitScript(() => localStorage.setItem('fog-guard', 'off'));   // software WebGL: the speed guard measures, never acts
-await p.goto(url);
+const at = new URL(url); at.searchParams.set('film', '1');
+await p.goto(at.href);
 await p.waitForFunction(() => window.__fog && window.__fog.state().state === 'attract', null, { timeout: 30000 });
 await p.evaluate(() => window.__fog.manual(true));
 const st = () => p.evaluate(() => window.__fog.state());

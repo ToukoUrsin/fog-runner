@@ -76,6 +76,9 @@ test('booth loop: clean reset across sessions, no leaks', async ({ page }) => {
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   await page.goto('/');
   await waitState(page, 'attract', 30000);
+  // in the slab project: the lite tier, where the speed guard puts a device as slow as software WebGL (the full tier's
+  // shadow and focus passes there make one frame take seconds, too slow for key presses to land); no-op when flat
+  await page.evaluate(() => (window as any).__fog.lite());
   await page.evaluate(s => (window as any).__fog.setSpeed(s), SPEED);
   const cdp = await page.context().newCDPSession(page);
   const heap = async () => { await cdp.send('HeapProfiler.collectGarbage'); return (await cdp.send('Runtime.getHeapUsage')).usedSize; };

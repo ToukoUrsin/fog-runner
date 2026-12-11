@@ -2,6 +2,7 @@ import { LevelData, EventData, Run, Walk, FPS, RC, MAPN, UNSEEN_BONUS, NEAR_POIN
 import { W, H, COL, FONT, Cam, Box, Project, EdgeArrow, drawMap, drawWorld, drawBump, drawClose, drawSlabOverlay, drawGoalArrow, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnTagSize } from './render';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, HUD_SMALLEST } from './hud';
 import { Slab, createSlab, PUCK_H } from './slab';
+import { fairTilt, lookAhead, sightCircles, FAIR_TILT_MIN } from './slabgeo';
 import { sfx, unlock, startDrone, stopDrone } from './audio';
 import { Dir, PadInput, readPads } from './pad';
 import { Press, PressQueue, padPresses } from './presses';
@@ -13,7 +14,7 @@ import { Route, replayRoute } from './route';
 import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, mergeSigned } from './scores';
 import { cacheForOffline } from './offline';
 import { lesson, clockAt } from './lesson';
-import { startView, guarded, FrameWindow, backingScale, RES_STEPS, VIEW_KEY, GUARD_OFF_KEY } from './speed';
+import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
 import { introCam, followCam, blendCam, playSpan, edgeArrow, vignetteStrength } from './guide';
 import { INTRO_S, FINAL_S, runLine, frameSeconds } from './session';
 
@@ -23,20 +24,27 @@ type State = 'loading' | 'attract' | 'intro' | 'play' | 'result' | 'final' | 'in
 const TEST = import.meta.env.VITE_TEST === '1';
 const cv = document.getElementById('c') as HTMLCanvasElement;
 const g = cv.getContext('2d')!;
-// The slab view (slab.ts) draws attract, intro, play and result in 3D under #c; ?view=flat, a device the speed guard
-// found too slow (speed.ts, remembered in localStorage) or no WebGL2 keeps the 2D drawing. The Playwright flat project
-// sets the same localStorage key, so it needs no URL. The test build runs the guard as the booth does, unless a test
-// asks it not to act (GUARD_OFF_KEY, as the Playwright projects do: their software WebGL is slow on purpose).
+// The slab view (slab.ts) draws attract, intro, play and result in 3D under #c, at the full or the lite tier; the flat
+// tier keeps the 2D drawing. The speed guard (speed.ts) steps down the tiers on a slow device for this page load only
+// (sessionStorage); ?view=flat, remembered in localStorage, or no WebGL2 starts flat. The Playwright flat project sets
+// the same localStorage key, so it needs no URL. ?film (the film capture) always draws the full tier. The test build
+// runs the guard as the booth does, unless a test asks it not to act (GUARD_OFF_KEY, as the Playwright projects do:
+// their software WebGL is slow on purpose).
 const slabCv = document.getElementById('slab') as HTMLCanvasElement;
-const VIEW = new URLSearchParams(location.search).get('view');
-const FLAT = startView(VIEW, localStorage.getItem(VIEW_KEY)) === 'flat';
-const VIEW_GUARD = guarded(VIEW);   // the guard may switch the slab to flat; the flat view's resolution steps always apply
+const QUERY = new URLSearchParams(location.search);
+const VIEW = QUERY.get('view');
+rememberView(VIEW, localStorage);
+const LADDER = ladderFor(chosenView(VIEW, localStorage.getItem(VIEW_KEY)), QUERY.has('film'));
+let ladder = new TierLadder(LADDER.start, LADDER.floor, sessionStorage);   // measures attract and play, guard acting or not
 let watching = !(TEST && localStorage.getItem(GUARD_OFF_KEY) === 'off');
-const frames = new FrameWindow();   // the frame times (ms) of the last second of attract and play, guard acting or not
-let resStep = 0;                    // the flat view's resolution step (speed.ts RES_STEPS)
-const SLAB_TILT = Math.PI / 6;   // play and intro: 30 degrees from straight down
+const ATTRACT_TILT = 40 * Math.PI / 180;   // attract: the whole table, 40 degrees from straight down
 const ORBIT = Math.PI * 2 / 150;  // attract: one slow turn every 150 s
 let slab: Slab | null = null;
+// The slab's camera in intro and play (slabgeo.ts): the intro frames the runner and the goal from 30 degrees; play
+// eases down to the film's low camera looking ahead of the runner, and back up whenever a sight near the runner would
+// leave the screen (fairTilt). Eased on the game clock, so the film clock draws the same frames.
+let slabTilt = FAIR_TILT_MIN;
+let slabLook = 0;                 // how far into the look-ahead, 0..1
 const IDLE_S = 10;
 const SIGN_S = 30;        // the initials screen signs (or gives up) after this long without a press
 const UNSIGNED_S = 2;
@@ -109,33 +117,32 @@ async function boot() {
   go('attract');
 }
 
+// the slab at the ladder's tier; with no slab (flat chosen, no WebGL2) the ladder starts flat
 function startSlab() {
-  if (FLAT) return;
-  const layer = slabLayerCanvas();
-  if (!layer) return;
-  slab = createSlab(slabCv, walk.m, layer, TEST);
-  if (!slab) return;
+  const layer = ladder.tier === 'flat' ? null : slabLayerCanvas();
+  slab = layer ? createSlab(slabCv, walk.m, layer, TEST, ladder.tier) : null;
+  if (!slab) { ladder = new TierLadder('flat', LADDER.floor, sessionStorage); return; }
   slabCv.style.display = 'block';
   cv.style.background = 'transparent';
   fit();
 }
-// the speed guard, for as long as the booth runs: whenever the last seconds of attract and play were too slow, the flat
-// view takes over from the slab, and a slow flat view draws at the next lower resolution
+// the speed guard, for as long as the booth runs: whenever the last seconds of attract and play were too slow, the
+// slab steps down a tier (full, lite, then the flat view), and a slow flat view draws at the next lower resolution
 function watchSpeed(ms: number) {
   if (state !== 'attract' && state !== 'play') return;
-  if (frames.push(ms) === 'slow') slowDown();
+  if (ladder.measure(ms) === 'slow') slowDown();
 }
-// too slow: the flat view, or the flat view's next lower resolution
-function slowDown() {
-  if (!watching || (slab && !VIEW_GUARD)) return;
-  frames.clear();
-  if (slab) goFlat();
-  else if (resStep < RES_STEPS.length - 1) { resStep++; fit(); }
+function slowDown() { if (watching) stepDown(); }
+function stepDown() {
+  const tier = ladder.tier, res = ladder.res;
+  if (!ladder.stepDown()) return;
+  if (ladder.tier === 'flat' && slab) goFlat();
+  else if (ladder.tier !== tier) { slab?.setTier(ladder.tier); fit(); }
+  if (ladder.res !== res) fit();
 }
 // mid-session too: from this frame on every screen draws flat (each checks `slab`). The slab is dropped before its
 // GPU memory is freed, so a context that fails to close cannot leave the game half on a dead slab.
 function goFlat() {
-  localStorage.setItem(VIEW_KEY, 'flat');
   const old = slab!;
   slab = null;
   slabCv.style.display = 'none';
@@ -187,6 +194,7 @@ function startLevel() {
   bump = null;
   closeAt = -1;
   cam = introCam([run.x, run.y], run.L.goal, 0, playSpan(session!.i, 0));
+  slabTilt = FAIR_TILT_MIN; slabLook = 0;
   acc = 0;
   go('intro');
 }
@@ -441,7 +449,17 @@ function update(dt: number) {
   // (level 1 opens closer and eases out to the usual span, playSpan)
   if (state === 'intro') cam = introCam([run!.x, run!.y], run!.L.goal, stateT, playSpan(session!.i, 0));
   if (state === 'play') cam = blendCam(cam, followCam(run!.x, run!.y, playSpan(session!.i, run!.t)), 1 - Math.pow(0.02, dt));
+  if (state === 'play' && slab) easeSlabCam(run!, dt);
 }
+// down toward the film's tilt gently, back up to keep a sight in view quickly
+function easeSlabCam(r: Run, dt: number) {
+  slabLook += (1 - slabLook) * (1 - Math.pow(0.2, dt));
+  const want = fairTilt([r.x, r.y], slabAim(), cam.span, sightCircles(r, r.t));
+  slabTilt += (want - slabTilt) * (1 - Math.pow(want < slabTilt ? 0.0005 : 0.3, dt));
+}
+// the play camera's aim: a little ahead of the runner-centred camera
+function slabAim() { return lookAhead(cam.cx, cam.cy, cam.span, slabLook); }
+const slabCam = (): Cam => { const [cx, cy] = slabAim(); return { cx, cy, span: cam.span }; };
 
 // ---------- the route that existed ----------
 // after a catch or time running out, the unseen route the level was shipped with; after a win, only when it was faster
@@ -614,7 +632,7 @@ const RUN_LINE = __RUN_MEDIAN_S__ === null ? '' : runLine(LEVELS_PER_RUN, __RUN_
 function drawAttract() {
   const r = attractRun!;
   const c: Cam = { cx: 7500, cy: 7500, span: 15600 };
-  if (slab) drawSlab(c, SLAB_TILT, stateT * ORBIT, r, r.t, true, null, stateT);
+  if (slab) drawSlab(c, ATTRACT_TILT, stateT * ORBIT, r, r.t, true, null, stateT);
   else { drawMap(g, c, 0.95); drawWorld(g, c, r, r.t, { circles: true, labels: false, fan: false }); }
   vignette(g, 0);
   g.fillStyle = 'rgba(3,5,10,0.55)'; g.fillRect(0, 0, W, H);
@@ -637,7 +655,7 @@ const INTRO_PROMPT: Box = [W / 2 - 560, 930, W / 2 + 560, 1000];
 function drawIntro() {
   const r = run!; const L = r.L;
   if (slab) {
-    drawSlab(cam, SLAB_TILT, 0, r, 0, stateT > 1.5, [r.x, r.y], stateT);
+    drawSlab(cam, FAIR_TILT_MIN, 0, r, 0, stateT > 1.5, [r.x, r.y], stateT);
     drawSlabOverlay(g, onSlab, H / cam.span, r, 0, PUCK_H, [INTRO_BAND, INTRO_PROMPT], [r.x, r.y], stateT);
   } else {
     drawMap(g, cam);
@@ -690,7 +708,7 @@ function drawPlay() {
   const hud = playHud();
   const arrow = goalArrow(r);
   if (slab) {
-    drawSlab(cam, SLAB_TILT, 0, r, t, true, [r.x, r.y], t);
+    drawSlab(slabCam(), slabTilt, 0, r, t, true, [r.x, r.y], t);
     drawSlabOverlay(g, onSlab, H / cam.span, r, t, PUCK_H, hud, [r.x, r.y], t, arrow);
     drawBump(g, cam, bump, t, onSlab);
   } else {
@@ -877,7 +895,7 @@ const MAX_BACKING = 3840;
 function fit() {
   const sw = window.innerWidth, sh = window.innerHeight;
   const sc = Math.min(sw / W, sh / H);
-  const dpr = Math.min(backingScale(resStep, window.devicePixelRatio || 1), MAX_BACKING / (W * sc));
+  const dpr = Math.min(backingScale(ladder.res, window.devicePixelRatio || 1), MAX_BACKING / (W * sc));
   cv.style.width = `${W * sc}px`; cv.style.height = `${H * sc}px`;
   cv.width = Math.round(W * sc * dpr); cv.height = Math.round(cv.width * H / W);
   slab?.resize(W * sc, H * sc, window.devicePixelRatio || 1);
@@ -909,9 +927,15 @@ if (TEST) {
     // the touch stick as drawn (canvas units): ring centre, knob centre, the runner and the clearance kept from it
     stick: () => (finger && run && state === 'play' ? stickView(finger) : null),
     // a slow device: busy work every frame, with the speed guard on. It acts at once on the frames it has measured
-    // (slow under software WebGL already), as one slab frame there can outlast a test's wait. And the resolution step.
-    slow: (ms: number) => { busyMs = ms; watching = true; if (frames.judge() === 'slow') slowDown(); },
-    resStep: () => resStep,
+    // (slow under software WebGL already), as one slab frame there can outlast a test's wait. The tier and the flat
+    // view's resolution step, and the draw calls of the last slab frame (0 in the flat view).
+    slow: (ms: number) => { busyMs = ms; watching = true; if (ladder.slow()) slowDown(); },
+    // one real step from full to lite, as the guard takes on a slow device: tests that are not about the tiers run
+    // where software WebGL would put them, not at the full tier's shadows and focus blur
+    lite: () => { if (ladder.tier === 'full') stepDown(); return ladder.tier; },
+    tier: () => ladder.tier,
+    resStep: () => ladder.res,
+    drawCalls: () => slab?.drawCalls() ?? 0,
     project: (x: number, y: number, z = 0) => (slab ? slab.project(x, y, z) : toScreen(cam, x, y)),
     // the slab view: draw once with only the ground circle of the sight dome centred at (x, y) on the slab canvas
     ring: (x: number, y: number) => { slab?.probeRing([x, y]); draw(); slab?.probeRing(null); },

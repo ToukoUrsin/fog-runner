@@ -1,49 +1,66 @@
-// The speed guard: a slow slab falls back to the flat view; the URL can force either view.
+// The tier ladder: full -> lite -> flat when frames are slow, spikes ignored, never back up, kept in sessionStorage only.
 import { describe, it, expect } from 'vitest';
-import { startView, guarded, verdict, median, FrameWindow, backingScale, GUARD_S, SLOW_MS } from '../web/src/speed';
+import {
+  chosenView, ladderFor, rememberView, verdict, median, FrameWindow, TierLadder, backingScale, slabPixelRatio, Store,
+  GUARD_S, SLOW_MS, STEP_GAP_S, TIER_KEY, VIEW_KEY,
+} from '../web/src/speed';
 
 const frames = (ms: number, seconds = GUARD_S) => Array.from({ length: Math.ceil(seconds * 1000 / ms) }, () => ms);
+function store(): Store & { data: Map<string, string>; writes: number } {
+  const data = new Map<string, string>();
+  const s = {
+    data, writes: 0,
+    getItem: (k: string) => data.get(k) ?? null,
+    setItem: (k: string, v: string) => { s.writes++; data.set(k, v); },
+    removeItem: (k: string) => { s.writes++; data.delete(k); },
+  };
+  return s;
+}
+// feed frames to the ladder, stepping whenever the guard may act (as main.ts does); the tiers it stepped to
+function play(l: TierLadder, ms: number[]) {
+  const steps: string[] = [];
+  for (const m of ms) if (l.measure(m) === 'slow' && l.stepDown()) steps.push(l.tier === 'flat' && l.res ? `res${l.res}` : l.tier);
+  return steps;
+}
 
-describe('the view to start in', () => {
-  it('takes ?view first, whatever the device remembered', () => {
-    expect(startView('slab', 'flat')).toBe('slab');
-    expect(startView('flat', null)).toBe('flat');
+describe('the view chosen by hand', () => {
+  it('takes ?view first, then a remembered ?view=flat, else none', () => {
+    expect(chosenView('slab', 'flat')).toBe('slab');
+    expect(chosenView('flat', null)).toBe('flat');
+    expect(chosenView(null, 'flat')).toBe('flat');
+    expect(chosenView(null, null)).toBeNull();
+    expect(chosenView('nonsense', 'slab')).toBeNull();
   });
-  it('then what the device remembered, then the slab', () => {
-    expect(startView(null, 'flat')).toBe('flat');
-    expect(startView(null, null)).toBe('slab');
-    expect(startView('nonsense', 'slab')).toBe('slab');
+  it('writes localStorage only for an explicit ?view', () => {
+    const local = store();
+    rememberView(null, local); rememberView('other', local);
+    expect(local.writes).toBe(0);
+    rememberView('flat', local);
+    expect(local.getItem(VIEW_KEY)).toBe('flat');
+    rememberView('slab', local);
+    expect(local.getItem(VIEW_KEY)).toBeNull();
   });
-  it('watches the frames only when the URL did not choose the view', () => {
-    expect(guarded(null)).toBe(true);
-    expect(guarded('other')).toBe(true);
-    expect(guarded('slab')).toBe(false);
-    expect(guarded('flat')).toBe(false);
+  it('starts at full unless flat was chosen; ?view=slab stops at lite; ?film never leaves full', () => {
+    expect(ladderFor(null, false)).toEqual({ start: 'full', floor: 'flat' });
+    expect(ladderFor('slab', false)).toEqual({ start: 'full', floor: 'lite' });
+    expect(ladderFor('flat', false)).toEqual({ start: 'flat', floor: 'flat' });
+    expect(ladderFor('flat', true)).toEqual({ start: 'full', floor: 'full' });
   });
 });
 
-describe('the verdict on the first seconds of the slab', () => {
+describe('the verdict on the last seconds', () => {
   it('waits until the frames cover the whole window', () => {
     expect(verdict([])).toBeNull();
     expect(verdict(frames(100, GUARD_S - 0.2))).toBeNull();
   });
-  it('keeps the slab at 60 fps and at exactly the limit', () => {
+  it('is ok at 60 fps and at exactly 30 fps, slow just under it', () => {
     expect(verdict(frames(1000 / 60))).toBe('ok');
     expect(verdict(frames(SLOW_MS))).toBe('ok');
+    expect(verdict(frames(SLOW_MS + 2))).toBe('slow');
   });
-  it('falls back when the median frame is slower than the limit', () => {
-    expect(verdict(frames(SLOW_MS + 5))).toBe('slow');
-  });
-  it('judges the median: a few long hitches do not count, mostly slow frames do', () => {
-    expect(verdict([...frames(16), 900, 900, 900])).toBe('ok');
+  it('judges the median: a few long frames do not count, mostly slow frames do', () => {
+    expect(verdict([...frames(16), 400, 400, 400])).toBe('ok');
     expect(verdict([...frames(60), 5, 5, 5])).toBe('slow');
-  });
-  it('keeps watching: a booth that turns slow after a fast start is caught', () => {
-    const w = new FrameWindow();
-    const last = (ms: number[]) => ms.map(m => w.push(m)).pop();
-    expect(last(frames(16))).toBe('ok');
-    expect(last(frames(16, 30))).toBe('ok');
-    expect(last(frames(150))).toBe('slow');
   });
   it('judges only the frames after a clear', () => {
     const w = new FrameWindow();
@@ -52,23 +69,77 @@ describe('the verdict on the first seconds of the slab', () => {
     expect(w.push(16)).toBeNull();
     expect(frames(16).map(m => w.push(m)).pop()).toBe('ok');
   });
-  // __fog.slow() turns the guard on mid-play: it judges the second already measured, without waiting for a new frame
-  it('gives the verdict on the frames it holds without a new one', () => {
-    const w = new FrameWindow();
-    expect(w.judge()).toBeNull();
-    frames(150).forEach(m => w.push(m));
-    expect(w.judge()).toBe('slow');
-    frames(16).forEach(m => w.push(m));
-    expect(w.judge()).toBe('ok');
-  });
   it('takes the middle of an odd list and the mean of the middle two of an even one', () => {
     expect(median([3, 1, 2])).toBe(2);
     expect(median([4, 1, 3, 2])).toBe(2.5);
   });
 });
 
-describe('the flat view at a lower resolution', () => {
-  it('steps from the device ratio to 1, then down to 0.5, and no further', () => {
+describe('the tier ladder', () => {
+  it('steps full -> lite -> flat, one tier per slow window, then lowers the flat resolution', () => {
+    const l = new TierLadder('full', 'flat', store());
+    expect(play(l, frames(50, GUARD_S * 4 + 1))).toEqual(['lite', 'flat', 'res1', 'res2']);
+  });
+  it('stays at full on a fast device', () => {
+    const l = new TierLadder('full', 'flat', store());
+    expect(play(l, frames(16, 30))).toEqual([]);
+    expect(l.tier).toBe('full');
+  });
+  it('ignores a single frame over 0.5 s: it neither fills the window nor makes it slow', () => {
+    const l = new TierLadder('full', 'flat', store());
+    expect(play(l, [...frames(20, GUARD_S - 0.4), 900, 20])).toEqual([]);
+    expect(l.measure(20)).toBeNull();   // the window still lacks the 0.9 s the spike would have filled
+    const spiky = new TierLadder('full', 'flat', store());
+    const ms = frames(20, 12).flatMap((m, i) => (i % 40 === 0 ? [m, 2000] : [m]));
+    expect(play(spiky, ms)).toEqual([]);
+  });
+  it('counts long frames that come in a row: a device at 1 fps steps down', () => {
+    const l = new TierLadder('full', 'flat', store());
+    expect(play(l, frames(900, 4))).toEqual(['lite']);
+  });
+  it('steps at most once per 3 s', () => {
+    const l = new TierLadder('full', 'flat', store());
+    expect(play(l, frames(50))).toEqual(['lite']);
+    expect(play(l, frames(50, STEP_GAP_S - 0.2))).toEqual([]);
+    expect(play(l, frames(50, 0.3))).toEqual(['flat']);
+  });
+  it('never steps back up within a page load', () => {
+    const l = new TierLadder('full', 'flat', store());
+    play(l, frames(50));
+    expect(l.tier).toBe('lite');
+    play(l, frames(5, 60));
+    expect(l.tier).toBe('lite');
+  });
+  it('stops at its floor: lite for ?view=slab, full for ?film', () => {
+    const slab = new TierLadder('full', 'lite', store());
+    expect(play(slab, frames(50, 20))).toEqual(['lite']);
+    const film = new TierLadder('full', 'full', store());
+    expect(play(film, frames(50, 20))).toEqual([]);
+  });
+  it('keeps the tier in the session store it is given, and nowhere else', () => {
+    const session = store();
+    const l = new TierLadder('full', 'flat', session);
+    expect(session.getItem(TIER_KEY)).toBe('full');
+    play(l, frames(50, GUARD_S * 2 + 1));
+    expect(session.getItem(TIER_KEY)).toBe('flat');
+    expect([...session.data.keys()]).toEqual([TIER_KEY]);
+  });
+  it('starts a new load at full again, whatever the last load stepped to', () => {
+    const session = store();
+    play(new TierLadder('full', 'flat', session), frames(50, GUARD_S * 2 + 1));
+    const { start, floor } = ladderFor(chosenView(null, null), false);
+    expect(new TierLadder(start, floor, session).tier).toBe('full');
+    expect(session.getItem(TIER_KEY)).toBe('full');
+  });
+});
+
+describe('pixels per tier', () => {
+  it('draws the slab at up to 2x at full and 1x at lite', () => {
+    expect(slabPixelRatio('full', 3)).toBe(2);
+    expect(slabPixelRatio('full', 1.25)).toBe(1.25);
+    expect(slabPixelRatio('lite', 2)).toBe(1);
+  });
+  it('steps the flat view from the device ratio to 1, then down to 0.5, and no further', () => {
     expect([0, 1, 2, 3, 4].map(s => backingScale(s, 2))).toEqual([2, 1, 0.75, 0.5, 0.5]);
   });
   it('never draws more pixels than the device has', () => {
