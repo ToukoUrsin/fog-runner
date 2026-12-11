@@ -12,8 +12,8 @@ export type DailyEntry = { id: string; tier: number; casual?: number; arrival?: 
 // level 1 is always quick: a proven route this fast and a casual bot this lucky
 export const QUICK_ARRIVAL_S = 14;
 export const QUICK_CASUAL = 0.5;
-// and its proven route passes this close to a sight edge in its first 8 s: a near miss by design (400 asked; only 2
-// shipped levels meet 400, so 600 as the task allows when fewer than 8 qualify)
+// and its proven route passes this close to a sight edge in its first 8 s: a near miss by design (400 asked; of the
+// shipped quick rookie levels 2 meet 400 and 3 meet 600, so 600, as the task allows when fewer than 8 qualify)
 export const NEAR_GAP = 600;
 
 // the board's day: UTC, the same on the server and on every booth screen

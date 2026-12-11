@@ -31,10 +31,32 @@ function caughtLine(r: Run, o: Caught, route: Route | null) {
   const head = `${who} covered ${place(o.x, o.y, r.L.fan_side)} at ${clockAt(r.L, o.t)}`;
   if (!route) return head + '.';
   const f = Math.round(o.t * FPS);
-  if (f >= route.pts.length) return `${head}; the route got there by ${clockAt(r.L, route.arrival)}.`;
+  if (f >= route.pts.length) return `${head}; ${arrivedFirst(r, o, route)}.`;
   const [ex, ey] = eyeAt(r, o);
   const [x, y] = route.pts[f];
   return `${head}; the route went ${compass(x - ex, y - ey)} of it.`;
+}
+
+// the route arrived before the catch: when, unless that is the catch's own second ("28:51 ... by 28:51" says
+// nothing); then what the route did instead: its longest wait, else how far it kept from the sight that caught you
+const WAIT_MIN_S = 0.5;
+function arrivedFirst(r: Run, o: Caught, route: Route) {
+  const by = clockAt(r.L, route.arrival);
+  if (by !== clockAt(r.L, o.t)) return `the route got there by ${by}`;
+  const w = longestWait(route.pts);
+  if (w.frames / FPS >= WAIT_MIN_S) return `the route waited ${(w.frames / FPS).toFixed(1)} s at ${clockAt(r.L, w.from / FPS)} first`;
+  const c = closestCall(r, route.pts.map(([x, y], f) => [f / FPS, x, y]), o.by);
+  return c ? `the route kept ${units(c.margin)} from it` : `the route got there by ${by}`;
+}
+// the longest run of frames the route stood still: its first frame and its length in frames
+function longestWait(pts: [number, number][]) {
+  let best = { from: 0, frames: 0 }, from = 0;
+  for (let f = 1; f < pts.length; f++) {
+    const still = pts[f][0] === pts[f - 1][0] && pts[f][1] === pts[f - 1][1];
+    if (!still) { from = f; continue; }
+    if (f - from > best.frames) best = { from, frames: f - from };
+  }
+  return best;
 }
 
 // where the sight that caught the light stood: the enemy player, or the nearest standing enemy tower
@@ -47,11 +69,12 @@ function eyeAt(r: Run, o: Caught): [number, number] {
   return [near.x, near.y];
 }
 
-// the nearest any enemy sight came to the points [t, x, y]: units outside its edge, whose, and when
-export function closestCall(r: Run, pts: [number, number, number][]): Call | null {
+// the nearest any enemy sight (or only who's: an enemy's name or 'tower') came to the points [t, x, y]: units outside
+// its edge, whose, and when
+export function closestCall(r: Run, pts: [number, number, number][], who?: string): Call | null {
   let best: Call | null = null;
   for (const [t, x, y] of pts) {
-    for (const c of callsAt(r, t, x, y)) if (!best || c.margin < best.margin) best = c;
+    for (const c of callsAt(r, t, x, y)) if ((!who || c.who === who) && (!best || c.margin < best.margin)) best = c;
   }
   return best;
 }
