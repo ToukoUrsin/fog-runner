@@ -31,7 +31,7 @@ The game ships 129 levels from 41 real series (tier 1: 40, tier 2: 40, tier 3: 4
 
 ## Built with JetBrains Junie
 
-Six of the jobs were done by Junie, JetBrains' coding agent, through the Junie CLI on this repo with Claude Opus 5.5 as its model and `.junie/AGENTS.md` as its guidelines. The first four hardened the booth (scoreboard server tests, operator keys, gamepad and colour-safe sight rings, pipeline tests with a Python/TypeScript parity check). Tasks 5 and 6 changed the game itself: wall sliding in the engine and the bots, the countdown start, the signing window, touch play and original objective names (Task 5); server-side replay of every signed run, the live second-monitor board and the offline booth (Task 6). The task texts are in `docs/junie-tasks.md`, the logs in `docs/junie-logs/`, and `AI_SHOWCASE.md` lists what each task found.
+Seven of the jobs were done by Junie, JetBrains' coding agent, through the Junie CLI on this repo with Claude Opus 5.5 as its model and `.junie/AGENTS.md` as its guidelines. The first four hardened the booth (scoreboard server tests, operator keys, gamepad and colour-safe sight rings, pipeline tests with a Python/TypeScript parity check). Tasks 5 and 6 changed the game itself: wall sliding in the engine and the bots, the countdown start, the signing window, touch play and original objective names (Task 5); server-side replay of every signed run, the live second-monitor board and the offline booth (Task 6); smooth wall outlines drawn from the walk mask, never more than half a cell from what really blocks you (Task 7). The task texts are in `docs/junie-tasks.md`, the logs in `docs/junie-logs/`, and `AI_SHOWCASE.md` lists what each task found.
 
 ## Run it
 
