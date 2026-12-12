@@ -178,6 +178,9 @@ const dot = (u: Vec, v: Vec) => u[0] * v[0] + u[1] * v[1];
 
 // Where one frame of movement takes the light from (x, y) with arrows (dx, dy); was is the step across slide() returned
 // last frame for the same arrows ([0, 0] after a change; Run keeps it). pipeline/lib.py move() is the same rule.
+// A diagonal not going around whose way ahead ends in a concave corner within AROUND steps (the inner corner of a plus,
+// say) steps along its axis part that gets further along it (pocketDodge()), so it bends past the block instead of
+// walking into the corner and backing out of it.
 // Ahead first: the straight step (which ends any going around); if a wall blocks it, the same step turned 45° toward
 // the side with more open floor, then the other turn, then the arrow's axis parts, leaving out any that would undo the
 // step across of last frame (for a diagonal the two turns are its axis parts, and the one that gains more along the
@@ -200,6 +203,8 @@ export function slide(walk: Walk, x: number, y: number, dx: number, dy: number, 
   const on: Vec[] = backing ? [h] : [h, was];   // backing out, the floor behind does not count
   const leads = (s: Step | null): boolean => s !== null && (!going || passes(walk, s.p[0], s.p[1], [s.u, ...on]));
   const straight = firstStep(walk, x, y, [h]);
+  const dodge = straight && !going && h[0] && h[1] ? pocketDodge(walk, x, y, h) : null;
+  if (dodge) return [dodge[0], dodge[1], NONE];
   // backing out of a dead end goes on until the straight step is out of it
   if (straight && leads(straight) && !(backing && deadEnd(walk, straight.p[0], straight.p[1], h))) return [straight.p[0], straight.p[1], NONE];
   const t = turns(walk, x, y, h);
@@ -266,6 +271,21 @@ function gain(walk: Walk, x: number, y: number, h: Vec, p: Vec): number {
     best = Math.max(best, k * dot(p, h) + openFloorUpTo(walk, qx, qy, h, AROUND - k));
   }
   return best;
+}
+// a diagonal h whose way straight ahead ends within AROUND steps in a concave corner (from where it ends, both of its
+// axis parts are blocked within a walk cell): where the step along the axis part that gets further along h (gain())
+// than going straight lands, taken now; null when the way ahead ends elsewhere, neither part gets further, or that
+// step is blocked
+const CELL_STEPS = Math.ceil(WC / ST);
+function pocketDodge(walk: Walk, x: number, y: number, h: Vec): Vec | null {
+  const run = openFloorUpTo(walk, x, y, h, AROUND);
+  if (run >= AROUND) return null;
+  const ex = x + h[0] * ST * run, ey = y + h[1] * ST * run;
+  const px: Vec = [Math.sign(h[0]), 0], py: Vec = [0, Math.sign(h[1])];
+  if (openFloorUpTo(walk, ex, ey, px, CELL_STEPS) === CELL_STEPS || openFloorUpTo(walk, ex, ey, py, CELL_STEPS) === CELL_STEPS) return null;
+  const gx = gain(walk, x, y, h, px), gy = gain(walk, x, y, h, py);
+  if (Math.max(gx, gy) <= run) return null;
+  return firstOpen(walk, x, y, [gx >= gy ? px : py]);
 }
 // the axis parts of the turn toward the more open side, none when both sides are equally open
 function turnParts(t: Turns): Vec[] {

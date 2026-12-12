@@ -97,12 +97,14 @@ def move(P, H, W=None, st=SPEED / FPS, F=None):
     W per row is the step across move() returned last frame for the same heading (zeros, or None, after a change), the
     memory engine.ts Run keeps. F is goal_field() of the level's goal, as engine.ts Run passes it (None: no slide along
     a long wall toward the goal). Returns the new positions and the new W. The open straight step of rows not going
-    around is taken for all of them at once; the rest go through slide_one()."""
+    around is taken for all of them at once, except for diagonals with a wall within AROUND steps ahead (they may dodge a
+    corner, pocket_dodge()); the rest go through slide_one()."""
     P = np.asarray(P, float); H = np.asarray(H, float)
     W = np.zeros_like(P) if W is None else np.asarray(W, float).copy()
     still = (H[:, 0] == 0) & (H[:, 1] == 0)
     Q = P + H * st
     free = ~still & walkable(Q) & (W == 0).all(1)
+    free &= ~wall_ahead(P, H, free & (H[:, 0] != 0) & (H[:, 1] != 0), st)
     out = np.where(free[:, None], Q, P)
     W[still | free] = 0
     for i in np.flatnonzero(~still & ~free):
@@ -110,12 +112,23 @@ def move(P, H, W=None, st=SPEED / FPS, F=None):
         out[i] = (x, y); W[i] = w
     return out, W
 
+def wall_ahead(P, H, rows, st):
+    """For the given rows, whether a step along H within AROUND steps lands off the walkable floor (open_floor() < AROUND)."""
+    hit = np.zeros(len(P), bool)
+    for k in range(1, AROUND + 1):
+        look = rows & ~hit
+        if not look.any():
+            break
+        hit[look] = ~walkable(P[look] + H[look] * st * k)
+    return hit
+
 def dot(u, v):
     return u[0] * v[0] + u[1] * v[1]
 
 def slide_one(x, y, h, was, st, F=None):
-    """engine.ts slide() for one point (move() has already taken the open straight step of rows not going around):
-    the straight step, then the turns and axis parts ahead (leaving out any that undo last frame's step across), each
+    """engine.ts slide() for one point (move() has already taken the open straight step of rows not going around and
+    with no corner to dodge): a diagonal not going around that heads into a concave corner dodges it (pocket_dodge());
+    else the straight step, then the turns and axis parts ahead (leaving out any that undo last frame's step across), each
     only if it leads on while going around; else walk around (around()); else a step ahead that does not lead on; else
     a step along a long wall toward the goal (along_wall()); else the axis parts of the more open turn; else stay.
     Returns x, y and the step across."""
@@ -124,6 +137,9 @@ def slide_one(x, y, h, was, st, F=None):
     def leads(s):
         return s is not None and (not going or passes(s[1][0], s[1][1], [s[0]] + on))
     straight = first_step(x, y, [h], st)
+    dodge = pocket_dodge(x, y, h, st) if straight and not going and h[0] and h[1] else None
+    if dodge:
+        return dodge[0], dodge[1], (0.0, 0.0)
     # backing out of a dead end goes on until the straight step is out of it
     if leads(straight) and not (backing and dead_end(straight[1][0], straight[1][1], h, st)):
         return straight[1][0], straight[1][1], (0.0, 0.0)
@@ -198,6 +214,25 @@ def gain(x, y, h, p, st):
             break
         best = max(best, k * dot(p, h) + open_floor(qx, qy, h, st, AROUND - k))
     return best
+
+def pocket_dodge(x, y, h, st):
+    """engine.ts pocketDodge(): a diagonal h whose way straight ahead ends within AROUND steps in a concave corner (from
+    where it ends, both axis parts are blocked within a walk cell): where the step along the axis part that gets further
+    along h (gain()) than going straight lands; None when the way ahead ends elsewhere, neither part gets further, or
+    that step is blocked."""
+    run = open_floor(x, y, h, st, AROUND)
+    if run >= AROUND:
+        return None
+    ex, ey = x + h[0] * st * run, y + h[1] * st * run
+    px = (math.copysign(1.0, h[0]), 0.0); py = (0.0, math.copysign(1.0, h[1]))
+    cell = math.ceil(WC / st)
+    if open_floor(ex, ey, px, st, cell) == cell or open_floor(ex, ey, py, st, cell) == cell:
+        return None
+    gx, gy = gain(x, y, h, px, st), gain(x, y, h, py, st)
+    if max(gx, gy) <= run:
+        return None
+    s = first_step(x, y, [px if gx >= gy else py], st)
+    return s[1] if s else None
 
 def turn_parts(near, side):
     """The axis parts of the more open turn, none when both sides are equally open."""
