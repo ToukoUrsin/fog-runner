@@ -1,8 +1,8 @@
 import { LevelData, Run, RC, RT, MAPN, GOALR, NWC, Threat, Alert, warns } from './engine';
 import { wallContours, Loop } from './walls';
 import { Bump, bumpAge } from './bump';
-import { Box, Placed, Screen, Tag, placeYou, placeGoal, placeArrowLabel, placeTags, byPriority } from './labels';
-export type { Box };
+import { Box, Placed, Screen, Seg, Tag, placeYou, placeGoal, placeArrowLabel, placeTags, byPriority } from './labels';
+export type { Box, Seg };
 
 export const W = 1920, H = 1080;
 // the film's palette in both views: red sight (1.0, 0.1, 0.07), a warm runner (1.0, 0.62, 0.22), a mint goal
@@ -178,8 +178,9 @@ export function goalRingRadius(s: number) { return Math.max(GOAL_LINE / 2, GOALR
 
 // opts.runner: the fan's light (map units), drawn with "YOU"; opts.avoid: screen boxes (HUD panels, the minimap, the
 // intro card's text) that words must stay off; opts.arrow: the goal's edge arrow, when the goal is off the screen;
-// opts.warning: the danger warning (drawWarning)
-export interface WorldOpts { circles?: boolean; labels?: boolean; fan?: boolean; pulse?: number; runner?: [number, number]; avoid?: Box[]; arrow?: EdgeArrow | null; warning?: Warning | null }
+// opts.warning: the danger warning (drawWarning); opts.lines: the result screen's route lines on screen, kept clear
+// of name tags where a free spot allows
+export interface WorldOpts { circles?: boolean; labels?: boolean; fan?: boolean; pulse?: number; runner?: [number, number]; avoid?: Box[]; arrow?: EdgeArrow | null; warning?: Warning | null; lines?: Seg[] }
 export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: number, opts: WorldOpts = {}) {
   const s = H / c.span;
   const L = run.L;
@@ -252,14 +253,14 @@ export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: numb
   if (opts.runner) drawFan(g, c, run, opts.runner[0], opts.runner[1], opts.pulse ?? t, warned(opts.warning));
   if (!labels && !light) { drawnWords = []; arrowWord = null; return; }
   const goal = { x: gx, y: gy, top: gy - GOALR * s, bottom: gy + GOALR * s };
-  drawLabels(g, s, L, goal, light, labels ? tags : [], opts.avoid ?? [], opts.arrow ?? null);
+  drawLabels(g, s, L, goal, light, labels ? tags : [], opts.avoid ?? [], opts.arrow ?? null, opts.lines ?? []);
 }
 
 // The slab view's overlay on the 2D canvas over it: the runner's core with "YOU", the goal's name and the name tags,
 // each at its point on the slab (project: map point and height to 1920x1080 screen; s: screen pixels per map unit at
-// the camera's target). runner: the light (map units), or null when there is none; arrow, warning: as in drawWorld.
+// the camera's target). runner: the light (map units), or null when there is none; arrow, warning, lines: as in drawWorld.
 export type Project = (x: number, y: number, z?: number) => [number, number];
-export function drawSlabOverlay(g: CanvasRenderingContext2D, project: Project, s: number, run: Run, t: number, tagZ: number, avoid: Box[], runner: [number, number] | null, pulse: number, arrow: EdgeArrow | null = null, warning: Warning | null = null) {
+export function drawSlabOverlay(g: CanvasRenderingContext2D, project: Project, s: number, run: Run, t: number, tagZ: number, avoid: Box[], runner: [number, number] | null, pulse: number, arrow: EdgeArrow | null = null, warning: Warning | null = null, lines: Seg[] = []) {
   drawWarning(g, warning, pulse, project);
   const L = run.L;
   const [gx, gy] = project(L.goal[0], L.goal[1]);
@@ -273,7 +274,7 @@ export function drawSlabOverlay(g: CanvasRenderingContext2D, project: Project, s
   }
   const light = runner ? project(runner[0], runner[1], RUNNER_Z) : null;
   if (light) runnerCore(g, light[0], light[1], flicker(pulse), warned(warning));
-  drawLabels(g, s, L, goal, light, tags, avoid, arrow);
+  drawLabels(g, s, L, goal, light, tags, avoid, arrow, lines);
 }
 
 // The words over the actors, both views (labels.ts places them), in priority order: "YOU" above the light (light: the
@@ -283,7 +284,7 @@ export function drawSlabOverlay(g: CanvasRenderingContext2D, project: Project, s
 type GoalOnScreen = { x: number; y: number; top: number; bottom: number };
 export interface EdgeArrow { x: number; y: number; angle: number }
 let arrowWord: Placed | null = null;
-function drawLabels(g: CanvasRenderingContext2D, s: number, L: LevelData, goal: GoalOnScreen, light: [number, number] | null, tags: Omit<Tag, 'w'>[], avoid: Box[], arrow: EdgeArrow | null) {
+function drawLabels(g: CanvasRenderingContext2D, s: number, L: LevelData, goal: GoalOnScreen, light: [number, number] | null, tags: Omit<Tag, 'w'>[], avoid: Box[], arrow: EdgeArrow | null, lines: Seg[]) {
   const taken = [...avoid];
   if (arrow) taken.push(arrowBox(arrow));
   const you = light ? youSpot(g, light[0], light[1], taken) : null;
@@ -297,7 +298,7 @@ function drawLabels(g: CanvasRenderingContext2D, s: number, L: LevelData, goal: 
   drawnTagFont = fs;
   g.font = `600 ${fs}px ${FONT.ui}`;
   const ordered = byPriority(tags.map(t => ({ ...t, w: g.measureText(t.s).width })), light);
-  const placed = placeTags(ordered, Math.max(7, 120 * s), fs, taken, screen);
+  const placed = placeTags(ordered, Math.max(7, 120 * s), fs, taken, screen, lines);
   placed.forEach(p => nameTag(g, p));
   g.textAlign = 'center';
   drawnWords = [...(you ? [you] : []), ...(gp ? [gp] : []), ...placed];

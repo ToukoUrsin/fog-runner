@@ -7,6 +7,7 @@ export type Box = [number, number, number, number];   // screen x0, y0, x1, y1
 export interface Screen { w: number; h: number; margin: number }
 export interface Tag { s: string; x: number; y: number; w: number; enemy?: boolean }   // the actor on screen, the text's width
 export interface Placed { s: string; x: number; y: number; box: Box }  // x, y: the left end of the text's baseline
+export type Seg = [number, number, number, number];   // a drawn line from (x0, y0) to (x1, y1) on screen
 
 export const overlaps = (a: Box, b: Box) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
 const onScreen = (x: number, y: number, sc: Screen) => x >= 0 && x <= sc.w && y >= 0 && y <= sc.h;
@@ -64,17 +65,49 @@ export function byPriority(tags: Tag[], light: [number, number] | null): Tag[] {
   return enemy ? [enemy, ...rest.filter(t => t !== enemy)] : rest;
 }
 
-// name tags (r: the actor's radius on screen, h: the text's height): above the actor, below, right, left; the first
-// spot that is free and inside the screen wins
-export function placeTags(tags: Tag[], r: number, h: number, taken: Box[], sc: Screen): Placed[] {
+// how much of the drawn lines runs under a box (screen px), each segment clipped to it (Liang-Barsky)
+export function lineCover(b: Box, lines: Seg[]): number {
+  return lines.reduce((sum, l) => sum + clippedLength(b, l), 0);
+}
+function clippedLength([bx0, by0, bx1, by1]: Box, [x0, y0, x1, y1]: Seg): number {
+  const dx = x1 - x0, dy = y1 - y0;
+  let lo = 0, hi = 1;
+  for (const [p, q] of [[-dx, x0 - bx0], [dx, bx1 - x0], [-dy, y0 - by0], [dy, by1 - y0]]) {
+    if (p === 0) { if (q < 0) return 0; continue; }
+    const k = q / p;
+    if (p < 0) lo = Math.max(lo, k); else hi = Math.min(hi, k);
+    if (lo > hi) return 0;
+  }
+  return (hi - lo) * Math.hypot(dx, dy);
+}
+
+// name tags (r: the actor's radius on screen, h: the text's height): above the actor, below, right, left, then the
+// four corners; of the spots that are free and inside the screen, the one with the least of `lines` (the result
+// screen's routes) under it wins, the earlier on a tie
+export function placeTags(tags: Tag[], r: number, h: number, taken: Box[], sc: Screen, lines: Seg[] = []): Placed[] {
   const boxes = [...taken];
   const out: Placed[] = [];
   for (const t of tags) {
-    const spots: [number, number][] = [[t.x - t.w / 2, t.y - r - 10], [t.x - t.w / 2, t.y + r + 8 + h], [t.x + r + 8, t.y + h / 3], [t.x - r - 8 - t.w, t.y + h / 3]];
-    const p = spots.map(([x, y]) => placed(t.s, x, y, t.w, h)).find(c => inside(c.box, sc) && free(c, boxes));
+    const p = leastCovered(tagSpots(t, r, h).filter(c => inside(c.box, sc) && free(c, boxes)), lines);
     if (!p) continue;
     boxes.push(p.box);
     out.push(p);
   }
   return out;
+}
+function tagSpots(t: Tag, r: number, h: number): Placed[] {
+  const above = t.y - r - 10, below = t.y + r + 8 + h, right = t.x + r + 8, left = t.x - r - 8 - t.w;
+  const spots: [number, number][] = [[t.x - t.w / 2, above], [t.x - t.w / 2, below], [right, t.y + h / 3], [left, t.y + h / 3],
+    [right, above], [left, above], [right, below], [left, below]];
+  return spots.map(([x, y]) => placed(t.s, x, y, t.w, h));
+}
+function leastCovered(spots: Placed[], lines: Seg[]): Placed | undefined {
+  if (!lines.length) return spots[0];
+  let best: Placed | undefined, bestCover = Infinity;
+  for (const p of spots) {
+    const c = lineCover(p.box, lines);
+    if (c < bestCover) { best = p; bestCover = c; }
+    if (c === 0) break;
+  }
+  return best;
 }

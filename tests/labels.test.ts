@@ -1,7 +1,7 @@
 // Words over the map never sit on each other: YOU keeps its spot, the goal's name and the name tags move or hide,
 // and everything stays inside the screen by a margin.
 import { describe, it, expect } from 'vitest';
-import { Box, Screen, overlaps, placeYou, placeGoal, placeTags, placeArrowLabel, byPriority } from '../web/src/labels';
+import { Box, Screen, Seg, overlaps, placeYou, placeGoal, placeTags, placeArrowLabel, byPriority, lineCover } from '../web/src/labels';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, tagMin, MIN_TEXT_CSS, HUD_SMALLEST, MINI_MIN_CSS } from '../web/src/hud';
 import { tagFont, TAG_MIN } from '../web/src/render';
 
@@ -9,6 +9,46 @@ const SC: Screen = { w: 1920, h: 1080, margin: 12 };
 const H = 22, R = 10;   // text height, actor radius on screen
 const insideScreen = (b: Box, sc = SC) => b[0] >= sc.margin && b[1] >= sc.margin && b[2] <= sc.w - sc.margin && b[3] <= sc.h - sc.margin;
 const noTwoOverlap = (bs: Box[]) => bs.every((a, i) => bs.every((b, j) => i === j || !overlaps(a, b)));
+
+// Task 23: "Result screen: enemy name labels sit on the route lines"
+describe('name tags off the route lines', () => {
+  it('measures how much of a line runs under a box', () => {
+    expect(lineCover([0, 0, 100, 100], [[-50, 50, 150, 50]])).toBeCloseTo(100);
+    expect(lineCover([0, 0, 100, 100], [[0, 200, 100, 300]])).toBe(0);
+    expect(lineCover([0, 0, 100, 100], [[50, 50, 50, 50]])).toBe(0);
+  });
+  it('moves a tag off a line that runs over its first spot, to a free side', () => {
+    const tag = { s: 'Quid', x: 960, y: 540, w: 60 };
+    const over: Seg[] = [[800, 540 - R - 10 - H / 2, 1120, 540 - R - 10 - H / 2]];   // across the spot above the dot
+    expect(placeTags([tag], R, H, [], SC)[0].y).toBe(540 - R - 10);
+    const [p] = placeTags([tag], R, H, [], SC, over);
+    expect(lineCover(p.box, over)).toBe(0);
+  });
+  it('skips the spots above and below when a line runs through the dot, to the right side', () => {
+    const tag = { s: 'Quid', x: 960, y: 540, w: 60 };
+    const lines: Seg[] = [[960, 0, 960, 1080]];   // a route straight through the actor, top to bottom
+    const [p] = placeTags([tag], R, H, [], SC, lines);
+    expect(p.x).toBe(960 + R + 8);
+    expect(lineCover(p.box, lines)).toBe(0);
+  });
+  it('takes the spot with the least line under it when every spot has some', () => {
+    const tag = { s: 'Quid', x: 960, y: 540, w: 60 };
+    // lines across the top, middle and bottom rows of spots; the bottom one starts at x 900, so it only clips the
+    // bottom-left spot
+    const lines: Seg[] = [[0, 540 - R - 10 - H / 2, 1920, 540 - R - 10 - H / 2], [0, 540 + H / 3 - H / 2, 1920, 540 + H / 3 - H / 2],
+      [900, 540 + R + 8 + H / 2, 1920, 540 + R + 8 + H / 2]];
+    const [p] = placeTags([tag], R, H, [], SC, lines);
+    expect([p.x, p.y]).toEqual([960 - R - 8 - 60, 540 + R + 8 + H]);
+    expect(lineCover(p.box, lines)).toBeGreaterThan(0);
+  });
+  it('still keeps tags off each other and inside the screen', () => {
+    const lines: Seg[] = [[0, 500, 1920, 500], [0, 580, 1920, 580]];
+    const tags = [0, 1, 2, 3].map(i => ({ s: `Pro${i}`, x: 900 + i * 20, y: 540, w: 70 }));
+    const placed = placeTags(tags, R, H, [], SC, lines);
+    expect(noTwoOverlap(placed.map(p => p.box))).toBe(true);
+    expect(placed.every(p => insideScreen(p.box))).toBe(true);
+  });
+});
 
 describe('YOU and the name tags', () => {
   it('YOU keeps its spot under the light; a teammate on top of it moves to a free side', () => {

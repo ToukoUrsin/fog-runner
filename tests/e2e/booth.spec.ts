@@ -3,6 +3,7 @@
 import { test, expect, Page } from '@playwright/test';
 import { existsSync } from 'node:fs';
 import { runnerBlob } from './runner-blob';
+import { lineCover, Box, Seg } from '../../web/src/labels';
 
 // 20 sessions in the flat view (about 7 s each at 30x); the slab project keeps 3, as one session there takes about
 // 28 s under software WebGL and 20 would pass the soak's 6 minutes
@@ -330,6 +331,49 @@ for (const [width, height] of [[1920, 1080], [1280, 720]]) {
     });
   });
 }
+
+// Task 23: "Result screen: enemy name labels sit on the route lines". On each of today's three levels, held right to
+// its result at 1920x1080: the pros' name tags as drawn, measured against the gold, white and green lines as drawn.
+// A tag may only sit on a line when every free spot around its dot does, so nearly all are clear.
+test.describe('result screen name tags off the route lines at 1920x1080', () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+  test.use({ viewport: { width: 1920, height: 1080 } });
+
+  test("the tags of today's three levels keep off the gold, white and green lines", async ({ page }) => {
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    const ids: string[] = await page.evaluate(() => (window as any).__fog.levels());
+    const covers: { level: string; tag: string; px: number }[] = [];
+    for (const id of ids) {
+      await page.evaluate(x => (window as any).__fog.playFirst(x), id);
+      await waitState(page, 'intro');
+      const r = await page.evaluate(() => {
+        const f = (window as any).__fog;
+        f.manual(true);
+        f.tick(60);
+        f.press('ArrowRight');
+        while (f.state().state === 'play') f.tick(5);
+        f.release('ArrowRight');
+        f.tick(2);
+        const run = f.run();
+        const pros = new Set<string>([...run.allies, ...run.enemies].flatMap((p: { name: string }) => [p.name, `${p.name} (real)`]));
+        const tags = f.labels().words.filter((w: { s: string }) => pros.has(w.s));
+        const out = { state: f.state().state, tags, segs: f.result()?.segs ?? [] };
+        f.manual(false);
+        return out;
+      });
+      expect(r.state).toBe('result');
+      expect(r.segs.length, 'the result screen draws its lines').toBeGreaterThan(0);
+      for (const t of r.tags as { s: string; box: Box }[]) covers.push({ level: id, tag: t.s, px: Math.round(lineCover(t.box, r.segs as Seg[])) });
+      await page.goto('/');
+      await waitState(page, 'attract', 30000);
+    }
+    console.log('RESULT TAGS ON LINES ' + JSON.stringify(covers.filter(c => c.px > 0)));
+    expect(covers.length, 'tags were drawn').toBeGreaterThan(0);
+    const clear = covers.filter(c => c.px === 0).length / covers.length;
+    expect(clear, 'share of name tags clear of every route line').toBeGreaterThanOrEqual(0.8);
+  });
+});
 
 test.describe('result prompt', () => {
   test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');

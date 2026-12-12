@@ -1,5 +1,5 @@
 import { LevelData, EventData, Run, Walk, FPS, RC, MAPN, GOALR, UNSEEN_BONUS, NEAR_POINTS, downhill, wayPath, danger, alertLevel } from './engine';
-import { W, H, COL, FONT, Cam, Box, Project, EdgeArrow, Warning, drawMap, drawWorld, drawBump, drawClose, drawSlabOverlay, drawGoalArrow, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnTagSize, setTagMin, TAG_MIN } from './render';
+import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, drawMap, drawWorld, drawBump, drawClose, drawSlabOverlay, drawGoalArrow, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnTagSize, setTagMin, TAG_MIN } from './render';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, tagMin, HUD_SMALLEST } from './hud';
 import { Slab, createSlab, PUCK_H } from './slab';
 import { fairTilt, lookAhead, sightCircles, FAIR_TILT_MIN } from './slabgeo';
@@ -871,10 +871,10 @@ function drawResult() {
   if (slab) {
     // straight down, so the fitted camera keeps the paths beside the panel; the paths glow on the slab
     drawSlab(cam, 0, 0, r, o.t, false, null, stateT);
-    drawSlabOverlay(g, onSlab, H / cam.span, r, o.t, PUCK_H, [view.box], null, stateT);
+    drawSlabOverlay(g, onSlab, H / cam.span, r, o.t, PUCK_H, [view.box], null, stateT, null, null, resultLines(r));
   } else {
     drawMap(g, cam);
-    drawWorld(g, cam, r, o.t, { circles: false, labels: true, avoid: [view.box] });
+    drawWorld(g, cam, r, o.t, { circles: false, labels: true, avoid: [view.box], lines: resultLines(r) });
     // the fan's path (gold), the real pro's path (white), then the route that existed on top (green, narrower)
     g.lineCap = 'round'; g.lineJoin = 'round';
     g.lineWidth = 9; g.strokeStyle = 'rgba(255,214,102,0.95)'; stroke(goldPath(r));
@@ -888,6 +888,13 @@ function drawResult() {
   panel(g, x0, y0, x1 - x0, y1 - y0, 0.88);
   for (const l of view.lines) text(g, l.s, l.x, l.y, l.size, l.color, l.weight);
   drawResultPrompt(view.promptY);
+}
+// the gold, white and green lines as drawn on the result screen, segment by segment: name tags keep off them (Task 23)
+function resultLines(r: Run): Seg[] {
+  return [goldPath(r), realPath(r), shownRoute?.route.pts ?? []].flatMap(pts => {
+    const on = pts.map(([x, y]) => onScreen(x, y));
+    return on.slice(1).map(([x, y], i): Seg => [on[i][0], on[i][1], x, y]);
+  });
 }
 function drawResultPrompt(y: number) {
   const x = PANEL_X + PANEL_PAD;
@@ -994,12 +1001,13 @@ if (TEST) {
     // play; rawAlert: the warning danger() gives, drawn or not
     state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText(), words, route: shownRoute?.label ?? '', asking, offline: boardOffline, initials: initials.join(''), cursor: initPos, hint: initialsHint(), counting: countFrom !== null, stale: [...stale], data: dataDir, alert: run && state === 'play' ? shownWarning(run).alert : 0, edge: run && state === 'play' ? dangerEdge(run) : 0, rawAlert: run ? warningAt(run).alert : 0 }),
     // the result panel's box and lines, the gold path, and the start, the green route and the goal ring's left, right,
-    // bottom and top points as drawn (1920x1080 canvas units)
+    // bottom and top points, and the route lines name tags keep off (segs), as drawn (1920x1080 canvas units)
     result: () => resultView && run?.outcome ? {
       box: resultView.box, lines: resultView.lines.map(l => l.s), gold: goldPath(run).map(([x, y]) => toScreen(cam, x, y)),
       start: onScreen(run.L.start[0], run.L.start[1]),
       green: (shownRoute?.route.pts ?? []).map(([x, y]) => onScreen(x, y)),
       ring: goalRingPoints(run.L).map(([x, y]) => onScreen(x, y)),
+      segs: resultLines(run),
     } : null,
     // a key press from a test acts at once, as if a frame had passed
     press: (code: string) => { press(code); actOnPresses(); }, release: (code: string) => release(code),
