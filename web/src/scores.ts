@@ -2,6 +2,7 @@
 // with the runs this device signed since, marked offline.
 // A signed run waits in localStorage until the server has answered for it, so a booth that loses Wi-Fi sends it later, once.
 import { today } from './daily';
+import { bestPerInitials } from './rows';
 
 export type Entry = { initials: string; score: number; at?: number };
 export type Board = { scores: Entry[]; offline: boolean };
@@ -25,11 +26,12 @@ function readList<T>(key: string): T[] {
     return Array.isArray(v) ? v : [];
   } catch { return []; }
 }
-export function localBoard(): Entry[] { return readList<Entry>(localKey()); }
+// this device's runs today, listed as the server lists a board: each initials once, at its best (rows.ts)
+export function localBoard(): Entry[] { return bestPerInitials(readList<Entry>(localKey())); }
 function addLocal(e: Entry) {
-  const list = [...localBoard(), e].sort(byScore).slice(0, LOCAL_KEPT);
+  const list = [...readList<Entry>(localKey()), e].sort(byScore).slice(0, LOCAL_KEPT);
   localStorage.setItem(localKey(), JSON.stringify(list));
-  channel?.postMessage(list.slice(0, 10));
+  channel?.postMessage(bestPerInitials(list).slice(0, 10));
 }
 
 export async function loadBoard(): Promise<Board> {
@@ -52,16 +54,17 @@ function offlineBoard(): Entry[] {
   let seen: { day?: string; at?: number; scores?: Entry[] } = {};
   try { seen = JSON.parse(localStorage.getItem(LAST_SEEN) || '{}') ?? {}; } catch { /* unreadable: as if never seen */ }
   if (seen.day !== today() || !Array.isArray(seen.scores)) return localBoard();
-  const since = localBoard().filter(e => (e.at ?? 0) > (seen.at ?? 0));
-  return [...seen.scores, ...since].sort(byScore).slice(0, 10);
+  const since = readList<Entry>(localKey()).filter(e => (e.at ?? 0) > (seen.at ?? 0));
+  return bestPerInitials([...seen.scores, ...since]).slice(0, 10);
 }
-// the board the moment a run is signed: the row in its place, before the server has answered
+// the board the moment a run is signed, merged as the server merges it: one row per initials, the best score kept
 export function withRow(list: Entry[], row: Entry): Entry[] {
-  return [...list, row].sort(byScore);
+  return bestPerInitials([...list, row]);
 }
-// the server's board once it answers, keeping the signed row until the server lists it (still in flight, or offline)
+// the server's board once it answers, with the signed row merged in the same way, so a run still in flight (or
+// offline) shows at once and a run the server already lists never shows twice
 export function mergeSigned(server: Entry[], row: Entry): Entry[] {
-  const listed = server.some(e => e.initials === row.initials && e.score === row.score);
+  const listed = server.some(e => e.initials === row.initials && e.score >= row.score);
   return listed ? server : withRow(server, row);
 }
 

@@ -9,7 +9,9 @@ export const INTRO_WAIT_S = 6;    // after a result, the next level's intro wait
 export const INTRO_PRESS_S = 1;   // a fan presses about 1 s into such a waiting intro
 export const INITIALS_DEAF_S = 0.5;   // the initials screen ignores presses this long after it opens
 export const RESULT_PRESS_S = 3;  // a fan presses for the next level about 3 s into the result screen
-export const FINAL_S = 2;         // the final score, then the initials screen by itself
+export const FINAL_WAIT_S = 6;    // YOUR RUN waits for a press, or this long (a fan who walked off), before the initials
+export const FINAL_PRESS_S = 3;   // a fan reads the score and presses about 3 s into it
+export const FINAL_DEAF_S = 0.5;  // YOUR RUN ignores presses this long after it opens (a double tap meant for the result)
 export const INITIALS_S = 12;     // a fan picks three letters
 export const MAX_FRAME_S = 0.25;  // game time one frame may move: a level's seconds stay real seconds down to 4 fps
 // a test build's sped-up clock (speed > 1) moves at most this much game time a frame, so a screen that lasts 10 s
@@ -23,10 +25,11 @@ export function frameSeconds(ms: number, speed = 1): number {
 }
 
 // one session: each level's intro (after a result: the wait for the fan's press, then the countdown), play (seconds
-// until it ended, the wait before the first move included) and result screen, then the final screen and the initials
-export function sessionSeconds(playSeconds: number[]): number {
+// until it ended, the wait before the first move included) and result screen, then the final screen (until the fan's
+// press: finalS, FINAL_WAIT_S for one who never presses) and the initials
+export function sessionSeconds(playSeconds: number[], finalS = FINAL_PRESS_S): number {
   const levels = playSeconds.reduce((sum, t, i) => sum + introSeconds(i) + t + RESULT_PRESS_S, 0);
-  return levels + FINAL_S + INITIALS_S;
+  return levels + finalS + INITIALS_S;
 }
 export function introSeconds(level: number): number { return level === 0 ? INTRO_S : INTRO_PRESS_S + INTRO_S; }
 

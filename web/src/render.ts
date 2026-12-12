@@ -21,10 +21,13 @@ export function setEdgeMargin(m: number) { screen.margin = m; }
 // the words of the last drawn frame, for the test build's checks
 let drawnWords: Placed[] = [];
 export function drawnLabels() { return drawnWords.map(p => ({ s: p.s, box: p.box })); }
-// the pros' name tags (canvas units): larger as the camera zooms in, never under TAG_MIN, which is 14 CSS px on a
-// 1280x720 screen and grows with the screen (21 px on the 1080p booth)
+// the pros' name tags (canvas units): larger as the camera zooms in, never under the smallest size main.ts sets from
+// the window (hud.ts tagMin()): TAG_MIN, which is 14 CSS px on a 1280x720 screen and grows with the screen (21 px on
+// the 1080p booth), or more on a short screen so a tag is never under 12 CSS px (a phone held sideways)
 export const TAG_MIN = 21;
-export function tagFont(s: number) { return Math.max(TAG_MIN, 22 * s / 0.135); }
+let tagSmallest = TAG_MIN;
+export function setTagMin(m: number) { tagSmallest = m; }
+export function tagFont(s: number, smallest = tagSmallest) { return Math.max(smallest, 22 * s / 0.135); }
 let drawnTagFont = 0;
 export function drawnTagSize() { return drawnTagFont; }
 
@@ -168,6 +171,11 @@ function ringAt(g: CanvasRenderingContext2D, project: Project, x: number, y: num
 }
 const warned = (w: Warning | null | undefined) => !!w && w.alert > 0;
 
+// the flat view's goal ring (s: screen pixels per map unit): a GOAL_LINE wide stroke whose outer edge is GOALR, so a
+// light inside the drawn ring is a light that has reached the goal
+export const GOAL_LINE = 4;
+export function goalRingRadius(s: number) { return Math.max(GOAL_LINE / 2, GOALR * s - GOAL_LINE / 2); }
+
 // opts.runner: the fan's light (map units), drawn with "YOU"; opts.avoid: screen boxes (HUD panels, the minimap, the
 // intro card's text) that words must stay off; opts.arrow: the goal's edge arrow, when the goal is off the screen;
 // opts.warning: the danger warning (drawWarning)
@@ -176,14 +184,14 @@ export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: numb
   const s = H / c.span;
   const L = run.L;
   const circles = opts.circles !== false, labels = opts.labels !== false;
-  // goal
+  // goal: the ring's outer edge is the engine's goal radius, and the pulse stays inside it
   const [gx, gy] = toScreen(c, L.goal[0], L.goal[1]);
   const pulse = 0.5 + 0.5 * Math.sin((opts.pulse ?? t) * 4);
-  g.strokeStyle = COL.goal; g.lineWidth = 4;
+  g.strokeStyle = COL.goal; g.lineWidth = GOAL_LINE;
   g.globalAlpha = 0.5 + 0.5 * pulse;
-  g.beginPath(); g.arc(gx, gy, GOALR * s, 0, Math.PI * 2); g.stroke();
+  g.beginPath(); g.arc(gx, gy, goalRingRadius(s), 0, Math.PI * 2); g.stroke();
   g.globalAlpha = 0.25 * pulse; g.lineWidth = 2;
-  g.beginPath(); g.arc(gx, gy, GOALR * s * (1.4 + pulse * 0.5), 0, Math.PI * 2); g.stroke();
+  g.beginPath(); g.arc(gx, gy, goalRingRadius(s) * (0.45 + pulse * 0.4), 0, Math.PI * 2); g.stroke();
   g.globalAlpha = 1;
   // enemy towers and sight
   if (circles) {
@@ -311,7 +319,7 @@ function nameTag(g: CanvasRenderingContext2D, p: Placed) {
 // The runner reads from two metres in both views: a bright gold core of radius RUNNER_R on the 1080p screen whatever
 // the zoom, white at its heart, in the film's warm orange halo (a deeper, denser red-orange while warned), and "YOU" in bold above it.
 const RUNNER_R = 17;          // 34 px across at 1080p
-const RUNNER_Z = 60;          // the slab's runner stands this high (slab.ts)
+export const RUNNER_Z = 60;   // the slab's runner and goal ring stand this high (slab.ts)
 const YOU_FONT = 36;
 const flicker = (t: number) => 1 + 0.08 * Math.sin(t * 23) + 0.05 * Math.sin(t * 37);
 function runnerCore(g: CanvasRenderingContext2D, x: number, y: number, flick: number, amber = false) {

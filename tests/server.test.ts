@@ -4,7 +4,7 @@
 // The server's clock is pinned by tests/support/clock.cjs, so "today" never rolls over mid-test.
 // A score is a recorded run the server replays: most blocks use three made-up open-field levels (no GRID data),
 // and one block replays the oracle's winning path on the real levels when they are present.
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { fork, ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -156,6 +156,8 @@ function paddedBody(bytes: number): string {
   const base = JSON.stringify({ ...walked('PAD', 10), pad: '' });
   return base.replace('"pad":""', `"pad":"${'x'.repeat(bytes - base.length)}"`);
 }
+// distinct initials for the i-th run: the board lists each initials once
+const letters = (i: number) => 'O' + String.fromCharCode(65 + Math.floor(i / 26), 65 + (i % 26));
 const LIMIT = 20 * 1024;
 const RATE_MAX_POSTS = 30;   // server.mjs: POSTs per IP per minute
 // GET /api/scores/stream through node:http; next(n) waits for the n-th board pushed
@@ -345,6 +347,42 @@ describe('replayed scores', () => {
   });
 });
 
+// the reviewer's case: the game listed 1. ZZZ 2472, 2. ZZZ 2450 while /board listed ZZZ once
+describe('one board: the server and the game list the same rows', () => {
+  const dataDir = tempDir('onerow');
+  let s: Server;
+  let S: typeof import('../web/src/scores.ts');
+  beforeAll(async () => {
+    s = await startServer(dataDir);
+    vi.stubGlobal('BroadcastChannel', undefined);
+    S = await import('../web/src/scores.ts');
+  });
+  afterAll(() => { vi.unstubAllGlobals(); return s.stop(); });
+  const runs = [['ZZZ', 100], ['AAA', 50], ['ZZZ', 90], ['BBB', 120], ['AAA', 60], ['ZZZ', 100]] as const;
+
+  it('each signed row merges into the game board as the server merges it: one row per initials, the best score', async () => {
+    let game: Entry[] = [];
+    for (const [initials, frames] of runs) {
+      expect((await post(s, walked(initials, frames))).status).toBe(200);
+      const row = { initials, score: pts(frames) };
+      game = S.withRow(game, row);
+      const server = plain((await board(s)).scores);
+      expect(game).toEqual(server);
+      expect(plain(S.mergeSigned(server, row))).toEqual(server);
+    }
+    expect(game).toEqual([{ initials: 'BBB', score: pts(120) }, { initials: 'ZZZ', score: pts(100) }, { initials: 'AAA', score: pts(60) }]);
+  });
+
+  it('keeps every run on disk', () => {
+    expect(stored(dataDir)).toHaveLength(runs.length);
+  });
+
+  it("a repeat run that is not the initials' best reports the rank of their best row", async () => {
+    const r = JSON.parse((await post(s, walked('ZZZ', 10))).body);
+    expect(r).toEqual({ ok: true, rank: 2, score: pts(10) });
+  });
+});
+
 describe('a replayed run with a near miss', () => {
   let s: Server;
   beforeAll(async () => { s = await startServer(tempDir('near'), NOON, makeSite(true, nearLevel).webRoot); });
@@ -426,7 +464,7 @@ describe('POST /api/scores rate limit', () => {
   afterAll(() => s.stop());
 
   it(`allows ${RATE_MAX_POSTS} POSTs a minute from one IP and answers the next with 429`, async () => {
-    for (let i = 0; i < RATE_MAX_POSTS; i++) expect((await post(s, walked('OKA', i))).status).toBe(200);
+    for (let i = 0; i < RATE_MAX_POSTS; i++) expect((await post(s, walked(letters(i), i))).status).toBe(200);
     expect((await post(s, run('ZZZ', [WIN, WIN, WIN]))).status).toBe(429);
   });
 

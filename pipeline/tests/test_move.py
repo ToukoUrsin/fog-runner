@@ -98,6 +98,20 @@ def test_head_on_into_a_3_cell_plus_goes_around_it():
     assert 0 < frames_past(PLUS, (4895, 5050), 5200, straight(4895, 5200) + 30)   # dead centre on the arm
     assert 0 < frames_past(PLUS, (4895, 5080), 5200, straight(4895, 5200) + 30)
 
+def test_diagonal_into_the_inner_corner_of_a_plus_bends_past_it():
+    # Task 22: never under one cell (100 units) further in 0.5 s; tests/engine.test.ts checks the same case and numbers
+    lib.set_walk(PLUS)
+    H = np.array([[1.0, 1.0]]) / math.sqrt(2)
+    for start in [(4700, 4740), (4800, 4840), (4850, 4900), (4600, 4650)]:
+        P = np.array([start], float); W = None; trail = [P[0]]
+        for _ in range(90):
+            P, W = lib.move(P, H, W)
+            assert lib.walkable(P)[0]
+            trail.append(P[0])
+        t = np.array(trail)
+        assert (np.linalg.norm(t[15:] - t[:-15], axis=1) >= 100).all(), start
+    assert hold(PLUS, (4700, 4740), (1, 1), 60) == pytest.approx([5258.637391362149, 5057.137391362149], abs=1e-6)
+
 def test_head_on_into_a_4_cell_blob_goes_around_it():
     w = blob(50, 53, 48, 51)                        # x 5000..5400, y 4800..5200
     assert 0 < frames_past(w, (4995, 5000), 5400, straight(4995, 5400) + 30)   # dead centre: a tie, never dithers

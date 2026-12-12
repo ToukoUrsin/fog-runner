@@ -156,6 +156,21 @@ describe('small blobs and corners never stick', () => {
     expect(framesPast(plus, [4895, 5080], 5200, straight(4895, 5200) + 30)).toBeGreaterThan(0);
   });
 
+  // Task 22: a diagonal aimed at a plus's inner corner walked into it and back out (under one cell in 0.5 s, a fan sees
+  // it stuck); now it bends along the axis part that gets past the block (pipeline/tests/test_move.py: the same case)
+  it('up+right into the inner corner of a 3-cell plus: at least one cell further every 0.5 s', () => {
+    const plus = room((i, j) => !((i >= 49 && i <= 51 && j === 50) || (i === 50 && j >= 49 && j <= 51)));
+    for (const start of [[4700, 4740], [4800, 4840], [4850, 4900], [4600, 4650]] as [number, number][]) {
+      const r = new Run(level(start, [7500, 7500], 60), plus), trail: [number, number][] = [start];
+      for (let f = 0; f < 90; f++) { r.step(1, 1); expect(plus.ok(r.x, r.y)).toBe(true); trail.push([r.x, r.y]); }
+      for (let f = 15; f < trail.length; f++) expect(Math.hypot(trail[f][0] - trail[f - 15][0], trail[f][1] - trail[f - 15][1]), `from ${start} at frame ${f}`).toBeGreaterThanOrEqual(100);
+    }
+    const r = new Run(level([4700, 4740], [7500, 7500], 60), plus);
+    hold(r, 1, 1, 60);
+    expect(r.x).toBeCloseTo(5258.637391362149, 6);
+    expect(r.y).toBeCloseTo(5057.137391362149, 6);
+  });
+
   it('head on into a 4-cell blob: around it within 30 extra frames, a tie never dithers', () => {
     const w = blob(50, 53, 48, 51);                  // x 5000..5400, y 4800..5200
     expect(framesPast(w, [4995, 5000], 5400, straight(4995, 5400) + 30)).toBeGreaterThan(0);

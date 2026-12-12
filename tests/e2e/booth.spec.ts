@@ -32,8 +32,8 @@ async function operatorCombo(page: Page, holdMs = 0) {
 // attract -> three levels, played with the keys, up to the final screen. Driven by the screen the game shows, not by
 // a count of levels: at 30x one frame is up to 7.5 s of game time, so an arrow can land on the frame after a screen
 // moved on by itself (result -> intro -> play) and start the next level early, as a real press at that moment would.
-// The final screen lasts 2 s of game time, a single slow frame at 30x (software WebGL in the slab view), so a poll
-// may never see it: the session's levels are over once the final or the initials screen shows.
+// The final screen waits 6 s of game time for a press, only two slow frames at 30x (software WebGL in the slab view),
+// so a poll may never see it: the session's levels are over once the final or the initials screen shows.
 // The intro (3 s) can also end inside one such frame, and the level after it before an arrow lands: that level had no
 // input during play, so the game asks "Still playing?", and the fan answers it as a real one would.
 const ARROWS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
@@ -284,6 +284,49 @@ for (const [width, height] of [[1366, 768], [1280, 720]]) {
       expect(c!.x).toBeGreaterThanOrEqual(0); expect(c!.y).toBeGreaterThanOrEqual(0);
       expect(c!.x + c!.width).toBeLessThanOrEqual(width + 0.5); expect(c!.y + c!.height).toBeLessThanOrEqual(height + 0.5);
       expect(errors).toEqual([]);
+    });
+  });
+}
+
+// Task 22: "the green route was often only a short dashed stub", "the camera crops the pit ring at the edge"
+const SCREEN_MARGIN = 24;   // canvas units (1920x1080) from the screen's edges and the panel
+for (const [width, height] of [[1920, 1080], [1280, 720]]) {
+  test.describe(`the result screen frames the route at ${width}x${height}`, () => {
+    test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+    test.use({ viewport: { width, height } });
+
+    test('the goal ring, the start and the green route are whole on screen, the legend names them', async ({ page }) => {
+      await page.goto('/');
+      await waitState(page, 'attract', 30000);
+      await tap(page);
+      await waitState(page, 'intro');
+      // on the film-capture clock: hold the right arrow until the level ends, then draw two frames of the result
+      const r = await page.evaluate(() => {
+        const f = (window as any).__fog;
+        f.manual(true);
+        f.tick(60);
+        f.press('ArrowRight');
+        while (f.state().state === 'play') f.tick(5);
+        f.release('ArrowRight');
+        f.tick(2);
+        return { state: f.state().state, view: f.result() };
+      });
+      expect(r.state).toBe('result');
+      const v = r.view;
+      expect(v.green.length, 'the level ships with a route, shown after any run').toBeGreaterThan(1);
+      const [, , panelRight] = v.box;
+      const points: [string, number[]][] = [
+        ['start', v.start], ['route start', v.green[0]], ['route end', v.green[v.green.length - 1]],
+        ...v.ring.map((p: number[], i: number) => [`goal ring ${['left', 'right', 'bottom', 'top'][i]}`, p] as [string, number[]]),
+      ];
+      for (const [name, [x, y]] of points) {
+        expect(x, `${name} clear of the panel`).toBeGreaterThanOrEqual(panelRight + SCREEN_MARGIN);
+        expect(x, `${name} inside the right edge`).toBeLessThanOrEqual(1920 - SCREEN_MARGIN);
+        expect(y, `${name} inside the top edge`).toBeGreaterThanOrEqual(SCREEN_MARGIN);
+        expect(y, `${name} inside the bottom edge`).toBeLessThanOrEqual(1080 - SCREEN_MARGIN);
+      }
+      expect(v.lines.some((l: string) => l.includes('Green: an unseen route to the goal')), 'the legend names the green line').toBe(true);
+      expect(v.lines.some((l: string) => l.includes('Green: the fastest route')), 'no claim the line does not make').toBe(false);
     });
   });
 }
@@ -595,6 +638,98 @@ test.describe('still playing? after a tap that only started the level', () => {
     expect(s.atResult.asking).toBe(true);
     expect(s.seen).not.toContain('intro');
     expect(s.end.state).toBe('attract');
+  });
+});
+
+// attract -> three levels -> YOUR RUN on the film-capture clock, nobody steering; the clock stays frozen there
+async function toFinal(page: Page) {
+  await page.goto('/');
+  await waitState(page, 'attract', 30000);
+  await tap(page);
+  await waitState(page, 'intro');
+  const s = await page.evaluate(() => {
+    const f = (window as any).__fog;
+    f.manual(true);
+    for (let i = 0; i < 5000 && f.state().state !== 'final'; i++) {
+      const now = f.state();
+      if (now.state === 'result' && now.stateT > 1) { f.press('ArrowRight'); f.release('ArrowRight'); }
+      f.tick(now.state === 'result' ? 1 : 30);
+    }
+    return f.state();
+  });
+  expect(s.state).toBe('final');
+}
+
+// Task 22: "the first arrow press right after the page loads is ignored"
+test.describe('the first press counts', () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+
+  test('a press within 200 ms of load, while the data is still loading, starts one run once the game is ready', async ({ page }) => {
+    await page.route('**/data/index.json', async r => { await new Promise(res => setTimeout(res, 1500)); await r.continue(); });
+    await page.goto('/');                                 // returns at the page's load event
+    const loaded = Date.now();
+    await page.keyboard.press('ArrowUp');
+    expect(Date.now() - loaded, 'the press came within 200 ms of load').toBeLessThan(200);
+    expect((await st(page)).state, 'still loading when the press came').toBe('loading');
+    await waitState(page, 'intro', 30000);
+    const s = await st(page);
+    expect(s.sessions).toBe(1);
+    expect(s.level).toBe(0);
+  });
+
+  test('a press on the attract screen the moment it shows starts the run', async ({ page }) => {
+    await page.goto('/');
+    await page.waitForFunction(() => (window as any).__fog?.state().state === 'attract', null, { polling: 'raf', timeout: 30000 });
+    await page.keyboard.press('ArrowUp');
+    await waitState(page, 'intro');
+    expect((await st(page)).sessions).toBe(1);
+  });
+});
+
+// Task 22: "YOUR RUN" said ARROW KEY TO SIGN THE BOARD but moved on after 2 s, so the fan's arrow moved a letter
+test.describe('YOUR RUN keeps its word', () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+
+  test('waits for a press; the press opens the initials and moves no letter', async ({ page }) => {
+    await toFinal(page);
+    const s = await page.evaluate(() => {
+      const f = (window as any).__fog;
+      f.tick(150);                                          // 2.5 s: the old screen had moved on by now
+      const waiting = f.state();
+      f.press('ArrowUp'); f.release('ArrowUp');
+      const opened = f.state();
+      f.tick(1);
+      return { waiting, opened, after: f.state() };
+    });
+    expect(s.waiting.state, 'still on YOUR RUN after 2.5 s').toBe('final');
+    expect(s.opened.state).toBe('initials');
+    expect(s.after.initials, 'the press that left YOUR RUN is used up').toBe('AAA');
+    await page.evaluate(() => { const f = (window as any).__fog; f.tick(36); f.press('ArrowUp'); f.release('ArrowUp'); f.tick(1); });
+    expect((await st(page)).initials, 'the next press picks a letter').toBe('BAA');
+  });
+
+  test('moves on to the initials by itself after 6 s for the booth', async ({ page }) => {
+    await toFinal(page);
+    const s = await page.evaluate(() => {
+      const f = (window as any).__fog;
+      f.tick(354);                                          // 5.9 s
+      const before = f.state().state;
+      f.tick(12);                                           // 6.1 s
+      return { before, after: f.state() };
+    });
+    expect(s.before).toBe('final');
+    expect(s.after.state).toBe('initials');
+    expect(s.after.initials).toBe('AAA');
+  });
+
+  test('a double tap meant for the last result does not skip it', async ({ page }) => {
+    await toFinal(page);
+    const s = await page.evaluate(() => {
+      const f = (window as any).__fog;
+      f.press('ArrowRight'); f.release('ArrowRight');
+      return f.state();
+    });
+    expect(s.state).toBe('final');
   });
 });
 
@@ -925,7 +1060,8 @@ test.describe('phone landscape', () => {
 
 // Words over the map in the first seconds of every daily level: sampled every 0.5 s through the intro card and the
 // first 5 s of play (nobody steering), on the booth screen, a 1280x720 laptop and a phone held sideways. No two words'
-// boxes intersect, and in play none sits on a HUD panel or the minimap. At 1280x720 the name tags are at least 14 CSS px.
+// boxes intersect, and in play none sits on a HUD panel or the minimap. The name tags are at least 14 CSS px at
+// 1280x720 (and in step with the screen above it) and at least 12 CSS px on the phone.
 for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
   test.describe(`labels in the first seconds at ${width}x${height}`, () => {
     test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
@@ -967,7 +1103,7 @@ for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
             if (i < j) expect(overlap(a.box, b.box), `${at}: "${a.s}" and "${b.s}" overlap`).toBe(false);
           }));
           if (s.state === 'play') for (const w of s.words) for (const b of s.hud) expect(overlap(w.box, b), `${at}: "${w.s}" on the HUD`).toBe(false);
-          if (width >= 1280) expect(s.tagPx, `${at}: name tags in CSS px`).toBeGreaterThanOrEqual(14 * width / 1280 - 0.01);
+          expect(s.tagPx, `${at}: name tags in CSS px`).toBeGreaterThanOrEqual(width >= 1280 ? 14 * width / 1280 - 0.01 : 12 - 0.05);
         }
         samples += frames.length;
         await page.evaluate(() => { const f = (window as any).__fog; f.manual(false); });
