@@ -1430,5 +1430,19 @@ test.describe('portrait phone', () => {
     await page.goto('/');
     await expect(page.locator('#turn')).toBeVisible();
     await expect(page.locator('#turn')).toHaveText('Turn your phone sideways');
+    await expect(page.locator('#widen')).toBeHidden();
+  });
+});
+
+// Task 26.5: a desktop window taller than it is wide gets the same card, worded for a window
+test.describe('narrow desktop window', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+  test('asks to make the window wider, and not in a landscape window', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('#widen')).toBeVisible();
+    await expect(page.locator('#widen')).toHaveText('Make this window wider than it is tall');
+    await expect(page.locator('#turn')).toBeHidden();
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await expect(page.locator('#widen')).toBeHidden();
   });
 });
