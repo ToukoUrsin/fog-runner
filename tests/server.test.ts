@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { Run, Walk, LevelData, NWC, RC, NEAR_POINTS } from '../web/src/engine.ts';
 import { Recorder, replay, MAX_INPUT_CHARS } from '../web/src/record.ts';
 import { pickLevels } from '../web/src/daily.ts';
@@ -76,6 +77,7 @@ function makeSite(withLevels: boolean, make = openLevel): { webRoot: string } {
   fs.writeFileSync(path.join(webRoot, 'index.html'), '<h1>fog runner</h1>');
   fs.writeFileSync(path.join(webRoot, 'board.html'), '<h1>today on the board</h1>');
   fs.writeFileSync(path.join(webRoot, 'app.js'), 'export const ok = 1;');
+  fs.writeFileSync(path.join(webRoot, 'map.webp'), Buffer.from('RIFF\0\0\0\0WEBPVP8 '));
   fs.writeFileSync(path.join(top, 'secret.txt'), SECRET);
   fs.mkdirSync(path.join(top, 'web-private'));
   fs.writeFileSync(path.join(top, 'web-private', 'secret.txt'), SECRET);
@@ -147,6 +149,21 @@ function rawGet(s: Server, rawPath: string): Promise<{ status: number; body: str
       let body = '';
       res.on('data', (d: Buffer) => { body += d.toString(); });
       res.on('end', () => resolve({ status: res.statusCode ?? 0, body }));
+    });
+    req.on('error', reject);
+  });
+}
+// fetch() undoes Content-Encoding, so the bytes on the wire are read through node:http
+function bytesGet(s: Server, p: string, acceptEncoding: string) {
+  return new Promise<{ status: number; type?: string; encoding?: string; vary?: string; body: Buffer }>((resolve, reject) => {
+    const headers = acceptEncoding ? { 'accept-encoding': acceptEncoding } : {};
+    const req = http.get({ host: '127.0.0.1', port: s.port, path: p, agent: false, headers }, res => {
+      const chunks: Buffer[] = [];
+      res.on('data', (d: Buffer) => chunks.push(d));
+      res.on('end', () => resolve({
+        status: res.statusCode ?? 0, type: res.headers['content-type'], encoding: res.headers['content-encoding'],
+        vary: res.headers.vary, body: Buffer.concat(chunks),
+      }));
     });
     req.on('error', reject);
   });
@@ -642,6 +659,29 @@ describe('static files and health', () => {
   it('answers a missing file or a folder with 404', async () => {
     expect((await fetch(s.url + '/missing.js')).status).toBe(404);
     expect((await fetch(s.url + '/sub')).status).toBe(404);
+  });
+
+  // the cold load (Task 27.4): text and the walk grid go compressed to a browser that asks, as it is to one that does not
+  it('sends text and the walk grid compressed, Brotli before gzip, and plain without Accept-Encoding', async () => {
+    const want = fs.readFileSync(path.join(SITE.webRoot, 'data', 'walk.bin'));
+    const br = await bytesGet(s, '/data/walk.bin', 'gzip, deflate, br');
+    expect([br.encoding, br.vary]).toEqual(['br', 'accept-encoding']);
+    expect(br.body.length).toBeLessThan(want.length / 10);
+    expect(zlib.brotliDecompressSync(br.body).equals(want)).toBe(true);
+    const gz = await bytesGet(s, '/data/index.json', 'gzip');
+    expect(gz.encoding).toBe('gzip');
+    expect(zlib.gunzipSync(gz.body).toString('utf8')).toBe(fs.readFileSync(path.join(SITE.webRoot, 'data', 'index.json'), 'utf8'));
+    const none = await bytesGet(s, '/data/walk.bin', '');
+    expect(none.encoding).toBeUndefined();
+    expect(none.body.equals(want)).toBe(true);
+  });
+
+  it('sends the same compressed bytes twice, and leaves an image as it is', async () => {
+    const a = await bytesGet(s, '/app.js', 'br'), b = await bytesGet(s, '/app.js', 'br');
+    expect(b.body.equals(a.body)).toBe(true);
+    expect(zlib.brotliDecompressSync(b.body).toString('utf8')).toBe('export const ok = 1;');
+    const img = await bytesGet(s, '/map.webp', 'gzip, br');
+    expect([img.status, img.type, img.encoding]).toEqual([200, 'image/webp', undefined]);
   });
 
   const escapes = [

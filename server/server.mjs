@@ -4,6 +4,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { Walk } from '../web/src/engine.ts';
 import { replay, isInput } from '../web/src/record.ts';
@@ -172,7 +173,7 @@ function postScore(req, res) {
     send(res, 200, storeRun(day, run, score));
   });
 }
-function serveStatic(pathname, res) {
+function serveStatic(pathname, req, res) {
   let p;
   try { p = decodeURIComponent(pathname); } catch { return send(res, 400, 'bad path', 'text/plain'); }
   if (p.includes('\0')) return send(res, 400, 'bad path', 'text/plain');
@@ -183,8 +184,28 @@ function serveStatic(pathname, res) {
     if (err || !st.isFile()) return send(res, 404, 'not found', 'text/plain');
     const ext = path.extname(f);
     const fresh = ext === '.html' || path.basename(f) === 'sw.js';
-    res.writeHead(200, { 'content-type': TYPES[ext] || 'application/octet-stream', 'cache-control': fresh ? 'no-cache' : 'public, max-age=3600' });
+    const head = { 'content-type': TYPES[ext] || 'application/octet-stream', 'cache-control': fresh ? 'no-cache' : 'public, max-age=3600' };
+    const enc = COMPRESSIBLE.has(ext) ? encodingFor(req.headers['accept-encoding']) : null;
+    if (enc) return sendPacked(res, f, st, enc, head);
+    res.writeHead(200, head);
     fs.createReadStream(f).on('error', () => res.destroy()).pipe(res);
+  });
+}
+// text, scripts and the walk grid shrink 3-10x; images and fonts are compressed already (Task 27.4: the cold load)
+const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.json', '.bin', '.svg']);
+const packed = new Map();   // "<encoding> <file>" -> { mtimeMs, body }: each file is compressed once per change
+function encodingFor(accept = '') {
+  return /\bbr\b/.test(accept) ? 'br' : /\bgzip\b/.test(accept) ? 'gzip' : null;
+}
+function sendPacked(res, f, st, enc, head) {
+  const key = `${enc} ${f}`, hit = packed.get(key);
+  const reply = body => { res.writeHead(200, { ...head, 'content-encoding': enc, vary: 'accept-encoding' }); res.end(body); };
+  if (hit && hit.mtimeMs === st.mtimeMs) return reply(hit.body);
+  fs.readFile(f, (err, raw) => {
+    if (err) return send(res, 404, 'not found', 'text/plain');
+    const body = enc === 'br' ? zlib.brotliCompressSync(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 9 } }) : zlib.gzipSync(raw, { level: 9 });
+    packed.set(key, { mtimeMs: st.mtimeMs, body });
+    reply(body);
   });
 }
 function route(req, res) {
@@ -196,7 +217,7 @@ function route(req, res) {
     if (req.method === 'POST') return postScore(req, res);
     return send(res, 405, { error: 'method' });
   }
-  serveStatic(pathname === '/board' ? '/board.html' : pathname, res);
+  serveStatic(pathname === '/board' ? '/board.html' : pathname, req, res);
 }
 const server = http.createServer((req, res) => {
   try { route(req, res); } catch { if (res.headersSent) res.destroy(); else send(res, 400, { error: 'bad request' }); }
