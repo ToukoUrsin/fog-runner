@@ -1,0 +1,29 @@
+Full CI on Task 24 Parts A and B merged, with the new level data: on the new day-1 level "YOU" sat below the light (its spot above was taken, as Task 24.3 allows), and the slab test still asked for above. The test now checks YOU is near the light and never on it.
+
+1) [slab] › tests/e2e/slab.spec.ts:59:1 › the slab view draws the runner at least 28 px across at 1080p, with YOU above it 
+
+    Error: YOU above the light
+
+    expect(received).toBeLessThan(expected)
+
+    Expected: < 602.8415259270005
+    Received:   680.8415259270005
+
+      68 |   expect(across, "the runner's bright blob, px across at 1080p").toBeGreaterThanOrEqual(28);
+      69 |   expect(you, 'YOU drawn').not.toBeNull();
+    > 70 |   expect(you!.bottom, 'YOU above the light').toBeLessThan(you!.light);
+         |                                              ^
+      71 | });
+      72 |
+      73 | test("the slab view draws a dome's ground circle within one cell of the engine radius", async ({ page }) => {
+        at /home/sandbox/w/tests/e2e/slab.spec.ts:70:46
+
+    Error Context: test-results/slab-the-slab-view-draws-t-8e7e9--at-1080p-with-YOU-above-it-slab/error-context.md
+
+  Slow test file: [flat] › tests/e2e/booth.spec.ts (7.1m)
+  Consider running tests from slow files in parallel. See: https://playwright.dev/docs/test-parallel
+  1 failed
+    [slab] › tests/e2e/slab.spec.ts:59:1 › the slab view draws the runner at least 28 px across at 1080p, with YOU above it 
+  1 skipped
+  83 passed (9.6m)
+remote runner: exit 1

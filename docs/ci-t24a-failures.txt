@@ -1,0 +1,23 @@
+Full CI on the Task 24 Part A branch: one Playwright test pressed Up and then Right within 150 ms on the initials screen, which Task 24.1 now reads as one chord. Fixed by spacing the presses in the test.
+
+1) [flat] › tests/e2e/booth.spec.ts:977:3 › the board after signing › the signed row shows at once and is never lost to a slow server 
+
+    TimeoutError: page.waitForFunction: Timeout 2000ms exceeded.
+
+      983 |     await tap(page, 'ArrowUp');                   // B
+      984 |     for (let i = 0; i < 3; i++) await tap(page, 'ArrowRight');
+    > 985 |     await page.waitForFunction(() => (window as any).__fog.state().state === 'board', null, { timeout: 2000 });
+          |                ^
+      986 |     const rows = async () => (await page.evaluate(() => (window as any).__fog.boardList())) as string[];
+      987 |     expect((await rows()).some(r => r.startsWith('BAA ')), 'the signed row, before the server answers').toBe(true);
+      988 |     for (let t = 0; t < 8; t++) {               // through the slow POST and the board fetched after it
+        at /home/sandbox/w/tests/e2e/booth.spec.ts:985:16
+
+    Error Context: test-results/booth-the-board-after-sign-4e0aa-never-lost-to-a-slow-server-flat/error-context.md
+
+  1 failed
+    [flat] › tests/e2e/booth.spec.ts:977:3 › the board after signing › the signed row shows at once and is never lost to a slow server 
+  1 skipped
+  8 did not run
+  75 passed (6.5m)
+remote runner: exit 1

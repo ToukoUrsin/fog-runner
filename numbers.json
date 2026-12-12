@@ -1,5 +1,5 @@
 {
- "commit": "8bef1d8",
+ "commit": "3f8e072",
  "grid": {
   "lol_series": 745,
   "lol_games": 1741,
@@ -10,23 +10,26 @@
   "finalists": 173
  },
  "levels": {
-  "shipped": 35,
+  "shipped": 28,
   "featured": "2825047-g5-2831-loki-pit",
-  "playable": 36,
+  "playable": 29,
   "by_tier": {
-   "3": 9,
-   "1": 12,
-   "2": 14
+   "1": 10,
+   "2": 11,
+   "3": 7
   },
-  "series": 22,
-  "with_oracle_route": 36,
-  "oracle_exact_start": 36,
-  "casual_bot_win_rate_median": 0.455,
-  "random_bot_win_rate_median": 0.022,
+  "series": 16,
+  "with_oracle_route": 29,
+  "oracle_exact_start": 29,
+  "casual_bot_win_rate_median": 0.453,
+  "random_bot_win_rate_median": 0.025,
   "hold_rate_median": 0.003,
-  "hold_rate_max": 0.016,
-  "casual_close_median_units": 212,
-  "casual_close_max_units": 600,
+  "hold_rate_max": 0.023,
+  "casual_close_median_units": 218,
+  "casual_close_max_units": 305,
+  "casual_early_rate_median": 0,
+  "casual_early_rate_max": 0,
+  "start_margin_min_units": 152,
   "players_per_level": 10,
   "run_levels": 3,
   "level_seconds_max": 60
@@ -53,7 +56,8 @@
     0.481
    ],
    "median_time_s": 32.2,
-   "close_median": 244
+   "close_median": 244,
+   "early": 0
   },
   "sharp": {
    "n": 200,
@@ -64,7 +68,8 @@
     0.675
    ],
    "median_time_s": 19.65,
-   "close_median": 395
+   "close_median": 395,
+   "early": 0
   },
   "random": {
    "n": 400,
@@ -75,13 +80,15 @@
     0.061
    ],
    "median_time_s": 27.366666666666667,
-   "close_median": 453
+   "close_median": 453,
+   "early": 0
   },
   "hold": {
    "n": 3640,
    "wins": 17,
    "rate": 0.005
   },
+  "start_margin_units": 2300,
   "level_seconds": 33,
   "goal": [
    9866,
@@ -92,18 +99,18 @@
   "first_day": "2027-01-01",
   "days": 60,
   "casual": {
-   "median": 124.9,
-   "p90": 157.5,
+   "median": 138.4,
+   "p90": 165.9,
    "sessions": 600
   },
   "sharp": {
-   "median": 152.5,
-   "p90": 176,
+   "median": 129.7,
+   "p90": 142.6,
    "sessions": 600
   },
   "random": {
-   "median": 103.7,
-   "p90": 140.8,
+   "median": 104.5,
+   "p90": 145,
    "sessions": 600
   }
  }
