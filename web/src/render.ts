@@ -95,6 +95,11 @@ function tealTable(w: CanvasRenderingContext2D, img: HTMLImageElement, side: num
   w.globalCompositeOperation = 'source-over';
 }
 const mapArt = () => mapLayer ?? mapImg;
+// the whole map in a square on the screen (the second monitor's live chase); nothing until the art is in
+export function drawMapSquare(g: CanvasRenderingContext2D, x0: number, y0: number, size: number) {
+  const art = mapArt();
+  if (art) g.drawImage(art, x0, y0, size, size);
+}
 // The slab view's table texture, at the layer's size: the same teal table as the flat view, without the walls (the
 // slab raises them as graphite stone). Null until the art and the mask are both in.
 export function slabLayerCanvas() {

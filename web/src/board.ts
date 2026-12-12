@@ -2,9 +2,12 @@
 // Live from the server's Server-Sent Events; with no server it shows this device's board, updated by the game window
 // on the same machine through a BroadcastChannel, so a laptop with two screens works with the Wi-Fi off.
 // On load it also sends again the runs this device signed today that the server lost (scores.ts resendLost).
-import { W, H, COL, FONT, text, panel } from './render';
+// While the game window plays a level, the live chase (live.ts, livemap.ts) shows beside the board.
+import { W, H, COL, FONT, text, panel, type Box } from './render';
 import { Entry, CHANNEL, localBoard, resendLost } from './scores';
 import { cacheForOffline } from './offline';
+import { LIVE_CHANNEL, LiveView } from './live';
+import { drawLive, loadLiveMap, liveMapReady, liveBox, liveVerdict, LIVE_BOARD_X } from './livemap';
 
 type Source = 'server' | 'local';
 
@@ -47,19 +50,38 @@ function listenLocal() {
   }
   window.setInterval(showLocal, LOCAL_POLL_MS);
 }
+const chase = new LiveView();
+function listenLive() {
+  if (typeof BroadcastChannel === 'undefined') return;
+  new BroadcastChannel(LIVE_CHANNEL).onmessage = e => {
+    chase.take(e.data, performance.now());
+    const r = chase.current(performance.now());
+    if (r) loadLiveMap(r.data);
+  };
+}
 
 // ---------- drawing ----------
+// the board's centre: the middle of the screen, or the left half while the chase shows
+let cx = W / 2;
 function draw(now: number) {
   g.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);
   g.fillStyle = COL.bg; g.fillRect(0, 0, W, H);
-  text(g, "TODAY'S BEST", W / 2, 150, 100, COL.goal, 800, 'center');
-  text(g, dateLine(), W / 2, 218, 40, COL.dim, 600, 'center');
+  const run = chase.current(now);
+  cx = boardX(now);
+  text(g, "TODAY'S BEST", cx, 150, 100, COL.goal, 800, 'center');
+  text(g, dateLine(), cx, 218, 40, COL.dim, 600, 'center');
   text(g, live ? 'LIVE' : 'THIS DEVICE', W - 40, 56, 24, live ? COL.goal : COL.faint, 700, 'right', FONT.mono);
-  panel(g, W / 2 - 500, ROW_Y - 62, 1000, SHOWN * ROW_H + 34, 0.6);
-  if (!rows.length) text(g, 'No runs yet today', W / 2, ROW_Y + 4 * ROW_H, 60, COL.dim, 700, 'center');
+  panel(g, cx - 500, ROW_Y - 62, 1000, SHOWN * ROW_H + 34, 0.6);
+  if (!rows.length) text(g, 'No runs yet today', cx, ROW_Y + 4 * ROW_H, 60, COL.dim, 700, 'center');
   rows.forEach((e, i) => drawRow(e, i, now));
-  text(g, rows.length ? `Beat today's best: ${rows[0].score}` : 'Be the first on the board', W / 2, 1036, 60, COL.gold, 800, 'center');
+  text(g, rows.length ? `Beat today's best: ${rows[0].score}` : 'Be the first on the board', cx, 1036, 60, COL.gold, 800, 'center');
+  if (run) drawLive(g, run);
   requestAnimationFrame(draw);
+}
+const boardX = (now: number) => (chase.current(now) ? LIVE_BOARD_X : W / 2);
+function boardBox(now: number): Box {
+  const x = boardX(now);
+  return [x - 500, ROW_Y - 62, x + 500, ROW_Y - 28 + SHOWN * ROW_H];
 }
 function dateLine() {
   return new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -74,13 +96,13 @@ function drawRow(e: Entry, i: number, now: number) {
   if (isNew) {
     const fade = Math.min(1, (NEW_S - age) / 1.5);
     g.fillStyle = `rgba(255,214,102,${((0.16 + 0.1 * Math.sin(age * 5)) * fade).toFixed(3)})`;
-    g.fillRect(W / 2 - 480 + x, y - 52, 960, ROW_H - 4);
+    g.fillRect(cx - 480 + x, y - 52, 960, ROW_H - 4);
   }
   const col = isNew ? COL.gold : i === 0 ? COL.goal : COL.text;
-  text(g, `${i + 1}.`, W / 2 - 300 + x, y, 56, col, 600, 'right', FONT.mono);
-  text(g, e.initials, W / 2 - 250 + x, y, 56, col, 600, 'left', FONT.mono);
-  text(g, String(e.score), W / 2 + 300 + x, y, 56, col, 600, 'right', FONT.mono);
-  if (isNew) text(g, 'NEW', W / 2 + 460 + x, y - 6, 28, COL.gold, 800, 'right');
+  text(g, `${i + 1}.`, cx - 300 + x, y, 56, col, 600, 'right', FONT.mono);
+  text(g, e.initials, cx - 250 + x, y, 56, col, 600, 'left', FONT.mono);
+  text(g, String(e.score), cx + 300 + x, y, 56, col, 600, 'right', FONT.mono);
+  if (isNew) text(g, 'NEW', cx + 460 + x, y - 6, 28, COL.gold, 800, 'right');
 }
 function easeOut(f: number) { return 1 - (1 - f) * (1 - f) * (1 - f); }
 
@@ -92,13 +114,24 @@ function fit() {
 }
 
 if (import.meta.env.VITE_TEST === '1') {
-  (window as any).__board = { rows: () => rows, live: () => live, fresh: () => fresh?.key ?? null };
+  (window as any).__board = {
+    rows: () => rows, live: () => live, fresh: () => fresh?.key ?? null,
+    // the live chase as /board holds it (null: the board alone), the messages heard so far, and the board's and the
+    // chase's boxes (1920x1080 canvas units)
+    chase: () => {
+      const r = chase.current(performance.now());
+      return r && { id: r.id, phase: r.phase, level: r.level, clock: r.clock, t: r.t, runner: r.runner, enemies: r.enemies.length, verdict: liveVerdict(r)[0], map: liveMapReady() };
+    },
+    heard: () => chase.heard,
+    boxes: () => ({ board: boardBox(performance.now()), chase: liveBox() }),
+  };
 } else if (import.meta.env.PROD) {
   cacheForOffline();
 }
 window.addEventListener('resize', fit); fit();
 showLocal();
 listenLocal();
+listenLive();
 connect();
 resendLost();
 requestAnimationFrame(draw);

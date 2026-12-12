@@ -19,6 +19,7 @@ import { lessonIn, countWords, reallyLine, clockAt, whoLine } from './lesson';
 import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
 import { introCam, frameAll, introPoints, followCam, blendCam, playSpan, edgeArrow, clearOfSight, Circle, vignetteStrength, warningsOn, introLayout, ontoMap, IntroLayout, TOP_LAYOUT, BAND_FADE } from './guide';
 import { INTRO_S, INTRO_DEAF_S, WALK_OFF_S, INITIALS_DEAF_S, RESULT_DEAF_S, RESULT_WAIT_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
+import { LIVE_CHANNEL, LiveRun, LiveSender, liveRun } from './live';
 
 type IndexEntry = DailyEntry & { title: string };
 type State = 'loading' | 'attract' | 'intro' | 'play' | 'result' | 'final' | 'initials' | 'unsigned' | 'board';
@@ -501,9 +502,19 @@ function frame(now: number) {
   last = now;
   actOnPresses();
   if (!manual) { watchSpeed(ms); update(frameSeconds(ms, speed)); draw(); }
+  liveOut.tick(now, liveNow);
   requestAnimationFrame(frame);
 }
 function spin(ms: number) { const end = performance.now() + ms; while (performance.now() < end); }
+// the live chase on the second monitor (live.ts, Task 28.5): the intro, play and result of the level being played, sent
+// to /board in another window of this browser; nothing on the other screens
+const liveOut = new LiveSender(typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(LIVE_CHANNEL) : null);
+function liveNow(): LiveRun | null {
+  const phase = state === 'intro' || state === 'play' || state === 'result' ? state : null;
+  if (!phase || !run || !session) return null;
+  const clock = clockAt(run.L, run.outcome?.t ?? run.t);
+  return liveRun(run, { level: session.i, levels: session.levels.length, phase, data: dataDir, goalName: goalLabel(run.L), clock });
+}
 function update(dt: number) {
   stateT += dt; idleT += dt;
   dropReleased();
