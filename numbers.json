@@ -1,5 +1,5 @@
 {
- "commit": "0f09bd2",
+ "commit": "5674888",
  "grid": {
   "lol_series": 745,
   "lol_games": 1741,
@@ -14,9 +14,9 @@
   "featured": "2825047-g5-2831-loki-pit",
   "playable": 29,
   "by_tier": {
+   "3": 7,
    "1": 10,
-   "2": 11,
-   "3": 7
+   "2": 11
   },
   "series": 16,
   "with_oracle_route": 29,
@@ -27,8 +27,8 @@
   "hold_rate_max": 0.023,
   "casual_close_median_units": 218,
   "casual_close_max_units": 305,
-  "casual_early_rate_median": 0,
-  "casual_early_rate_max": 0,
+  "casual_early_rate_median": 0.0,
+  "casual_early_rate_max": 0.0,
   "start_margin_min_units": 152,
   "players_per_level": 10,
   "run_levels": 3,
@@ -57,7 +57,7 @@
    ],
    "median_time_s": 32.2,
    "close_median": 244,
-   "early": 0
+   "early": 0.0
   },
   "sharp": {
    "n": 200,
@@ -69,7 +69,7 @@
    ],
    "median_time_s": 19.65,
    "close_median": 395,
-   "early": 0
+   "early": 0.0
   },
   "random": {
    "n": 400,
@@ -81,7 +81,7 @@
    ],
    "median_time_s": 27.366666666666667,
    "close_median": 453,
-   "early": 0
+   "early": 0.0
   },
   "hold": {
    "n": 3640,
