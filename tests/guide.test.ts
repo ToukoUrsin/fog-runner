@@ -1,7 +1,7 @@
 // Where to go: the intro shows the runner and the goal together, then lands on the follow camera; the arrow sits on
 // the screen's edge and points at an off-screen goal; the vignette is light at level start.
 import { describe, it, expect } from 'vitest';
-import { introCam, frameBoth, followCam, blendCam, playSpan, edgeArrow, vignetteStrength, warningsOn, CALM_WARN_S, FRAME_BOX, FRAME_S, EASE_S, ARROW_BOX, FOLLOW_SPAN, OPEN_CLOSER, OPEN_S } from '../web/src/guide';
+import { introCam, frameBoth, followCam, blendCam, playSpan, edgeArrow, clearOfSight, boxInCircle, Arrow, Circle, vignetteStrength, warningsOn, CALM_WARN_S, FRAME_BOX, FRAME_S, EASE_S, ARROW_BOX, FOLLOW_SPAN, OPEN_CLOSER, OPEN_S } from '../web/src/guide';
 import { toScreen, W, H, Box } from '../web/src/render';
 import { INTRO_S } from '../web/src/session';
 
@@ -113,6 +113,58 @@ describe('the goal arrow', () => {
   it('still hides while the goal is on the screen, and points straight at it with no way (or a zero one)', () => {
     expect(edgeArrow([W / 2, H / 2], ARROW_BOX, [1, 0])).toBeNull();
     expect(edgeArrow([W + 500, (ARROW_BOX[1] + ARROW_BOX[3]) / 2], ARROW_BOX, [0, 0])!.angle).toBeCloseTo(0);
+  });
+});
+
+// Task 26.2: the arrow and its name never sit in an enemy's sight. The footprint here stands for the arrow (a 60 px
+// box) and its name (a 200 x 40 box just inside it, toward the screen's centre).
+function footprint(a: Arrow): Box[] {
+  const ux = Math.cos(a.angle), uy = Math.sin(a.angle);
+  const nx = a.x - ux * 150, ny = a.y - uy * 60;
+  return [[a.x - 30, a.y - 30, a.x + 30, a.y + 30], [nx - 100, ny - 20, nx + 100, ny + 20]];
+}
+const touches = (a: Arrow, circles: Circle[]) => footprint(a).some(f => circles.some(c => boxInCircle(f, c)));
+const onBoxEdge = (a: Arrow) => {
+  const [x0, y0, x1, y1] = ARROW_BOX;
+  return inside([a.x, a.y], ARROW_BOX) && [a.x - x0, x1 - a.x, a.y - y0, y1 - a.y].some(d => Math.abs(d) < 1e-6);
+};
+
+describe('the goal arrow keeps out of sight', () => {
+  const a = edgeArrow([W + 900, (ARROW_BOX[1] + ARROW_BOX[3]) / 2])!;   // on the right edge, pointing right
+
+  it('stays where it is when no sight touches it or its name', () => {
+    expect(clearOfSight(a, [[400, 500, 150]], footprint)).toEqual(a);
+    expect(clearOfSight(a, [], footprint)).toEqual(a);
+  });
+
+  it('slides along the edge, keeping its direction, to the nearest spot clear of every sight', () => {
+    const sight: Circle = [a.x - 40, a.y, 120];
+    expect(touches(a, [sight])).toBe(true);
+    const b = clearOfSight(a, [sight], footprint);
+    expect(touches(b, [sight])).toBe(false);
+    expect(onBoxEdge(b)).toBe(true);
+    expect(b.angle).toBe(a.angle);
+    expect(Math.abs(b.y - a.y)).toBeLessThan(300);   // the nearest clear spot, not the far side of the screen
+  });
+
+  it('also clears a sight that covers only its name', () => {
+    const sight: Circle = [a.x - 150, a.y, 50];
+    expect(boxInCircle(footprint(a)[0], sight)).toBe(false);
+    const b = clearOfSight(a, [sight], footprint);
+    expect(touches(b, [sight])).toBe(false);
+  });
+
+  it('goes round a corner of the box when it must', () => {
+    const [, y0, x1] = ARROW_BOX;
+    const near = { x: x1, y: y0 + 40, angle: 0 };
+    const sights: Circle[] = [[x1, y0 + 300, 340]];
+    const b = clearOfSight(near, sights, footprint);
+    expect(touches(b, sights)).toBe(false);
+    expect(onBoxEdge(b)).toBe(true);
+  });
+
+  it('stays where it is when the sights cover the whole screen', () => {
+    expect(clearOfSight(a, [[W / 2, H / 2, 3000]], footprint)).toEqual(a);
   });
 });
 

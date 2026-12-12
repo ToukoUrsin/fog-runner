@@ -1,5 +1,5 @@
 import { LevelData, EventData, Run, Walk, FPS, RC, MAPN, GOALR, NEAR_POINTS, downhill, wayPath, danger, alertLevel } from './engine';
-import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, drawMap, drawWorld, drawBump, drawClose, drawSlabOverlay, drawGoalArrow, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN } from './render';
+import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, drawMap, drawWorld, drawBump, drawClose, drawSlabOverlay, drawGoalArrow, arrowFootprint, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN } from './render';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, tagMin, HUD_SMALLEST } from './hud';
 import { Slab, createSlab, PUCK_H } from './slab';
 import { fairTilt, lookAhead, runnerSpan, sightCircles, FAIR_TILT_MIN } from './slabgeo';
@@ -15,7 +15,7 @@ import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, merg
 import { cacheForOffline } from './offline';
 import { lesson, clockAt, whoLine } from './lesson';
 import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
-import { introCam, followCam, blendCam, playSpan, edgeArrow, vignetteStrength, warningsOn } from './guide';
+import { introCam, followCam, blendCam, playSpan, edgeArrow, clearOfSight, Circle, vignetteStrength, warningsOn } from './guide';
 import { INTRO_S, WALK_OFF_S, INITIALS_DEAF_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
 
 type IndexEntry = DailyEntry & { title: string };
@@ -806,7 +806,7 @@ function drawPlay() {
   const r = run!; const L = r.L;
   const t = r.t + Math.min(acc, 1 / FPS);
   const hud = playHud();
-  const arrow = goalArrow(r);
+  const arrow = goalArrow(r, t);
   const warning = shownWarning(r);
   if (slab) {
     drawSlab(slabCam(), slabTilt, 0, r, t, true, [r.x, r.y], t);
@@ -864,10 +864,24 @@ function canvasAt(px: number, py: number): [number, number] {
   return [(px - b.left) * W / b.width, (py - b.top) * H / b.height];
 }
 // the goal off the screen: the gold arrow at the edge, pointing the way the ground goes from the runner; its name is
-// placed with the other words
-function goalArrow(r: Run): EdgeArrow | null {
+// placed with the other words. Neither sits in a sight at level time t (guide.ts clearOfSight, Task 26.2).
+function goalArrow(r: Run, t: number): EdgeArrow | null {
   const [gx, gy] = r.L.goal;
-  return edgeArrow(onScreen(gx, gy), undefined, goalWay(r));
+  const a = edgeArrow(onScreen(gx, gy), undefined, goalWay(r));
+  if (!a) return null;
+  const name = goalLabel(r.L);
+  return clearOfSight(a, screenSights(r, t), b => arrowFootprint(g, name, b));
+}
+// every enemy sight at level time t as a circle on the screen as drawn: around its centre, out to the farthest of
+// its rim and (the slab's dome) its top
+const RIM = 8;
+function screenSights(r: Run, t: number): Circle[] {
+  return sightCircles(r, t).map(([x, y, rad]) => {
+    const [cx, cy] = onScreen(x, y);
+    const edge = Array.from({ length: RIM }, (_, k) => onScreen(x + rad * Math.cos(k * 2 * Math.PI / RIM), y + rad * Math.sin(k * 2 * Math.PI / RIM)));
+    if (slab) edge.push(onSlab(x, y, rad));
+    return [cx, cy, Math.max(...edge.map(([ex, ey]) => Math.hypot(ex - cx, ey - cy)))];
+  });
 }
 // the way the ground goes from the runner toward the goal (engine.ts downhill()), as a direction on the screen as drawn;
 // null where the way is empty

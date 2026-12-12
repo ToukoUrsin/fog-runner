@@ -73,6 +73,50 @@ export function edgeArrow(p: Pt, box: Box = ARROW_BOX, way: Pt | null = null): A
   return { x: cx + dx * t, y: cy + dy * t, angle: Math.atan2(dy, dx) };
 }
 
+// Task 26.2: the arrow and its name are never drawn inside an enemy's sight, where the goal would read as inside the
+// danger. circles: every sight on the screen [x, y, radius]; footprint: the boxes the arrow at a spot and its name
+// cover. When they touch a circle, the arrow slides along `box`'s edge, keeping its direction, to the nearest spot
+// where neither does (searched every ARROW_STEP px both ways); with no such spot it stays where it is.
+export type Circle = [number, number, number];
+const ARROW_STEP = 8;
+export function clearOfSight(a: Arrow, circles: Circle[], footprint: (a: Arrow) => Box[], box: Box = ARROW_BOX): Arrow {
+  const clear = (b: Arrow) => !footprint(b).some(f => circles.some(c => boxInCircle(f, c)));
+  if (clear(a)) return a;
+  const around = perimeter(box);
+  const at = alongEdge(box, a.x, a.y);
+  for (let d = ARROW_STEP; d <= around / 2; d += ARROW_STEP) {
+    for (const s of [at + d, at - d]) {
+      const [x, y] = edgePoint(box, s);
+      const b = { x, y, angle: a.angle };
+      if (clear(b)) return b;
+    }
+  }
+  return a;
+}
+// a box and a circle share some point
+export function boxInCircle([x0, y0, x1, y1]: Box, [cx, cy, r]: Circle) {
+  const nx = Math.max(x0, Math.min(x1, cx)), ny = Math.max(y0, Math.min(y1, cy));
+  return Math.hypot(nx - cx, ny - cy) < r;
+}
+const perimeter = ([x0, y0, x1, y1]: Box) => 2 * (x1 - x0 + y1 - y0);
+// how far along the box's edge (clockwise from its top-left corner) the edge spot nearest (x, y) is
+function alongEdge([x0, y0, x1, y1]: Box, x: number, y: number) {
+  const w = x1 - x0, h = y1 - y0;
+  const cx = Math.max(x0, Math.min(x1, x)), cy = Math.max(y0, Math.min(y1, y));
+  const sides = [[cy - y0, cx - x0], [x1 - cx, w + cy - y0], [y1 - cy, w + h + x1 - cx], [cx - x0, 2 * w + h + y1 - cy]];
+  return sides.reduce((a, b) => (b[0] < a[0] ? b : a))[1];
+}
+// the spot s along the box's edge, clockwise from its top-left corner (any s: it wraps)
+function edgePoint(box: Box, s: number): Pt {
+  const [x0, y0, x1, y1] = box;
+  const w = x1 - x0, h = y1 - y0, p = perimeter(box);
+  const k = ((s % p) + p) % p;
+  if (k < w) return [x0 + k, y0];
+  if (k < w + h) return [x1, y0 + k - w];
+  if (k < 2 * w + h) return [x1 - (k - w - h), y1];
+  return [x0, y1 - (k - 2 * w - h)];
+}
+
 // the vignette's strength t seconds into play: light at the start, full after CALM_S
 export function vignetteStrength(t: number) { return 1 - (1 - CALM_MIN) * (1 - smooth(t / CALM_S)); }
 

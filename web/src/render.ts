@@ -413,6 +413,12 @@ export function vignette(g: CanvasRenderingContext2D, danger: number, strength =
 // found room for it this frame
 const ARROW_LEN = 46, ARROW_W = 30, ARROW_LABEL = 30;
 const arrowBox = (a: EdgeArrow): Box => [a.x - ARROW_LEN / 2 - 6, a.y - ARROW_LEN / 2 - 6, a.x + ARROW_LEN / 2 + 6, a.y + ARROW_LEN / 2 + 6];
+// what the arrow at a and its name (as drawLabels places it) cover on the screen
+export function arrowFootprint(g: CanvasRenderingContext2D, name: string, a: EdgeArrow): Box[] {
+  g.font = `800 ${ARROW_LABEL}px ${FONT.ui}`;
+  const p = placeArrowLabel(name, a.x, a.y, a.angle, ARROW_LEN / 2 + 14, g.measureText(name).width, ARROW_LABEL, [], screen);
+  return p ? [arrowBox(a), p.box] : [arrowBox(a)];
+}
 export function drawGoalArrow(g: CanvasRenderingContext2D, { x, y, angle }: EdgeArrow) {
   const ux = Math.cos(angle), uy = Math.sin(angle);
   g.beginPath();
