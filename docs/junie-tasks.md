@@ -202,3 +202,26 @@ Two reviewers played the build after Tasks 20 and 21 and reported:
 6. No dead stops on small blocks. With scripts/stuck.mjs, find every case where a held single arrow or diagonal stays still for more than 0.5 s against a block of at most 3x3 walk cells on the shipped levels. Fix the slide so those cases move. Report the before/after counts in the commit. Keep the Python twin in pipeline/lib.py in step with the change and keep the parity test passing.
 7. Phones. At 844x390 the pros' name tags are at least 12 CSS px, without labels overlapping, as the existing label tests check.
 Keep sight rules, level routes and scoring as they are.
+
+
+## Task 23: first-time fans, a real chase, one row per run
+Two reviewers played the build after Task 22 and reported:
+- "Screens advance on their own. After the level-2 result sat idle, level 3 started by itself and its clock was already about 3 s in when I looked."
+- "After the final YOUR RUN screen, my one arrow press opened the initials screen with the cursor already on letter 2."
+- "The board keeps one row per set of initials. My ZZZ run was replaced by another tester's ZZZ. Two fans with the same initials, or the default AAA, overwrite each other."
+- "Level 1 opens with the runner already inside an amber danger ring, two sight domes next to it and a red screen-edge vignette."
+- "Result screen: enemy name labels sit on the route lines."
+- "Holding Down and then Right cleared the featured Loki level on my first try (closest call 430 units). Level 2 was cleared with Up, then Up+Left, closest call 2,840 units. The 'could you have made it?' question proves itself too easily."
+
+Part A (web/, server/):
+1. A level never starts without the player. Between levels the intro waits for a press with no time limit; the countdown and the level clock start only after that press. A fan who walked off: after 45 s with no input anywhere in the run, the run ends the way an abandoned run ends today (signed with the booth's default rule, then attract). Update session.ts, scripts/runlength.mjs and the Playwright tests.
+2. A press never lands on the next screen. A key or tap that was already down when a screen opened does nothing there; only a new press after the screen has shown counts (keydown with repeat, or a key held from before, is ignored). Applies to the initials screen, every intro and YOUR RUN. Playwright test: one press on YOUR RUN opens the initials with the cursor on letter 1.
+3. One row per run. The board (server/server.mjs, web/src/rows.ts, the in-game TODAY'S BOARD) keeps every signed run as its own row, top 10 by score, ties by earlier time; two runs with the same initials are two rows. A run is stored once (by its run id), so one run never shows twice. Update the vitest that compares the two boards.
+4. A calm start. At the moment a level's countdown ends, the runner is not inside any warning ring and the edge vignette is off; if the level's start point is inside a warning distance, the warning only appears once the runner has moved or after 2 s. Do not move the start point or change sight rules.
+5. Labels off the lines. On the result screen, name labels are placed so they do not cover the gold, white or green route lines (try offsets around the dot, keep the one with the least overlap). Add a test that measures label boxes against the drawn route segments at 1920x1080.
+
+Part B (pipeline/, scripts/, level stats):
+6. Measure the shortcut. Add a "hold" player to pipeline/lib.py and its TypeScript twin in web/src/engine.ts (parity test): it holds one of the 8 directions for t seconds, then another of the 8 directions until the end, for t in 0.5 s steps. A level's hold rate is the share of these plans that reach the goal unseen. Store stats.hold.rate and, for the casual bot's winning runs, stats.casual.close_median (median closest distance to any pro's sight in units). rebot.py writes both.
+7. A real chase on every shipped level. publish.py ships only levels where stats.hold.rate <= 0.10 and the casual bot's close_median <= 300 units, keeping the three tiers by the casual rate. The featured level stays Loki's moment (same game, same start where Loki stood, same caught time); you may move its goal to another point Loki's team could have reached (a tower, the base or a lane exit) and set its time limit so that its hold rate is <= 0.10 and its casual rate is between 0.25 and 0.45. Keep a proven unseen route for every shipped level and keep the route-replay check in rebot.py passing. Write the before/after hold rate, casual rate and close_median of every shipped level to docs/tension.txt.
+8. scripts/measure.py adds hold rate and close_median to numbers.json.
+Keep movement and sight rules as they are.
