@@ -5,7 +5,7 @@ import { Slab, createSlab, PUCK_H } from './slab';
 import { fairTilt, lookAhead, sightCircles, FAIR_TILT_MIN } from './slabgeo';
 import { sfx, unlock, startDrone, stopDrone } from './audio';
 import { Dir, PadInput, readPads } from './pad';
-import { Press, PressQueue, SeenPress, pressedOn, padPresses } from './presses';
+import { Press, PressQueue, SeenPress, Chords, pressedOn, padPresses } from './presses';
 import { touchDirs, touchEnd, stickKnob, keepClear } from './touch';
 import { LEVELS_PER_RUN, pickLevels as pickDaily, today, DailyEntry } from './daily';
 import { Recorder } from './record';
@@ -243,6 +243,11 @@ const presses = new PressQueue<SeenPress>();
 // display when it came, so one meant for a screen that has just moved on never lands on the next (Task 23).
 let screen = 0;
 let shownScreen = 0;
+// two arrows pressed together are one press, on the screen the first came on (presses.ts): a diagonal on a result
+// leaves it and never also starts the next intro's countdown (Task 24)
+const chords = new Chords();
+let tickedMs = 0;   // test builds: the time __fog.tick stepped, so presses a test spaces by ticks are apart
+function pressNow() { return performance.now() + tickedMs; }
 function press(code: string) {
   const k = DIRK[code];
   if (!k) return;
@@ -255,7 +260,8 @@ function queuePress(p: Press) {
   unlock();
   guardBackOnce();
   if (p !== 'a') stale.delete(p);   // pressed again: it steers
-  presses.push({ p, screen: shownScreen });
+  const filed = chords.file(p, pressNow(), shownScreen);
+  if (filed) presses.push(filed);
 }
 function actOnPresses() { for (const s of presses.take()) if (pressedOn(s, screen)) act(s.p); }
 // one press from any device; 'a' is the pad's A button or a tap, which only counts where a screen just needs a press
@@ -1017,7 +1023,7 @@ if (TEST) {
     setSpeed: (s: number) => { speed = s; },
     // film capture: freeze the wall clock, then advance n frames of 1/fps seconds and draw once
     manual: (on: boolean) => { manual = on; },
-    tick: (n = 1, fps = 60) => { actOnPresses(); for (let i = 0; i < n; i++) update(1 / fps); draw(); return state; },
+    tick: (n = 1, fps = 60) => { actOnPresses(); for (let i = 0; i < n; i++) update(1 / fps); tickedMs += n * 1000 / fps; draw(); return state; },
     // look checks: point the camera at a map spot (map units) and draw once, with the clock frozen (manual)
     view: (cx: number, cy: number, span: number) => { cam = { cx, cy, span }; draw(); },
     // the slab view: whether it is on, and a map point (map units, z up) on the 1920x1080 screen as last drawn

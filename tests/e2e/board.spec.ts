@@ -11,6 +11,8 @@ async function waitState(page: Page, s: string, ms = 120000) {
   await page.waitForFunction(x => (window as any).__fog?.state().state === x, s, { timeout: ms });
 }
 async function tap(page: Page, key = 'ArrowRight') { await page.keyboard.down(key); await page.keyboard.up(key); }
+// presses within 150 ms of another are one chord (presses.ts CHORD_MS): a new press waits this long
+const APART_MS = 200;
 
 // three levels holding one arrow, then the final screen, which moves on to initials by itself; the clock runs fast
 async function playToInitials(page: Page) {
@@ -20,6 +22,7 @@ async function playToInitials(page: Page) {
   for (let lvl = 0; lvl < 3; lvl++) {
     await waitState(page, 'intro');
     await page.waitForFunction(() => (window as any).__fog.state().stateT > 0.7);
+    await page.waitForTimeout(APART_MS);       // not part of the press that left the result
     await tap(page);
     await waitState(page, 'play');
     await page.keyboard.down('ArrowRight');
@@ -35,8 +38,10 @@ async function playToInitials(page: Page) {
 async function sign(page: Page) {
   await page.waitForFunction(() => (window as any).__fog.state().stateT > 0.55);
   for (let k = 0; k < 3; k++) {
-    for (let u = 0; u < 3 - k; u++) await tap(page, 'ArrowUp');
+    for (let u = 0; u < 3 - k; u++) await tap(page, 'ArrowUp');   // the same key again: quick taps all count
+    await page.waitForTimeout(APART_MS);
     await tap(page, 'ArrowRight');
+    await page.waitForTimeout(APART_MS);
   }
 }
 

@@ -1,6 +1,6 @@
 // Every press counts once, however short: events queue presses, the game takes them once a frame.
 import { describe, it, expect } from 'vitest';
-import { PressQueue, padPresses, pressedOn, SeenPress } from '../web/src/presses';
+import { PressQueue, padPresses, pressedOn, SeenPress, Chords, CHORD_MS } from '../web/src/presses';
 import { PadInput, Dir } from '../web/src/pad';
 
 const padState = (dirs: Dir[] = [], a = false): PadInput => ({ dirs: new Set(dirs), a, connected: true });
@@ -38,6 +38,37 @@ describe('a press and the screen it was meant for', () => {
     q.push({ p: 'r', screen: 7 });   // YOUR RUN on display
     const opened = 8;                // the initials open before the next frame answers it
     expect(q.take().filter(s => pressedOn(s, opened))).toEqual([]);
+  });
+});
+
+// Task 24: one press, one screen
+describe('chords', () => {
+  it('two arrows pressed together are one press, on the screen the first came on', () => {
+    const c = new Chords();
+    expect(c.file('d', 1000, 5)).toEqual({ p: 'd', screen: 5 });
+    expect(c.file('l', 1010, 6)).toBeNull();
+  });
+  it('any press inside the window adds nothing, the pad A button too', () => {
+    const c = new Chords();
+    c.file('u', 0, 1);
+    expect(c.file('r', CHORD_MS - 1, 2)).toBeNull();
+    expect(c.file('a', CHORD_MS - 1, 2)).toBeNull();
+  });
+  it('the same key tapped again inside the window counts, on the first press\'s screen', () => {
+    const c = new Chords();
+    c.file('u', 0, 3);
+    expect(c.file('u', 40, 4)).toEqual({ p: 'u', screen: 3 });
+  });
+  it('a diagonal on a result leaves it and never reaches the intro it opened', () => {
+    const c = new Chords(), q = new PressQueue<SeenPress>();
+    const result = 10, intro = 11;
+    for (const [p, at, shown] of [['d', 0, result], ['l', 30, intro]] as const) { const f = c.file(p, at, shown); if (f) q.push(f); }
+    expect(q.take().filter(s => pressedOn(s, intro))).toEqual([]);
+  });
+  it('a press after the window is a new press on the screen then shown', () => {
+    const c = new Chords();
+    c.file('d', 0, 1);
+    expect(c.file('l', CHORD_MS, 2)).toEqual({ p: 'l', screen: 2 });
   });
 });
 

@@ -235,6 +235,7 @@ test('the slab view on a slow device: full, then lite, then flat; a reload start
   expect(await page.evaluate(() => (window as any).__fog.tier())).toBe('full');
   await page.keyboard.press('ArrowRight');
   await page.waitForFunction(() => (window as any).__fog.state().state === 'intro');
+  await page.waitForTimeout(200);   // a press of its own, not part of the chord that opened the intro (CHORD_MS)
   await page.keyboard.press('ArrowRight');
   await page.waitForFunction(() => (window as any).__fog.state().state === 'play');
   // the game clock crawls, so the runner standing still is not caught before the ladder has stepped (level 1 has a

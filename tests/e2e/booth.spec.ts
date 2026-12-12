@@ -16,6 +16,8 @@ async function waitState(page: Page, s: string, ms = 120000) {
   await page.waitForFunction(x => (window as any).__fog?.state().state === x, s, { timeout: ms });
 }
 async function tap(page: Page, key = 'ArrowRight') { await page.keyboard.down(key); await page.keyboard.up(key); }
+// presses within 150 ms of another are one chord (presses.ts CHORD_MS): a new press waits this long
+const APART_MS = 200;
 // the game answers presses on its next frame: wait two frames so every key already sent has been acted on
 async function settle(page: Page) {
   await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
@@ -73,7 +75,8 @@ async function initialsHear(page: Page) {
 async function sign(page: Page) {
   await initialsHear(page);
   for (let k = 0; k < 6 && (await st(page)).state === 'initials'; k++) {
-    await tap(page, 'ArrowUp'); await tap(page, 'ArrowRight'); await settle(page);
+    await tap(page, 'ArrowUp'); await page.waitForTimeout(APART_MS);
+    await tap(page, 'ArrowRight'); await settle(page); await page.waitForTimeout(APART_MS);
   }
   await waitState(page, 'board');
 }
@@ -447,7 +450,7 @@ test.describe('no input bleed', () => {
       while (f.state().state === 'play') f.tick(5);
       f.tick(Math.ceil((0.9 - f.state().stateT) * 60));
       f.press(leave); f.release(leave);
-      f.tick(1);
+      f.tick(12);   // 0.2 s: the next press is not part of this one's chord
       return f.state();
     }, [hold, leave]);
   }
@@ -491,6 +494,30 @@ test.describe('no input bleed', () => {
     expect(s.letGo.state).toBe('unsigned');
     expect(s.after.state).toBe('attract');
     expect(s.after.score).toBe(0);
+  });
+
+  // Task 24: one press, one screen
+  test('a diagonal pressed on a result leaves it, and the next intro still waits for its own press', async ({ page }) => {
+    await toSecondIntro(page, 'ArrowRight', 'ArrowLeft');
+    const s = await page.evaluate(() => {
+      const f = (window as any).__fog;
+      f.release('ArrowRight');
+      f.press('ArrowRight');                       // level 2 starts, played holding it
+      while (f.state().state !== 'result') f.tick(5);
+      f.release('ArrowRight');
+      f.tick(60);                                  // past the result's first 0.8 s
+      // a diagonal: the second arrow 1 frame after the first, once the intro the first opened is on display
+      f.press('ArrowDown'); f.tick(1); f.press('ArrowLeft');
+      const intro = f.state();
+      f.release('ArrowDown'); f.release('ArrowLeft');
+      f.tick(2 * 60);
+      const later = f.state();
+      f.press('ArrowUp'); f.release('ArrowUp'); f.tick(1);
+      return { intro, later, pressed: f.state() };
+    });
+    expect([s.intro.state, s.intro.level, s.intro.counting], 'the diagonal left the result, nothing more').toEqual(['intro', 2, false]);
+    expect([s.later.state, s.later.counting], 'the intro still waits').toEqual(['intro', false]);
+    expect([s.pressed.state, s.pressed.counting], 'its own press starts the countdown').toEqual(['intro', true]);
   });
 
   test('an arrow held from the level before does not steer until it is released', async ({ page }) => {
@@ -555,7 +582,7 @@ test.describe('intro press', () => {
     const s = await page.evaluate(() => {
       const f = (window as any).__fog;
       f.manual(true);
-      f.tick(1);
+      f.tick(12);   // 0.2 s: the arrow below is not part of the chord of the press that opened the intro
       const intro = f.state();
       const r = f.run();
       const from = [r.x, r.y];
