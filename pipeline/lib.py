@@ -382,7 +382,7 @@ def sim(bot, lvl, N, seed, sigma=25.0, margin=300.0, L=1.0, react=0.25):
     if N == 0:
         return None
     alive = np.ones(N, bool); won = np.zeros(N, bool); heading = np.zeros((N, 2)); wt = np.full(N, np.nan)
-    across = np.zeros((N, 2)); last = heading.copy(); F = goal_field(goal)
+    across = np.zeros((N, 2)); last = heading.copy(); F = goal_field(goal); close = np.full(N, np.inf)
     step = SPEED / FPS; dec = int(0.25 * FPS); rk = int(react * FPS)
     for f in range(len(times)):
         act = alive & ~won
@@ -417,12 +417,86 @@ def sim(bot, lvl, N, seed, sigma=25.0, margin=300.0, L=1.0, react=0.25):
         across[(heading != last).any(1)] = 0; last = heading.copy()   # as engine.ts Run forgets it when the arrows change
         Q, across = move(P, heading, across, step, F)
         P = np.where(act[:, None], Q, P)
+        close = np.where(act, np.minimum(close, sight_gap(P, E[f], A[f])), close)
         s = seen(P, E[f], A[f], Tw) & act
         alive &= ~s
         w = act & ~s & (np.linalg.norm(P - goal, axis=1) < GOALR)
         wt[w] = times[f] - times[0]; won |= w
     return dict(n=int(N), wins=int(won.sum()), rate=float(won.mean()), caught=int((~alive).sum()),
-                median_time=float(np.nanmedian(wt)) if won.any() else None)
+                median_time=float(np.nanmedian(wt)) if won.any() else None, close_median=close_median(close[won]))
+
+def sight_gap(P, E, A):
+    """Per row of P, the distance to the nearest living enemy player's sight edge (negative inside); inf with none."""
+    d = np.linalg.norm(P[:, None, :] - E[None], axis=2) - RC
+    return np.where(A[None], d, np.inf).min(1, initial=np.inf)
+
+def close_median(gaps):
+    """The median of the winning runs' closest calls, in map units; None without a win or an enemy player."""
+    g = gaps[np.isfinite(gaps)]
+    return float(np.median(g)) if len(g) else None
+
+# The hold player: one of the 8 arrow directions held for t seconds, then another of the 8 until the end, for every t
+# in HOLD_STEP steps shorter than the level (8 x 7 x the number of switch times plans). A level's hold rate is the share
+# of these plans that reach the goal unseen: how often two held arrows clear it without reading the danger.
+# engine.ts holdRate() is the twin.
+HOLD_STEP = 0.5
+HOLD_DIRS = ((1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1))
+
+def hold_switches(dur):
+    """The moves after which the hold player changes arrows: t = HOLD_STEP, 2 HOLD_STEP, ... while t < dur."""
+    out = []; k = 1
+    while k * HOLD_STEP < dur:
+        out.append(round(k * HOLD_STEP * FPS)); k += 1
+    return out
+
+def unit(d):
+    n = math.hypot(d[0], d[1])
+    return (d[0] / n, d[1] / n)
+
+def hold(lvl):
+    """Every hold plan on one level, moved, seen and ended as engine.ts Run does (towers drop when they fall, from
+    lvl['Tf'] when given). The 8 single-arrow runs are played once; each plan then branches off its arrow's run at its
+    switch (the step across forgotten, as Run does when the arrows change), unless that run had already ended there.
+    Returns n plans, wins and rate."""
+    nf = len(lvl['times']) - 1
+    dirs = np.array([unit(d) for d in HOLD_DIRS])
+    start = np.tile(np.array(lvl['start'], float), (len(dirs), 1))
+    won1, end1, trail = hold_rows(lvl, start, np.zeros_like(start), dirs, np.zeros(len(dirs), int), keep=True)
+    plans = [(i, s, j) for i in range(len(dirs)) for s in hold_switches(nf / FPS) for j in range(len(dirs)) if j != i]
+    branch = [p for p in plans if end1[p[0]] > p[1]]
+    won = dict(((i, s, j), won1[i]) for (i, s, j) in plans if end1[i] <= s)
+    if branch:
+        P = np.array([trail[s, i, :2] for i, s, _ in branch])
+        wb, _, _ = hold_rows(lvl, P, np.zeros_like(P), dirs[[j for _, _, j in branch]], np.array([s for _, s, _ in branch]))
+        won.update(zip(branch, wb))
+    wins = int(sum(bool(won[p]) for p in plans))
+    return dict(n=len(plans), wins=wins, rate=round(wins / max(1, len(plans)), 3))
+
+def hold_rows(lvl, P, W, H, f0, keep=False):
+    """Rows that hold unit heading H from move f0 on (per row; P and W their position and step across after f0 moves),
+    until reached, seen or out of time. A row whose move changes neither its position nor its step across is held
+    against a wall for good (move() does not depend on time) and is not moved again. Returns won, the move count at
+    which each row ended (nf when out of time) and (keep) the trail of positions and steps across, [move, row, x y wx wy]."""
+    times, E, A, Tw = lvl['times'], lvl['E'], lvl['A'], lvl['Tw']
+    Tf = np.asarray(lvl.get('Tf', np.full(len(Tw), np.inf)), float)
+    goal = np.array(lvl['goal'], float); F = goal_field(goal); nf = len(times) - 1
+    P = P.astype(float).copy(); W = W.astype(float).copy(); n = len(P)
+    live = np.zeros(n, bool); won = np.zeros(n, bool); parked = np.zeros(n, bool); end = np.full(n, nf)
+    trail = np.repeat(np.concatenate([P, W], 1)[None], nf + 1, 0) if keep else None
+    for f in range(int(f0.min()) if n else nf, nf):
+        live |= f0 == f
+        mv = live & ~parked
+        if mv.any():
+            Q, W2 = move(P[mv], H[mv], W[mv], F=F)
+            parked[mv] = (Q == P[mv]).all(1) & (W2 == W[mv]).all(1)
+            P[mv] = Q; W[mv] = W2
+        if keep:
+            trail[f + 1] = np.concatenate([P, W], 1)
+        t = times[f + 1] - times[0]
+        s = live & seen(P, E[f + 1], A[f + 1], Tw[Tf > t])
+        r = live & ~s & (np.linalg.norm(P - goal, axis=1) < GOALR)
+        won |= r; end[s | r] = f + 1; live &= ~(s | r)
+    return won, end, trail
 
 def oracle(lvl, nstart=1, jit=0, seed=1, want_path=False, extra=0.0, erode=False):
     """Time-expanded reachability on a grid with full knowledge of the future: is the level winnable,

@@ -1,7 +1,8 @@
 """Re-runs the bots and the route check on every shipped level after a change to the wall rule (lib.move), keeping
 level ids, paths and everything else as they are. Runs on a remote machine, from the shipped level files alone (no GRID
 pickles): the enemies' tracks come from the players' samples in each level file, as the browser reads them.
-Writes the new stats.casual / sharp / random into DATA/levels/<id>.json, out/levels/<id>.json when present and
+Writes the new stats.casual / sharp / random / hold (with close_median, Task 23) into DATA/levels/<id>.json,
+out/levels/<id>.json when present and
 out/levels_numbers.json; index.json (tiers, the featured level) is left as it is, and levels whose tier the new
 casual rate would move are listed. Exits 1 if a shipped route no longer replays unseen into the goal.
 usage: cd pipeline && python3 rebot.py [DATA]   (DATA = ../web/public/data by default)"""
@@ -22,7 +23,8 @@ def alive_of(p, times):
     return out
 
 def level_of(L):
-    """lib's level arrays from a level file: times from 0, enemy positions and life, enemy towers standing at the start."""
+    """lib's level arrays from a level file: times from 0, enemy positions and life, enemy towers standing at the start
+    (Tw) and the time each one falls (Tf, inf when it stands to the end; the hold player drops them as engine.ts does)."""
     times = np.arange(int(L['dur'] * lib.FPS) + 1) / lib.FPS
     en = [p for p in L['players'] if p['team'] == 'enemy']
     E = np.full((len(times), len(en), 2), np.nan); A = np.ones((len(times), len(en)), bool)
@@ -34,8 +36,10 @@ def level_of(L):
         A[:, k] = alive_of(p, times)
     A &= ~np.isnan(E[..., 0])
     E = np.nan_to_num(E, nan=-1e5)
-    Tw = np.array([(w['x'], w['y']) for w in L['towers'] if w['team'] == 'enemy'] or [(-1e5, -1e5)], float)
-    return dict(times=times, E=E, A=A, Tw=Tw, goal=L['goal'], start=L['start'])
+    ew = [w for w in L['towers'] if w['team'] == 'enemy']
+    Tw = np.array([(w['x'], w['y']) for w in ew] or [(-1e5, -1e5)], float)
+    Tf = np.array([np.inf if w['falls'] is None else w['falls'] for w in ew] or [np.inf], float)
+    return dict(times=times, E=E, A=A, Tw=Tw, Tf=Tf, goal=L['goal'], start=L['start'])
 
 def route_ok(L, lv):
     """The shipped route, held as arrows through lib.move frame by frame, goes exactly where it was planned (it never
@@ -88,8 +92,9 @@ def main(data):
         was = L['stats']['casual']['rate'] if L['stats'].get('casual') else None
         now = stats['casual']['rate'] if stats['casual'] else None
         moved = lid in tiers and now is not None and tier_of(now) != tiers[lid]
-        print('%-40s casual %s -> %s  sharp %s  random %s  route %s%s' % (
-            lid, was, now, stats['sharp'] and stats['sharp']['rate'], stats['random'] and stats['random']['rate'],
+        print('%-40s casual %s -> %s  close %s  hold %s  sharp %s  random %s  route %s%s' % (
+            lid, was, now, stats['casual'] and stats['casual']['close_median'], stats['hold']['rate'],
+            stats['sharp'] and stats['sharp']['rate'], stats['random'] and stats['random']['rate'],
             'ok' if ok else 'FAILS', '  tier %d -> %d' % (tiers[lid], tier_of(now)) if moved else ''), flush=True)
     if numbers:
         json.dump(numbers, open(numbers_path, 'w'), indent=1)
