@@ -120,7 +120,7 @@ def test_an_opener_with_an_early_catch_never_ships():
 
 def test_tension_names_the_openers_that_ship_on_hold_alone():
     levels = [opener('chase'), opener('near', close=340)]
-    lines = publish.opener_lines(publish.choose_levels(levels), {L['id']: L for L in levels})
+    lines = publish.opener_lines(publish.choose_levels(levels), {str(L['id']): L for L in levels})
     assert lines[0].endswith('arrival <= 24 s, route near miss <= 400 units in the first 8 s, casual close_median <= 350): 2 shipped, 1 through the chase gate')
     assert lines[1] == 'arrival relaxed from 20 s to 24 s: fewer than 6 openers at 23 s'
     assert lines[2] == 'FEWER THAN 6 OPENERS even at 24 s; the near miss is never relaxed'

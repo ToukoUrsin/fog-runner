@@ -339,16 +339,16 @@ def write_tension(old, new, before, after, openers):
              '%-40s %-7s %-29s   %-29s' % ('level', 'ship', cols, cols)]
     for lid in sorted((was | now) - {None}):
         L = before[lid]
-        ship = 'kept' if lid in was and lid in now else 'dropped' if lid in was else 'added'
+        fate = 'kept' if lid in was and lid in now else 'dropped' if lid in was else 'added'
         tail = numbers_of(after.get(lid, L)) if lid in now else '    -     -     -     -     -'
-        lines.append('%-40s %-7s %s   %s' % (lid, ship, numbers_of(L), tail))
+        lines.append('%-40s %-7s %s   %s' % (lid, fate, numbers_of(L), tail))
     for lid, T in after.items():
         lines.append('featured %s: goal %s -> %s, time limit %s -> %s s' % (lid, before[lid]['goal'], T['goal'], before[lid]['dur'], T['dur']))
     lines.append('shipped before %d, after %d' % (len(was - {None}), len(now - {None})))
     lines += openers
     open(TENSION, 'w').write('\n'.join(lines) + '\n')
 
-if __name__ == '__main__':
+def cli():
     args = sys.argv[1:]
     web = next((a for a in args if not a.startswith('--')), '../web/public/data')
     if '--index' in args:
@@ -357,3 +357,6 @@ if __name__ == '__main__':
         chase(web)
     else:
         main(web)
+
+if __name__ == '__main__':
+    cli()
