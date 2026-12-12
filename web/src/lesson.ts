@@ -12,6 +12,22 @@ export function clockAt(L: LevelData, t: number) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
+// Who the featured level's player is, for a fan who does not know him, from the level file: at most WHO_WORDS words,
+// "Loki of Cloud9 Kia was caught by four enemies at 29:29." The level file has no role (GRID's series state names
+// players but gives no role), so none is said.
+export const WHO_WORDS = 12;
+const COUNT = ['', 'one', 'two', 'three', 'four', 'five'];
+export function whoLine(L: LevelData): string {
+  const head = `${L.fan} caught by `;
+  const death = L.events.find(e => e.kind === 'death' && e.text.startsWith(head));
+  if (!death) return fewWords([`${L.fan} played for ${L.fan_team}.`]);
+  const what = `was caught by ${caughtBy(death.text.slice(head.length).split(', '))} at ${death.clock}.`;
+  return fewWords([`${L.fan} of ${L.fan_team} ${what}`, `${L.fan} ${what}`]);
+}
+function caughtBy(names: string[]) { return names.length === 1 ? names[0] : `${COUNT[names.length] ?? names.length} enemies`; }
+// the first line of at most WHO_WORDS words, else nothing
+function fewWords(lines: string[]) { return lines.find(s => s.split(/\s+/).length <= WHO_WORDS) ?? ''; }
+
 // route: the route that existed (route.ts), or null when the level has none
 export function lesson(r: Run, route: Route | null): string {
   const o = r.outcome;

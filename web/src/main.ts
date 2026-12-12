@@ -13,7 +13,7 @@ import { Bump, nextBump } from './bump';
 import { Route, replayRoute } from './route';
 import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, mergeSigned, rankOf } from './scores';
 import { cacheForOffline } from './offline';
-import { lesson, clockAt } from './lesson';
+import { lesson, clockAt, whoLine } from './lesson';
 import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
 import { introCam, followCam, blendCam, playSpan, edgeArrow, vignetteStrength, warningsOn } from './guide';
 import { INTRO_S, WALK_OFF_S, INITIALS_DEAF_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
@@ -754,15 +754,19 @@ function drawIntro() {
   vignette(g, 0, vignetteStrength(0));
   g.fillStyle = `rgba(3,5,10,${Math.max(0, 0.45 - stateT * 0.3).toFixed(3)})`; g.fillRect(0, 0, W, H);
   const band = g.createLinearGradient(0, 130, 0, 460);
-  band.addColorStop(0, 'rgba(3,5,10,0)'); band.addColorStop(0.2, 'rgba(3,5,10,0.82)'); band.addColorStop(0.8, 'rgba(3,5,10,0.82)'); band.addColorStop(1, 'rgba(3,5,10,0)');
+  band.addColorStop(0, 'rgba(3,5,10,0)'); band.addColorStop(0.15, 'rgba(3,5,10,0.82)'); band.addColorStop(0.9, 'rgba(3,5,10,0.82)'); band.addColorStop(1, 'rgba(3,5,10,0)');
   g.fillStyle = band; g.fillRect(0, 130, W, 330);
   const tier = ['', 'ROOKIE', 'PRO', 'THE REAL MOMENT'][Math.min(3, session!.i + 1)];
-  text(g, `LEVEL ${session!.i + 1} / ${LEVELS_PER_RUN} · ${tier}`, W / 2, 210, 36, COL.goal, 800, 'center');
-  text(g, `${L.teams} · Game ${L.game} · ${L.date}`, W / 2, 280, 44, COL.text, 800, 'center');
+  text(g, `LEVEL ${session!.i + 1} / ${LEVELS_PER_RUN} · ${tier}`, W / 2, 200, 36, COL.goal, 800, 'center');
+  text(g, `${L.teams} · Game ${L.game} · ${L.date}`, W / 2, 265, 44, COL.text, 800, 'center');
   const task = `Start where ${L.fan} stood at ${L.clock_start}. Reach the ${goalLabel(L).toLowerCase()} unseen.`;
-  text(g, task, W / 2, 370, fitSize(g, task, W - 160, 40, 600), COL.text, 600, 'center');
+  text(g, task, W / 2, 335, fitSize(g, task, W - 160, 40, 600), COL.text, 600, 'center');
+  const who = introWho();
+  if (who) text(g, who, W / 2, 392, fitSize(g, who, W - 160, 34, 600), COL.gold, 600, 'center');
   text(g, introPrompt(), W / 2, 980, 40, COL.gold, 800, 'center');
 }
+// on the featured level, who the player is (Task 24: "a non-fan won't know who Loki is")
+function introWho() { return run && run.L.id === featured ? whoLine(run.L) : ''; }
 // a later level waits for a press, then counts down; the countdown says only that (Task 24: no "or press" on it)
 function introPrompt() {
   if (countFrom === null) return cue('PRESS AN ARROW KEY TO START', 'PRESS A OR ANY DIRECTION TO START', 'TAP TO START');
@@ -1003,10 +1007,11 @@ window.addEventListener('resize', fit); fit();
 // ---------- test hooks (only in the test build) ----------
 if (TEST) {
   (window as any).__fog = {
-    // counting: the intro's countdown is on; prompt: the intro's bottom line as drawn; stale: arrows held from the
-    // level before, not steering; data: the level data folder (sample/ without GRID data); alert and edge: the danger
-    // warning and the vignette's red as drawn in play; rawAlert: the warning danger() gives, drawn or not
-    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText(), words, route: shownRoute?.label ?? '', asking, offline: boardOffline, initials: initials.join(''), cursor: initPos, hint: initialsHint(), counting: countFrom !== null, prompt: state === 'intro' && run ? introPrompt() : '', stale: [...stale], data: dataDir, alert: run && state === 'play' ? shownWarning(run).alert : 0, edge: run && state === 'play' ? dangerEdge(run) : 0, rawAlert: run ? warningAt(run).alert : 0 }),
+    // counting: the intro's countdown is on; prompt: the intro's bottom line as drawn; who: its line on who the
+    // featured level's player is ('' elsewhere); stale: arrows held from the level before, not steering; data: the
+    // level data folder (sample/ without GRID data); alert and edge: the danger warning and the vignette's red as
+    // drawn in play; rawAlert: the warning danger() gives, drawn or not
+    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText(), words, route: shownRoute?.label ?? '', asking, offline: boardOffline, initials: initials.join(''), cursor: initPos, hint: initialsHint(), counting: countFrom !== null, prompt: state === 'intro' && run ? introPrompt() : '', who: state === 'intro' ? introWho() : '', stale: [...stale], data: dataDir, alert: run && state === 'play' ? shownWarning(run).alert : 0, edge: run && state === 'play' ? dangerEdge(run) : 0, rawAlert: run ? warningAt(run).alert : 0 }),
     // the result panel's box and lines, the gold path, and the start, the green route and the goal ring's left, right,
     // bottom and top points, and the route lines name tags keep off (segs), as drawn (1920x1080 canvas units)
     result: () => resultView && run?.outcome ? {

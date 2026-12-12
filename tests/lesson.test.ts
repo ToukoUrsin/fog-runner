@@ -1,9 +1,10 @@
 // The one line the result screen teaches with: what caught the light and where the route went instead, or the
 // closest call. Checked on a small hand-made level (a room of floor, a game clock that starts at 28:40).
 import { describe, it, expect } from 'vitest';
-import { Run, Walk, LevelData, PlayerData, NWC, MAPN } from '../web/src/engine';
+import { existsSync, readFileSync } from 'node:fs';
+import { Run, Walk, LevelData, PlayerData, EventData, NWC, MAPN } from '../web/src/engine';
 import { Route } from '../web/src/route';
-import { lesson, place, compass, clockAt } from '../web/src/lesson';
+import { lesson, place, compass, clockAt, whoLine, WHO_WORDS } from '../web/src/lesson';
 
 // walk cells x, y 2000..8000
 function room(): Walk {
@@ -91,6 +92,37 @@ describe('lesson after a win or the clock running out', () => {
   it('is empty while the level still runs, and when no enemy is ever there', () => {
     expect(lesson(new Run(level([]), room()), null)).toBe('');
     expect(lesson(play(level([]), 1, 0), null)).toBe('');
+  });
+});
+
+// Task 24: "A non-fan won't know who Loki is or why 29:29 matters."
+describe("who the featured level's player is", () => {
+  const count = (s: string) => s.split(/\s+/).length;
+  const at = (fan: string, team: string, events: EventData[]) => ({ ...level([]), fan, fan_team: team, events }) as LevelData;
+  const death = (text: string): EventData => ({ t: 58, clock: '29:29', kind: 'death', text });
+
+  it('says his team, how many caught him and when', () => {
+    const s = whoLine(at('Loki', 'Cloud9 Kia', [death('Blaber caught by Quid'), death('Loki caught by Quid, River, FBI, Eyla')]));
+    expect(s).toBe('Loki of Cloud9 Kia was caught by four enemies at 29:29.');
+    expect(count(s)).toBeLessThanOrEqual(WHO_WORDS);
+  });
+  it('names a lone catcher', () => {
+    expect(whoLine(at('Zven', 'Cloud9 Kia', [death('Zven caught by Eyla')]))).toBe('Zven of Cloud9 Kia was caught by Eyla at 29:29.');
+  });
+  it('says only his team when he was not caught', () => {
+    expect(whoLine(at('Blaber', 'Cloud9 Kia', []))).toBe('Blaber played for Cloud9 Kia.');
+  });
+  it('drops the team before going over the word limit', () => {
+    const s = whoLine(at('Loki', 'The Very Long Named Esports Club', [death('Loki caught by Quid, River, FBI, Eyla')]));
+    expect(s).toBe('Loki was caught by four enemies at 29:29.');
+  });
+  const ix = 'web/public/data/index.json';
+  it.skipIf(!existsSync(ix))('on the shipped featured level: one line of at most 12 words, with his name', () => {
+    const { featured } = JSON.parse(readFileSync(ix, 'utf8'));
+    const L = JSON.parse(readFileSync(`web/public/data/levels/${featured}.json`, 'utf8')) as LevelData;
+    const s = whoLine(L);
+    expect(s.startsWith(L.fan + ' ')).toBe(true);
+    expect(count(s)).toBeLessThanOrEqual(WHO_WORDS);
   });
 });
 

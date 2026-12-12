@@ -524,6 +524,25 @@ test.describe('no input bleed', () => {
     expect(counting, 'a later level').toBe('GO IN 3');
   });
 
+  // Task 24: "A non-fan won't know who Loki is or why 29:29 matters."
+  test("the featured level's intro says who its player is, in one line of at most 12 words", async ({ page }) => {
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    const s = await page.evaluate(async () => {
+      const f = (window as any).__fog;
+      const { featured } = await (await fetch(`${f.state().data}index.json`)).json();
+      const other = (f.levels() as string[]).find(id => id !== featured)!;
+      f.manual(true);
+      await f.playFirst(other); f.tick(1);
+      const plain = f.state().who;
+      await f.playFirst(featured); f.tick(1);
+      return { plain, who: f.state().who, fan: f.run().L.fan };
+    });
+    expect(s.plain, 'other levels say nothing more').toBe('');
+    expect(s.who.startsWith(s.fan + ' ')).toBe(true);
+    expect(s.who.split(/\s+/).length).toBeLessThanOrEqual(12);
+  });
+
   // Task 24: one press, one screen
   test('a diagonal pressed on a result leaves it, and the next intro still waits for its own press', async ({ page }) => {
     await toSecondIntro(page, 'ArrowRight', 'ArrowLeft');
