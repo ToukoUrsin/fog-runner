@@ -2,11 +2,12 @@
 level ids, paths and everything else as they are. Runs on a remote machine, from the shipped level files alone (no GRID
 pickles): the enemies' tracks come from the players' samples in each level file, as the browser reads them.
 Writes the new stats.casual / sharp / random / hold (with close_median, Task 23) into DATA/levels/<id>.json,
-out/levels/<id>.json when present and
-out/levels_numbers.json; index.json (tiers, the featured level) is left as it is, and levels whose tier the new
+out/levels/<id>.json when present and out/levels_numbers.json, for every shipped level and every candidate in out/levels (publish.py picks from those by
+hold rate and close_median); index.json (tiers, the featured level) is left as it is, and levels whose tier the new
 casual rate would move are listed. Exits 1 if a shipped route no longer replays unseen into the goal.
 usage: cd pipeline && python3 rebot.py [DATA]   (DATA = ../web/public/data by default)"""
 import json, os, sys
+from multiprocessing import Pool
 import numpy as np
 import lib
 from levels import bot_stats, OUT
@@ -70,36 +71,56 @@ def rewrite(path, stats):
     L['stats'].update(stats)
     json.dump(L, open(path, 'w'), separators=(',', ':'))
 
-def main(data):
+def measure(job):
+    """One level's new bot stats and route check (a worker process; the hold player takes minutes a level)."""
+    data, lid = job
     lib.set_walk(walk_of(data))
+    L = json.load(open(level_path(data, lid)))
+    lv = level_of(L)
+    return lid, L, bot_stats(lv), route_ok(L, lv)
+
+def level_path(data, lid):
+    """A shipped level's file in DATA, else the candidate's in out/levels."""
+    shipped = os.path.join(data, 'levels', lid + '.json')
+    return shipped if os.path.exists(shipped) else os.path.join(OUT, 'levels', lid + '.json')
+
+def candidate_ids():
+    d = os.path.join(OUT, 'levels')
+    return sorted(f[:-5] for f in os.listdir(d) if f.endswith('.json')) if os.path.isdir(d) else []
+
+def main(data):
     index = json.load(open(os.path.join(data, 'index.json')))
-    ids = [l['id'] for l in index['levels']] + ([index['featured']] if index.get('featured') else [])
+    shipped = [l['id'] for l in index['levels']] + ([index['featured']] if index.get('featured') else [])
+    ids = shipped + candidate_ids()
     tiers = {l['id']: l['tier'] for l in index['levels']}
     numbers_path = os.path.join(OUT, 'levels_numbers.json')
     numbers = json.load(open(numbers_path)) if os.path.exists(numbers_path) else None
     bad = []
-    for lid in dict.fromkeys(ids):
-        L = json.load(open(os.path.join(data, 'levels', lid + '.json')))
-        lv = level_of(L)
-        stats = bot_stats(lv)
-        ok = route_ok(L, lv)
-        bad += [] if ok else [lid]
-        for path in (os.path.join(data, 'levels', lid + '.json'), os.path.join(OUT, 'levels', lid + '.json')):
-            rewrite(path, stats)
-        for n in (numbers or {}).get('levels', []):
-            if n['id'] == lid:
-                n['stats'].update(stats)
-        was = L['stats']['casual']['rate'] if L['stats'].get('casual') else None
-        now = stats['casual']['rate'] if stats['casual'] else None
-        moved = lid in tiers and now is not None and tier_of(now) != tiers[lid]
-        print('%-40s casual %s -> %s  close %s  hold %s  sharp %s  random %s  route %s%s' % (
-            lid, was, now, stats['casual'] and stats['casual']['close_median'], stats['hold']['rate'],
-            stats['sharp'] and stats['sharp']['rate'], stats['random'] and stats['random']['rate'],
-            'ok' if ok else 'FAILS', '  tier %d -> %d' % (tiers[lid], tier_of(now)) if moved else ''), flush=True)
+    with Pool(min(os.cpu_count() or 1, 64)) as pool:
+        done = pool.imap_unordered(measure, [(data, lid) for lid in dict.fromkeys(ids)])
+        for lid, L, stats, ok in done:
+            failed = note(lid, L, stats, ok, data, numbers, tiers)
+            bad += failed if lid in shipped else []
     if numbers:
         json.dump(numbers, open(numbers_path, 'w'), indent=1)
     print('levels', len(dict.fromkeys(ids)), 'routes failing', len(bad), bad)
     sys.exit(1 if bad else 0)
+
+def note(lid, L, stats, ok, data, numbers, tiers):
+    """Writes one level's new stats everywhere they are kept and prints them; [lid] when its route fails, else []."""
+    for path in (os.path.join(data, 'levels', lid + '.json'), os.path.join(OUT, 'levels', lid + '.json')):
+        rewrite(path, stats)
+    for n in (numbers or {}).get('levels', []):
+        if n['id'] == lid:
+            n['stats'].update(stats)
+    was = L['stats']['casual']['rate'] if L['stats'].get('casual') else None
+    now = stats['casual']['rate'] if stats['casual'] else None
+    moved = lid in tiers and now is not None and tier_of(now) != tiers[lid]
+    print('%-40s casual %s -> %s  close %s  hold %s  sharp %s  random %s  route %s%s' % (
+        lid, was, now, stats['casual'] and stats['casual']['close_median'], stats['hold']['rate'],
+        stats['sharp'] and stats['sharp']['rate'], stats['random'] and stats['random']['rate'],
+        'ok' if ok else 'FAILS', '  tier %d -> %d' % (tiers[lid], tier_of(now)) if moved else ''), flush=True)
+    return [] if ok else [lid]
 
 if __name__ == '__main__':
     main(sys.argv[1] if len(sys.argv) > 1 else '../web/public/data')
