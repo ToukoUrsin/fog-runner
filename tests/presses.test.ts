@@ -1,6 +1,6 @@
 // Every press counts once, however short: events queue presses, the game takes them once a frame.
 import { describe, it, expect } from 'vitest';
-import { PressQueue, padPresses } from '../web/src/presses';
+import { PressQueue, padPresses, pressedOn, SeenPress } from '../web/src/presses';
 import { PadInput, Dir } from '../web/src/pad';
 
 const padState = (dirs: Dir[] = [], a = false): PadInput => ({ dirs: new Set(dirs), a, connected: true });
@@ -25,6 +25,19 @@ describe('press queue', () => {
     const got = q.take();
     expect(got.length).toBeGreaterThan(3);
     expect(got.length).toBeLessThan(100);
+  });
+});
+
+// Task 23: a press never lands on the next screen
+describe('a press and the screen it was meant for', () => {
+  it('counts on the screen that was on display when it came', () => {
+    expect(pressedOn({ p: 'r', screen: 7 }, 7)).toBe(true);
+  });
+  it('does nothing on a screen that opened after it came', () => {
+    const q = new PressQueue<SeenPress>();
+    q.push({ p: 'r', screen: 7 });   // YOUR RUN on display
+    const opened = 8;                // the initials open before the next frame answers it
+    expect(q.take().filter(s => pressedOn(s, opened))).toEqual([]);
   });
 });
 

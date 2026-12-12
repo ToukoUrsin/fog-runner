@@ -654,7 +654,8 @@ async function toFinal(page: Page) {
     f.manual(true);
     for (let i = 0; i < 5000 && f.state().state !== 'final'; i++) {
       const now = f.state();
-      if (now.state === 'result' && now.stateT > 1) { f.press('ArrowRight'); f.release('ArrowRight'); }
+      // a waiting intro never starts by itself (Task 23)
+      if ((now.state === 'result' && now.stateT > 1) || (now.state === 'intro' && !now.counting)) { f.press('ArrowRight'); f.release('ArrowRight'); }
       f.tick(now.state === 'result' ? 1 : 30);
     }
     return f.state();
@@ -724,6 +725,33 @@ test.describe('YOUR RUN keeps its word', () => {
     expect(s.after.initials).toBe('AAA');
   });
 
+  // Task 23: "my one arrow press opened the initials screen with the cursor already on letter 2"
+  test('one real key press on YOUR RUN opens the initials with the cursor on letter 1', async ({ page }) => {
+    await toFinal(page);
+    await page.evaluate(() => (window as any).__fog.tick(60));   // 1 s: past YOUR RUN's deaf half second
+    await page.keyboard.press('ArrowRight');                       // a real key: queued, answered on the next frame
+    await settle(page);
+    const opened = await st(page);
+    await page.evaluate(() => (window as any).__fog.tick(60));   // 1 s more: the initials hear presses again
+    await settle(page);
+    const after = await st(page);
+    expect(opened.state).toBe('initials');
+    expect([after.state, after.cursor, after.initials]).toEqual(['initials', 0, 'AAA']);
+  });
+
+  test('a key held from YOUR RUN does nothing on the initials', async ({ page }) => {
+    await toFinal(page);
+    await page.keyboard.down('ArrowRight');                        // inside the deaf half second: ignored there
+    await settle(page);
+    await page.evaluate(() => (window as any).__fog.tick(Math.round(6.1 * 60)));   // the screen moves on by itself
+    await settle(page);
+    await page.evaluate(() => (window as any).__fog.tick(60));
+    await settle(page);
+    const s = await st(page);
+    await page.keyboard.up('ArrowRight');
+    expect([s.state, s.cursor, s.initials]).toEqual(['initials', 0, 'AAA']);
+  });
+
   test('a double tap meant for the last result does not skip it', async ({ page }) => {
     await toFinal(page);
     const s = await page.evaluate(() => {
@@ -748,7 +776,7 @@ async function toInitials(page: Page) {
     f.manual(true);
     for (let i = 0; i < 5000 && f.state().state !== 'initials'; i++) {
       const now = f.state();
-      if (now.state === 'result' && now.stateT > 1) { f.press('ArrowRight'); f.release('ArrowRight'); }
+      if ((now.state === 'result' && now.stateT > 1) || (now.state === 'intro' && !now.counting)) { f.press('ArrowRight'); f.release('ArrowRight'); }
       f.tick(30);
     }
     if (f.state().state === 'initials') f.tick(36);

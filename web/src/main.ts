@@ -5,7 +5,7 @@ import { Slab, createSlab, PUCK_H } from './slab';
 import { fairTilt, lookAhead, sightCircles, FAIR_TILT_MIN } from './slabgeo';
 import { sfx, unlock, startDrone, stopDrone } from './audio';
 import { Dir, PadInput, readPads } from './pad';
-import { Press, PressQueue, padPresses } from './presses';
+import { Press, PressQueue, SeenPress, pressedOn, padPresses } from './presses';
 import { touchDirs, touchEnd, stickKnob, keepClear } from './touch';
 import { LEVELS_PER_RUN, pickLevels as pickDaily, today, DailyEntry } from './daily';
 import { Recorder } from './record';
@@ -222,6 +222,7 @@ function startLevel() {
   go('intro');
 }
 function go(s: State) {
+  if (state !== 'loading') screen++;   // a press on the loading screen is meant for attract: it starts the run (Task 22)
   state = s; stateT = 0; idleT = 0; asking = false;
   if (s !== 'result') slab?.setPaths(null);
   if (s === 'play') { startDrone(); sfx.start(); }
@@ -235,7 +236,11 @@ function total() { return session ? session.scores.reduce((a, b) => a + b, 0) : 
 // Held arrows steer (held()). Presses go through a queue: every keydown, pad button or tap counts once, however short,
 // and the screen answers it on the next frame (actOnPresses), in the order the presses came.
 const DIRK: Record<string, Dir> = { ArrowUp: 'u', ArrowDown: 'd', ArrowLeft: 'l', ArrowRight: 'r', KeyW: 'u', KeyS: 'd', KeyA: 'l', KeyD: 'r' };
-const presses = new PressQueue();
+const presses = new PressQueue<SeenPress>();
+// go() numbers each screen it opens; draw() notes the one on display. A press counts only on the screen that was on
+// display when it came, so one meant for a screen that has just moved on never lands on the next (Task 23).
+let screen = 0;
+let shownScreen = 0;
 function press(code: string) {
   const k = DIRK[code];
   if (!k) return;
@@ -248,9 +253,9 @@ function queuePress(p: Press) {
   unlock();
   guardBackOnce();
   if (p !== 'a') stale.delete(p);   // pressed again: it steers
-  presses.push(p);
+  presses.push({ p, screen: shownScreen });
 }
-function actOnPresses() { for (const p of presses.take()) act(p); }
+function actOnPresses() { for (const s of presses.take()) if (pressedOn(s, screen)) act(s.p); }
 // one press from any device; 'a' is the pad's A button or a tap, which only counts where a screen just needs a press
 function act(k: Press) {
   idleT = 0; runIdleT = 0;
@@ -655,6 +660,7 @@ function nearestMargin(r: Run) {
 
 // ---------- drawing ----------
 function draw() {
+  shownScreen = screen;
   const k = cv.width / W;   // one scale for both axes, so text is never squeezed
   g.setTransform(k, 0, 0, k, 0, 0);
   // lay text out as at 1920x1080 and scale it, instead of hinting it at the tiny device size of a phone,
@@ -976,7 +982,7 @@ if (TEST) {
   (window as any).__fog = {
     // counting: the intro's countdown is on; stale: arrows held from the level before, not steering; data: the level
     // data folder (sample/ without GRID data)
-    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText(), words, route: shownRoute?.label ?? '', asking, offline: boardOffline, initials: initials.join(''), hint: initialsHint(), counting: countFrom !== null, stale: [...stale], data: dataDir }),
+    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText(), words, route: shownRoute?.label ?? '', asking, offline: boardOffline, initials: initials.join(''), cursor: initPos, hint: initialsHint(), counting: countFrom !== null, stale: [...stale], data: dataDir }),
     // the result panel's box and lines, the gold path, and the start, the green route and the goal ring's left, right,
     // bottom and top points as drawn (1920x1080 canvas units)
     result: () => resultView && run?.outcome ? {
