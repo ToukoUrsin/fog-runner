@@ -1,9 +1,11 @@
 // Where to go: the intro shows the runner and the goal together, then lands on the follow camera; the arrow sits on
 // the screen's edge and points at an off-screen goal; the vignette is light at level start.
 import { describe, it, expect } from 'vitest';
-import { introCam, frameBoth, followCam, blendCam, playSpan, edgeArrow, clearOfSight, boxInCircle, Arrow, Circle, vignetteStrength, warningsOn, CALM_WARN_S, FRAME_BOX, FRAME_S, EASE_S, ARROW_BOX, FOLLOW_SPAN, OPEN_CLOSER, OPEN_S } from '../web/src/guide';
+import { introCam, frameBoth, frameAll, introPoints, followCam, blendCam, playSpan, edgeArrow, clearOfSight, boxInCircle, Arrow, Circle, vignetteStrength, warningsOn, CALM_WARN_S, FRAME_BOX, FRAME_S, EASE_S, ARROW_BOX, FOLLOW_SPAN, OPEN_CLOSER, OPEN_S } from '../web/src/guide';
 import { toScreen, W, H, Box } from '../web/src/render';
 import { INTRO_S } from '../web/src/session';
+import { GOALR } from '../web/src/engine';
+import { slabFrame, cameraPose, screenPoint, SLAB_FOV, FAIR_TILT_MIN } from '../web/src/slabgeo';
 
 const inside = ([x, y]: [number, number], [x0, y0, x1, y1]: Box, slack = 1e-6) =>
   x >= x0 - slack && x <= x1 + slack && y >= y0 - slack && y <= y1 + slack;
@@ -66,6 +68,37 @@ describe('the intro camera', () => {
   it("lands the intro on level 1's closer opening camera", () => {
     const end = introCam(runner, goal, FRAME_S + EASE_S, playSpan(0, 0)), open = followCam(...runner, playSpan(0, 0));
     expect(end.cx).toBeCloseTo(open.cx, 6); expect(end.cy).toBeCloseTo(open.cy, 6); expect(end.span).toBeCloseTo(open.span, 6);
+  });
+
+  // Task 26.1: the whole goal ring, and room for its name, clear of the intro's text band (to y 460) and prompt
+  it("frames the goal's whole ring, with room for its name between the card's text and its prompt", () => {
+    expect(FRAME_BOX[1] - 460).toBeGreaterThanOrEqual(48);
+    expect(930 - FRAME_BOX[3]).toBeGreaterThanOrEqual(48);
+    const pairs: [number, number][][] = [[runner, goal], [[600, 600], [14400, 14400]], [[7000, 2000], [7400, 13800]], [[1000, 7500], [14000, 7400]]];
+    for (const [a, b] of pairs) {
+      const c = introCam(a, b, 0);
+      for (const p of introPoints(a, b)) expect(inside(toScreen(c, ...p), FRAME_BOX, 1e-3), `${a} to ${b}: ${p}`).toBe(true);
+    }
+    expect(introPoints(runner, goal).slice(1).every(([x, y]) => Math.abs(Math.hypot(x - goal[0], y - goal[1]) - GOALR) < 1e-6)).toBe(true);
+  });
+
+  it('in the slab view, frames every point inside FRAME_BOX as the tilted intro camera draws it', () => {
+    const pairs: [number, number][][] = [[runner, goal], [[600, 600], [14400, 14400]], [[7000, 13000], [7200, 1500]]];
+    for (const [a, b] of pairs) {
+      const pts = introPoints(a, b);
+      const c = slabFrame(frameAll(pts), pts, FRAME_BOX, FAIR_TILT_MIN, 60);
+      const pose = cameraPose(c.cx, c.cy, c.span, FAIR_TILT_MIN, 0, SLAB_FOV);
+      for (const p of pts) {
+        const s = screenPoint(pose, SLAB_FOV, p[0], p[1], 60);
+        expect(!!s && inside(s, FRAME_BOX, 1e-3), `${a} to ${b}: ${p} at ${s}`).toBe(true);
+      }
+    }
+  });
+
+  it('holds the frame it is given until the countdown runs', () => {
+    const frame = { cx: 1, cy: 2, span: 9000 };
+    expect(introCam(runner, goal, 0, FOLLOW_SPAN, frame)).toEqual(frame);
+    expect(introCam(runner, goal, FRAME_S, FOLLOW_SPAN, frame)).toEqual(frame);
   });
 
   it('blends cameras from one end to the other', () => {

@@ -1300,6 +1300,60 @@ for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
   });
 }
 
+// Task 26.1: every intro card shows the runner and the goal together. On each daily level of today and the next 7
+// days (the featured level among them), on its first frame and 1.5 s in: the runner and the goal ring's points are on
+// the screen and off the card's text band and prompt, and the goal's name is drawn inside the screen, clear of both.
+// Run by both projects ("slab view" in the title): the flat view, and the slab view at the lite tier.
+for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
+  test.describe(`intro cards at ${width}x${height}`, () => {
+    test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+    test.use({ viewport: { width, height } });
+    const inBox = ([x, y]: number[], b: number[]) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3];
+    const overlap = (a: number[], b: number[]) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+
+    test('frame the runner and the goal with its name, clear of the card text, in the flat and the slab view', async ({ page }) => {
+      test.setTimeout(600000);
+      await page.goto('/');
+      await waitState(page, 'attract', 30000);
+      await page.evaluate(() => (window as any).__fog.lite());
+      const days = Array.from({ length: 8 }, (_, k) => new Date(Date.now() + k * 86400000).toISOString().slice(0, 10));
+      const ids: string[] = await page.evaluate(days => {
+        const f = (window as any).__fog;
+        return [...new Set(days.flatMap((d: string) => f.levels(d) as string[]))];
+      }, days);
+      expect(ids.length).toBeGreaterThanOrEqual(3);
+      for (const id of ids) {
+        const shots = await page.evaluate(async id => {
+          const f = (window as any).__fog, out: any[] = [];
+          f.manual(true);
+          await f.playFirst(id);
+          for (const n of [0, 90]) {   // the first frame, then 1.5 s in (before the ease to the follow camera)
+            f.tick(n);
+            out.push({ t: f.state().stateT, intro: f.intro(), words: f.labels().words });
+          }
+          return out;
+        }, id);
+        for (const s of shots) {
+          const at = `${id} at ${s.t.toFixed(1)} s`;
+          expect(s.intro, `${at}: on the intro card`).not.toBeNull();
+          const { runner, ring, goal, band, prompt } = s.intro;
+          for (const [what, p] of [['the runner', runner], ...ring.map((q: number[], i: number) => [`ring point ${i}`, q])]) {
+            expect(inBox(p, [0, 0, 1920, 1080]), `${at}: ${what} on the screen`).toBe(true);
+            expect(inBox(p, band) || inBox(p, prompt), `${at}: ${what} under the card's text`).toBe(false);
+          }
+          const name = s.words.find((w: any) => w.s === goal);
+          expect(name, `${at}: "${goal}" drawn`).toBeTruthy();
+          expect(inBox([name.box[0], name.box[1]], [0, 0, 1920, 1080]) && inBox([name.box[2], name.box[3]], [0, 0, 1920, 1080]), `${at}: "${goal}" on the screen`).toBe(true);
+          expect(overlap(name.box, band) || overlap(name.box, prompt), `${at}: "${goal}" under the card's text`).toBe(false);
+        }
+        await page.evaluate(() => { const f = (window as any).__fog; f.manual(false); });
+        await operatorCombo(page);
+        await waitState(page, 'attract', 5000);
+      }
+    });
+  });
+}
+
 // the runner reads from two metres: its bright blob (the slab under the 2D canvas, both composited as on the screen)
 // is at least 28 px across at 1080p. The slab view's check is in slab.spec.ts.
 test.describe('the runner on the screen', () => {

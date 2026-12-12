@@ -4,11 +4,13 @@
 // may run into a wall). At level start the red vignette is light, so the first
 // frame reads: you, the goal's direction, the walls. Pure: main.ts and render.ts draw what these return.
 import { W, H, Cam, Box } from './render';
-import { MAPN } from './engine';
+import { MAPN, GOALR } from './engine';
 
 type Pt = [number, number];
 export const FOLLOW_SPAN = 7600;           // the play camera: map units across the screen height
-export const FRAME_BOX: Box = [140, 480, W - 140, 900];   // screen area the intro frames both in (below its text band)
+// screen area the intro frames the runner and the goal's ring in: below its text band (to y 460) and above its prompt
+// (from y 930) by the goal's name (about 50 px) either way, so the name fits above the ring or below it (Task 26.1)
+export const FRAME_BOX: Box = [200, 510, W - 200, 870];
 export const FRAME_S = 1.6;                // intro seconds with both in frame
 export const EASE_S = 1.3;                 // then this long to ease into the follow camera (both within the 3 s intro)
 export const ARROW_BOX: Box = [300, 230, W - 90, H - 110];   // the arrow runs on this box's edge, clear of the HUD
@@ -29,22 +31,31 @@ export function followCam(x: number, y: number, span = FOLLOW_SPAN): Cam {
 }
 
 // a camera that puts both points inside `box` on the screen, with their midpoint at its centre, never closer than play
-export function frameBoth(a: Pt, b: Pt, box: Box = FRAME_BOX): Cam {
+export function frameBoth(a: Pt, b: Pt, box: Box = FRAME_BOX): Cam { return frameAll([a, b], box); }
+// the same for any points: their bounding box's centre at the box's centre
+export function frameAll(pts: Pt[], box: Box = FRAME_BOX): Cam {
   const [x0, y0, x1, y1] = box;
-  const span = Math.max(FOLLOW_SPAN, Math.abs(a[1] - b[1]) * H / (y1 - y0), Math.abs(a[0] - b[0]) * H / (x1 - x0));
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const [lx, hx, ly, hy] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const span = Math.max(FOLLOW_SPAN, (hy - ly) * H / (y1 - y0), (hx - lx) * H / (x1 - x0));
   const s = H / span;
   return {
-    cx: (a[0] + b[0]) / 2 - ((x0 + x1) / 2 - W / 2) / s,
-    cy: (a[1] + b[1]) / 2 + ((y0 + y1) / 2 - H / 2) / s,
+    cx: (lx + hx) / 2 - ((x0 + x1) / 2 - W / 2) / s,
+    cy: (ly + hy) / 2 + ((y0 + y1) / 2 - H / 2) / s,
     span,
   };
 }
+// the runner and the whole goal ring: the points the intro frames
+export function introPoints(runner: Pt, goal: Pt): Pt[] {
+  return [runner, ...Array.from({ length: 8 }, (_, k): Pt => [goal[0] + GOALR * Math.cos(k * Math.PI / 4), goal[1] + GOALR * Math.sin(k * Math.PI / 4)])];
+}
 
-// the intro camera at t seconds into the card: both in frame, then eased into the follow camera at `span` (the
-// level's opening span, so play starts where the intro left off)
-export function introCam(runner: Pt, goal: Pt, t: number, span = FOLLOW_SPAN): Cam {
+// the intro camera at t seconds into its countdown: `frame` (by default the runner and the goal's ring framed in
+// FRAME_BOX), then eased into the follow camera at `span` (the level's opening span, so play starts where the intro
+// left off)
+export function introCam(runner: Pt, goal: Pt, t: number, span = FOLLOW_SPAN, frame = frameAll(introPoints(runner, goal))): Cam {
   const k = smooth((t - FRAME_S) / EASE_S);
-  return blendCam(frameBoth(runner, goal), followCam(runner[0], runner[1], span), k);
+  return blendCam(frame, followCam(runner[0], runner[1], span), k);
 }
 
 // the follow camera's span t seconds into play of level `level` (0 = the first): level 1 opens OPEN_CLOSER closer,

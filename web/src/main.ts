@@ -1,8 +1,8 @@
 import { LevelData, EventData, Run, Walk, FPS, RC, MAPN, GOALR, NEAR_POINTS, downhill, wayPath, danger, alertLevel } from './engine';
-import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, drawMap, drawWorld, drawBump, drawClose, drawSlabOverlay, drawGoalArrow, arrowFootprint, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN } from './render';
+import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, RUNNER_Z, drawMap, drawWorld, drawBump, drawClose, drawSlabOverlay, drawGoalArrow, arrowFootprint, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN } from './render';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, tagMin, HUD_SMALLEST } from './hud';
 import { Slab, createSlab, PUCK_H } from './slab';
-import { fairTilt, lookAhead, runnerSpan, sightCircles, FAIR_TILT_MIN } from './slabgeo';
+import { fairTilt, lookAhead, runnerSpan, sightCircles, slabFrame, FAIR_TILT_MIN } from './slabgeo';
 import { sfx, unlock, startDrone, stopDrone } from './audio';
 import { Dir, PadInput, readPads } from './pad';
 import { Press, PressQueue, SeenPress, Chords, pressedOn, padPresses } from './presses';
@@ -15,7 +15,7 @@ import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, merg
 import { cacheForOffline } from './offline';
 import { lesson, clockAt, whoLine } from './lesson';
 import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
-import { introCam, followCam, blendCam, playSpan, edgeArrow, clearOfSight, Circle, vignetteStrength, warningsOn } from './guide';
+import { introCam, frameAll, introPoints, followCam, blendCam, playSpan, edgeArrow, clearOfSight, Circle, vignetteStrength, warningsOn, FRAME_BOX } from './guide';
 import { INTRO_S, WALK_OFF_S, INITIALS_DEAF_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
 
 type IndexEntry = DailyEntry & { title: string };
@@ -218,11 +218,23 @@ function startLevel() {
   countFrom = session!.i === 0 ? 0 : null;
   stale.clear();
   if (session!.i > 0) for (const k of ALL_DIRS) if (rawHeld(k)) stale.add(k);
-  cam = introCam([run.x, run.y], run.L.goal, 0, viewSpan(playSpan(session!.i, 0)));
+  introFrame = frameIntro(run);
+  cam = introCam([run.x, run.y], run.L.goal, 0, viewSpan(playSpan(session!.i, 0)), introFrame);
   slabTilt = FAIR_TILT_MIN; slabLook = 0;
   acc = 0;
   go('intro');
 }
+// The intro card shows the runner and the goal together (Task 26.1): its camera frames both, the goal's whole ring
+// in FRAME_BOX, clear of the card's text, as the view draws them (the slab tilted as its intro is), and holds them
+// there until the countdown is under way; only then does it ease into the follow camera.
+let introFrame: Cam = { cx: 0, cy: 0, span: 1 };
+function frameIntro(r: Run): Cam {
+  const pts = introPoints([r.x, r.y], r.L.goal);
+  const flat = frameAll(pts);
+  return slab ? slabFrame(flat, pts, FRAME_BOX, FAIR_TILT_MIN, RUNNER_Z) : flat;
+}
+// seconds into the intro's countdown: none while it waits for a press
+const introClock = () => (countFrom === null ? 0 : stateT - countFrom);
 function go(s: State) {
   if (state !== 'loading') screen++;   // a press on the loading screen is meant for attract: it starts the run (Task 22)
   state = s; stateT = 0; idleT = 0; asking = false;
@@ -500,7 +512,7 @@ function update(dt: number) {
   if (state === 'board' && stateT > IDLE_S) go('attract');
   // camera (guide.ts): the intro frames the runner and the goal, then eases into the follow camera play keeps
   // (level 1 opens closer and eases out to the usual span, playSpan)
-  if (state === 'intro') cam = introCam([run!.x, run!.y], run!.L.goal, stateT, viewSpan(playSpan(session!.i, 0)));
+  if (state === 'intro') cam = introCam([run!.x, run!.y], run!.L.goal, introClock(), viewSpan(playSpan(session!.i, 0)), introFrame);
   if (state === 'play') cam = blendCam(cam, followCam(run!.x, run!.y, viewSpan(playSpan(session!.i, run!.t))), 1 - Math.pow(0.02, dt));
   if (state === 'play' && slab) easeSlabCam(run!, dt);
 }
@@ -1071,6 +1083,13 @@ if (TEST) {
     run: () => run,
     // the screen direction the gold goal arrow points (also while the goal is on screen and the arrow is not drawn)
     goalWay: () => (run ? goalWay(run) : null),
+    // the intro card as last drawn (1920x1080 canvas units): the runner, the goal ring's points (at the height the
+    // slab draws them), the goal's name, and the card's text band and prompt
+    intro: () => (run && state === 'intro' ? {
+      runner: onScreen(run.x, run.y),
+      ring: goalRingPoints(run.L).map(([x, y]) => (slab ? onSlab(x, y, RUNNER_Z) : toScreen(cam, x, y))),
+      goal: goalLabel(run.L), band: INTRO_BAND, prompt: INTRO_PROMPT, counting: countFrom !== null,
+    } : null),
     // the words drawn over the map in the last frame (YOU, the goal's name, name tags), the dots YOU and the tags keep
     // off (s: the actor's tag, or YOU for the light) and the play HUD's boxes; tagPx: the pros' name tags as last
     // drawn, in CSS px
