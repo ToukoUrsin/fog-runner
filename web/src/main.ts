@@ -130,6 +130,7 @@ async function boot() {
   keepSending();
   if (import.meta.env.PROD && !TEST) keepForOffline();
   go('attract');
+  if (startWhenReady) { startWhenReady = false; newSession(); }
 }
 
 // the slab at the ladder's tier; with no slab (flat chosen, no WebGL2) the ladder starts flat
@@ -191,6 +192,7 @@ function keepForOffline() { cacheForOffline([`${dataDir}index.json`, ...pickLeve
 // ---------- flow ----------
 function pickLevels(day = today()): string[] { return pickDaily(index, featured, day); }
 let starting = false;   // two presses in one frame on attract start one session, not two
+let startWhenReady = false;   // a press came while the game was still loading: start once it is ready
 async function newSession(ids = pickLevels()) {
   if (starting) return;
   starting = true;
@@ -249,6 +251,7 @@ function actOnPresses() { for (const p of presses.take()) act(p); }
 // one press from any device; 'a' is the pad's A button or a tap, which only counts where a screen just needs a press
 function act(k: Press) {
   idleT = 0;
+  if (state === 'loading') { if (!startWhenReady) sfx.blip(); startWhenReady = true; return; }
   if (state === 'attract') { sfx.blip(); newSession(); return; }
   if (state === 'intro') { introPress(k); return; }
   if (state === 'result') { resultPress(); return; }

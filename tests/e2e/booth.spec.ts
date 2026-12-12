@@ -660,6 +660,32 @@ async function toFinal(page: Page) {
   expect(s.state).toBe('final');
 }
 
+// Task 22: "the first arrow press right after the page loads is ignored"
+test.describe('the first press counts', () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+
+  test('a press within 200 ms of load, while the data is still loading, starts one run once the game is ready', async ({ page }) => {
+    await page.route('**/data/index.json', async r => { await new Promise(res => setTimeout(res, 1500)); await r.continue(); });
+    await page.goto('/');                                 // returns at the page's load event
+    const loaded = Date.now();
+    await page.keyboard.press('ArrowUp');
+    expect(Date.now() - loaded, 'the press came within 200 ms of load').toBeLessThan(200);
+    expect((await st(page)).state, 'still loading when the press came').toBe('loading');
+    await waitState(page, 'intro', 30000);
+    const s = await st(page);
+    expect(s.sessions).toBe(1);
+    expect(s.level).toBe(0);
+  });
+
+  test('a press on the attract screen the moment it shows starts the run', async ({ page }) => {
+    await page.goto('/');
+    await page.waitForFunction(() => (window as any).__fog?.state().state === 'attract', null, { polling: 'raf', timeout: 30000 });
+    await page.keyboard.press('ArrowUp');
+    await waitState(page, 'intro');
+    expect((await st(page)).sessions).toBe(1);
+  });
+});
+
 // Task 22: "YOUR RUN" said ARROW KEY TO SIGN THE BOARD but moved on after 2 s, so the fan's arrow moved a letter
 test.describe('YOUR RUN keeps its word', () => {
   test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
