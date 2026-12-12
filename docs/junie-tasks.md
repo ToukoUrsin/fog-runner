@@ -252,3 +252,12 @@ Part B (pipeline/, scripts/, level stats):
 9. Openers with a near miss. Level 1 must have a real near miss: proven route arrival <= 20 s (was 14 s), casual rate >= 0.5, the route passing within 400 units of a sight edge in its first 8 s, and casual close_median <= 350. Keep at least 6 openers; if fewer pass, relax arrival first (up to 24 s), never the near miss. Update web/src/daily.ts, its tests and the README's numbers to match.
 10. docs/tension.txt adds early and start margin. scripts/measure.py adds the median and maximum early rate and the minimum start margin to numbers.json.
 Keep movement and sight rules as they are.
+
+
+## Task 25: JetBrains inspections on the pipeline
+Qodana for Python (Community linter, recommended profile) on pipeline/ and scripts/ finds 237 problems: PyPep8Naming 181, PyShadowingNames 48, PyTypeHints 3, PyUnusedImports 2, PyUnusedLocalVariable 1, PyRedundantParentheses 1, PyUnhashable 1. The full list is docs/qodana-before.txt (rule, file:line, message).
+1. Add qodana.yaml at the repo root: linter jetbrains/qodana-python-community, profile qodana.recommended, include only pipeline/ and scripts/ (the TypeScript is checked by tsc and vitest). Exclude PyPep8Naming only where the names are the maths' own single capital letters (P, E, T, L, D and the like for arrays and levels): put the reason in a comment in qodana.yaml. Every other naming finding gets fixed.
+2. Fix every other finding: shadowed names (rename the inner one), the type hints, unused imports and locals, the parentheses, the unhashable key in the test. Do not change what any function computes; the pytest and parity tests must pass unchanged in their assertions.
+3. Add scripts/qodana.sh that installs the Qodana CLI if missing and runs the scan with the repo's qodana.yaml, failing on any problem (fail-threshold 0). Add a .run/ configuration "Qodana (pipeline)" that runs it, and one "pipeline tests (debug)" that runs pytest on pipeline/tests under the debugger.
+4. README: one line in the JetBrains section saying Qodana's Python inspections run on the pipeline with zero problems, how many were fixed and which rule is excluded where and why.
+Do not run qodana here; it will be run after you finish.

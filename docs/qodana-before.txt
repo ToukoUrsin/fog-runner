@@ -1,0 +1,239 @@
+237
+[('PyPep8NamingInspection', 181), ('PyShadowingNamesInspection', 48), ('PyTypeHintsInspection', 3), ('PyUnusedImportsInspection', 2), ('PyUnusedLocalVariableInspection', 1), ('PyRedundantParenthesesInspection', 1), ('PyUnhashableInspection', 1)]
+PyShadowingNamesInspection pipeline/extract.py:4 Shadows name 'p' from outer scope
+PyShadowingNamesInspection pipeline/extract.py:6 Shadows name 'r' from outer scope
+PyUnusedLocalVariableInspection pipeline/extract.py:15 Local variable 'struct_ids' value is not used
+PyPep8NamingInspection pipeline/extract.py:24 Variable in function should be lowercase
+PyShadowingNamesInspection pipeline/extract.py:24 Shadows name 'G' from outer scope
+PyPep8NamingInspection pipeline/extract.py:26 Variable in function should be lowercase
+PyShadowingNamesInspection pipeline/extract.py:26 Shadows name 'G' from outer scope
+PyPep8NamingInspection pipeline/extract.py:49 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/extract.py:53 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/extract.py:58 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/extract.py:62 Variable in function should be lowercase
+PyShadowingNamesInspection pipeline/extract.py:62 Shadows name 'G' from outer scope
+PyShadowingNamesInspection pipeline/extract.py:75 Shadows name 'G' from outer scope
+PyShadowingNamesInspection pipeline/footprints.py:15 Shadows name 'a50' from outer scope
+PyShadowingNamesInspection pipeline/footprints.py:16 Shadows name 'a25' from outer scope
+PyShadowingNamesInspection pipeline/footprints.py:17 Shadows name 'n' from outer scope
+PyUnusedImportsInspection pipeline/levels.py:4 Unused import statement 'import pickle, sys'
+PyUnusedImportsInspection pipeline/levels.py:5 Unused import statement 'math'
+PyPep8NamingInspection pipeline/levels.py:38 Variable in function should be lowercase
+PyShadowingNamesInspection pipeline/levels.py:38 Shadows name 'S' from outer scope
+PyPep8NamingInspection pipeline/levels.py:39 Variable in function should be lowercase
+PyShadowingNamesInspection pipeline/levels.py:39 Shadows name 'Gm' from outer scope
+PyShadowingNamesInspection pipeline/levels.py:50 Shadows name 'k' from outer scope
+PyPep8NamingInspection pipeline/levels.py:58 Argument name should be lowercase
+PyShadowingNamesInspection pipeline/levels.py:58 Shadows name 'G' from outer scope
+PyPep8NamingInspection pipeline/levels.py:61 Argument name should be lowercase
+PyShadowingNamesInspection pipeline/levels.py:61 Shadows name 'G' from outer scope
+PyPep8NamingInspection pipeline/levels.py:66 Argument name should be lowercase
+PyShadowingNamesInspection pipeline/levels.py:66 Shadows name 'G' from outer scope
+PyShadowingNamesInspection pipeline/levels.py:68 Shadows name 'k' from outer scope
+PyShadowingNamesInspection pipeline/levels.py:70 Shadows name 'k' from outer scope
+PyPep8NamingInspection pipeline/levels.py:88 Argument name should be lowercase
+PyShadowingNamesInspection pipeline/levels.py:88 Shadows name 'G' from outer scope
+PyShadowingNamesInspection pipeline/levels.py:91 Shadows name 'k' from outer scope
+PyShadowingNamesInspection pipeline/levels.py:97 Shadows name 'p' from outer scope
+PyPep8NamingInspection pipeline/levels.py:109 Argument name should be lowercase
+PyShadowingNamesInspection pipeline/levels.py:109 Shadows name 'G' from outer scope
+PyPep8NamingInspection pipeline/levels.py:133 Variable in function should be lowercase
+PyShadowingNamesInspection pipeline/levels.py:133 Shadows name 'G' from outer scope
+PyPep8NamingInspection pipeline/levels.py:134 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/levels.py:134 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/levels.py:134 Variable in function should be lowercase
+PyShadowingNamesInspection pipeline/levels.py:174 Shadows name 'walk' from outer scope
+PyShadowingNamesInspection pipeline/levels.py:176 Shadows name 'G' from outer scope
+PyPep8NamingInspection pipeline/levels.py:179 Argument name should be lowercase
+PyShadowingNamesInspection pipeline/levels.py:179 Shadows name 'G' from outer scope
+PyPep8NamingInspection pipeline/levels.py:179 Argument name should be lowercase
+PyShadowingNamesInspection pipeline/levels.py:179 Shadows name 'S' from outer scope
+PyPep8NamingInspection pipeline/levels.py:179 Argument name should be lowercase
+PyShadowingNamesInspection pipeline/levels.py:179 Shadows name 'Gm' from outer scope
+PyPep8NamingInspection pipeline/levels.py:180 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/levels.py:185 Variable in function should be lowercase
+PyShadowingNamesInspection pipeline/levels.py:185 Shadows name 'L' from outer scope
+PyShadowingNamesInspection pipeline/levels.py:185 Shadows name 'p' from outer scope
+PyShadowingNamesInspection pipeline/levels.py:186 Shadows name 'p' from outer scope
+PyPep8NamingInspection pipeline/levels.py:188 Variable in function should be lowercase
+PyShadowingNamesInspection pipeline/levels.py:188 Shadows name 'L' from outer scope
+PyShadowingNamesInspection pipeline/levels.py:189 Shadows name 'p' from outer scope
+PyPep8NamingInspection pipeline/levels.py:191 Variable in function should be lowercase
+PyShadowingNamesInspection pipeline/levels.py:191 Shadows name 'L' from outer scope
+PyShadowingNamesInspection pipeline/levels.py:194 Shadows name 'p' from outer scope
+PyShadowingNamesInspection pipeline/levels.py:198 Shadows name 'k' from outer scope
+PyShadowingNamesInspection pipeline/levels.py:205 Shadows name 'k' from outer scope
+PyTypeHintsInspection pipeline/lib.py:42 Type alias is not generic or already specialized
+PyTypeHintsInspection pipeline/lib.py:48 Type alias is not generic or already specialized
+PyTypeHintsInspection pipeline/lib.py:81 Type alias is not generic or already specialized
+PyPep8NamingInspection pipeline/lib.py:89 Argument name should be lowercase
+PyPep8NamingInspection pipeline/lib.py:95 Argument name should be lowercase
+PyPep8NamingInspection pipeline/lib.py:95 Argument name should be lowercase
+PyPep8NamingInspection pipeline/lib.py:95 Argument name should be lowercase
+PyPep8NamingInspection pipeline/lib.py:95 Argument name should be lowercase
+PyPep8NamingInspection pipeline/lib.py:102 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:102 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:103 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:105 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:115 Argument name should be lowercase
+PyPep8NamingInspection pipeline/lib.py:115 Argument name should be lowercase
+PyPep8NamingInspection pipeline/lib.py:128 Argument name should be lowercase
+PyShadowingNamesInspection pipeline/lib.py:146 Shadows name 'side' from outer scope
+PyPep8NamingInspection pipeline/lib.py:167 Argument name should be lowercase
+PyShadowingNamesInspection pipeline/lib.py:237 Shadows name 'side' from outer scope
+PyPep8NamingInspection pipeline/lib.py:305 Argument name should be lowercase
+PyPep8NamingInspection pipeline/lib.py:308 Argument name should be lowercase
+PyPep8NamingInspection pipeline/lib.py:312 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:312 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:312 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:322 Argument name should be lowercase
+PyPep8NamingInspection pipeline/lib.py:326 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:326 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:326 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:329 Argument name should be lowercase
+PyPep8NamingInspection pipeline/lib.py:335 Argument name should be lowercase
+PyPep8NamingInspection pipeline/lib.py:345 Argument name should be lowercase
+PyPep8NamingInspection pipeline/lib.py:346 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:349 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:350 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:352 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:354 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:357 Argument name should be lowercase
+PyPep8NamingInspection pipeline/lib.py:357 Argument name should be lowercase
+PyPep8NamingInspection pipeline/lib.py:357 Argument name should be lowercase
+PyPep8NamingInspection pipeline/lib.py:365 Argument name should be lowercase
+PyPep8NamingInspection pipeline/lib.py:365 Argument name should be lowercase
+PyPep8NamingInspection pipeline/lib.py:365 Argument name should be lowercase
+PyPep8NamingInspection pipeline/lib.py:365 Argument name should be lowercase
+PyPep8NamingInspection pipeline/lib.py:376 Argument name should be lowercase
+PyPep8NamingInspection pipeline/lib.py:376 Argument name should be lowercase
+PyPep8NamingInspection pipeline/lib.py:378 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:378 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:378 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:380 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:381 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:385 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:394 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:395 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:396 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:418 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:419 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:438 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:439 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:448 Argument name should be lowercase
+PyPep8NamingInspection pipeline/lib.py:448 Argument name should be lowercase
+PyPep8NamingInspection pipeline/lib.py:448 Argument name should be lowercase
+PyRedundantParenthesesInspection pipeline/lib.py:474 Remove redundant parentheses
+PyPep8NamingInspection pipeline/lib.py:489 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:495 Argument name should be lowercase
+PyPep8NamingInspection pipeline/lib.py:495 Argument name should be lowercase
+PyPep8NamingInspection pipeline/lib.py:495 Argument name should be lowercase
+PyPep8NamingInspection pipeline/lib.py:500 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:500 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:500 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:501 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:502 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:503 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:503 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:510 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:510 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:525 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:525 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:525 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:526 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:527 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:528 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:530 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:530 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:530 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:532 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:538 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:539 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:541 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:541 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:543 Variable in function should be lowercase
+PyShadowingNamesInspection pipeline/lib.py:544 Shadows name 'ok' from outer scope
+PyPep8NamingInspection pipeline/lib.py:547 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/lib.py:550 Variable in function should be lowercase
+PyShadowingNamesInspection pipeline/lib.py:553 Shadows name 'ok' from outer scope
+PyPep8NamingInspection pipeline/lib.py:575 Variable in function should be lowercase
+PyShadowingNamesInspection pipeline/publish.py:13 Shadows name 'web' from outer scope
+PyShadowingNamesInspection pipeline/publish.py:33 Shadows name 'web' from outer scope
+PyPep8NamingInspection pipeline/publish.py:41 Argument name should be lowercase
+PyPep8NamingInspection pipeline/publish.py:86 Argument name should be lowercase
+PyPep8NamingInspection pipeline/publish.py:107 Argument name should be lowercase
+PyPep8NamingInspection pipeline/publish.py:112 Argument name should be lowercase
+PyPep8NamingInspection pipeline/publish.py:117 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/publish.py:124 Variable in function should be lowercase
+PyShadowingNamesInspection pipeline/publish.py:141 Shadows name 'web' from outer scope
+PyPep8NamingInspection pipeline/publish.py:159 Argument name should be lowercase
+PyShadowingNamesInspection pipeline/publish.py:166 Shadows name 'web' from outer scope
+PyPep8NamingInspection pipeline/publish.py:168 Variable in function should be lowercase
+PyShadowingNamesInspection pipeline/publish.py:177 Shadows name 'web' from outer scope
+PyPep8NamingInspection pipeline/publish.py:196 Argument name should be lowercase
+PyPep8NamingInspection pipeline/publish.py:211 Argument name should be lowercase
+PyPep8NamingInspection pipeline/publish.py:214 Argument name should be lowercase
+PyPep8NamingInspection pipeline/publish.py:219 Argument name should be lowercase
+PyPep8NamingInspection pipeline/publish.py:235 Argument name should be lowercase
+PyPep8NamingInspection pipeline/publish.py:243 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/publish.py:264 Argument name should be lowercase
+PyPep8NamingInspection pipeline/publish.py:268 Variable in function should be lowercase
+PyShadowingNamesInspection pipeline/publish.py:273 Shadows name 'web' from outer scope
+PyShadowingNamesInspection pipeline/publish.py:296 Shadows name 'web' from outer scope
+PyPep8NamingInspection pipeline/publish.py:305 Argument name should be lowercase
+PyPep8NamingInspection pipeline/publish.py:341 Variable in function should be lowercase
+PyShadowingNamesInspection pipeline/publish.py:342 Shadows name 'ship' from outer scope
+PyPep8NamingInspection pipeline/rebot.py:27 Argument name should be lowercase
+PyPep8NamingInspection pipeline/rebot.py:32 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/rebot.py:32 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/rebot.py:36 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/rebot.py:36 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/rebot.py:36 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/rebot.py:40 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/rebot.py:42 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/rebot.py:43 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/rebot.py:46 Argument name should be lowercase
+PyPep8NamingInspection pipeline/rebot.py:52 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/rebot.py:52 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/rebot.py:52 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/rebot.py:54 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/rebot.py:58 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/rebot.py:60 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/rebot.py:60 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/rebot.py:71 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/rebot.py:79 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/rebot.py:110 Argument name should be lowercase
+PyPep8NamingInspection pipeline/tests/test_levels.py:29 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/tests/test_levels.py:67 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/tests/test_levels.py:69 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/tests/test_levels.py:73 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/tests/test_move.py:21 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/tests/test_move.py:21 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/tests/test_move.py:22 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/tests/test_move.py:24 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/tests/test_move.py:24 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/tests/test_move.py:54 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/tests/test_move.py:55 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/tests/test_move.py:71 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/tests/test_move.py:71 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/tests/test_move.py:71 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/tests/test_move.py:73 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/tests/test_move.py:73 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/tests/test_move.py:76 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/tests/test_move.py:104 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/tests/test_move.py:106 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/tests/test_move.py:106 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/tests/test_move.py:108 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/tests/test_move.py:108 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/tests/test_move.py:151 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/tests/test_move.py:152 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/tests/test_move.py:152 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/tests/test_move.py:153 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/tests/test_move.py:156 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/tests/test_move.py:156 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/tests/test_move.py:159 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/tests/test_move.py:196 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/tests/test_move.py:201 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/tests/test_move.py:207 Variable in function should be lowercase
+PyPep8NamingInspection pipeline/tests/test_publish.py:75 Variable in function should be lowercase
+PyUnhashableInspection pipeline/tests/test_publish.py:123 Cannot use unhashable type 'Unknown | dict | int | str' as a dict key
