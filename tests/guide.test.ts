@@ -1,7 +1,7 @@
 // Where to go: the intro shows the runner and the goal together, then lands on the follow camera; the arrow sits on
 // the screen's edge and points at an off-screen goal; the vignette is light at level start.
 import { describe, it, expect } from 'vitest';
-import { introCam, frameBoth, frameAll, introPoints, followCam, blendCam, playSpan, edgeArrow, clearOfSight, boxInCircle, Arrow, Circle, vignetteStrength, warningsOn, CALM_WARN_S, FRAME_BOX, FRAME_S, EASE_S, ARROW_BOX, FOLLOW_SPAN, OPEN_CLOSER, OPEN_S } from '../web/src/guide';
+import { introCam, frameBoth, frameAll, introPoints, followCam, blendCam, playSpan, edgeArrow, clearOfSight, boxInCircle, Arrow, Circle, vignetteStrength, warningsOn, CALM_WARN_S, FRAME_BOX, FRAME_S, EASE_S, ARROW_BOX, FOLLOW_SPAN, OPEN_CLOSER, OPEN_S, introLayout, sideLayout, ontoMap, TOP_LAYOUT, IntroLayout } from '../web/src/guide';
 import { toScreen, W, H, Box } from '../web/src/render';
 import { INTRO_S } from '../web/src/session';
 import { GOALR, MAPN } from '../web/src/engine';
@@ -123,6 +123,72 @@ describe('the intro camera', () => {
     expect(blendCam(a, b, 0)).toEqual(a);
     expect(blendCam(a, b, 1).span).toBeCloseTo(16000);
     expect(blendCam(a, b, 0.5).span).toBeCloseTo(8000);
+  });
+});
+
+// Task 28.4: no third of the screen left empty on the intro card. How much of each 640-unit third of the screen's width
+// is outside both the map as the flat intro draws it and a side card's column.
+function emptyThirds(lay: IntroLayout, a: [number, number], b: [number, number]) {
+  const pts = introPoints(a, b);
+  const c = ontoMap(frameAll(pts, lay.frame), pts, lay.frame, lay.view);
+  const [mx0] = toScreen(c, 0, 0), [mx1] = toScreen(c, MAPN, 0);
+  const covers = [[mx0, mx1], ...(lay.side === 'top' ? [] : [[lay.band[0], lay.band[2]]])];
+  return [0, 1, 2].map(k => {
+    let empty = 0;
+    for (let x = k * 640 + 0.5; x < (k + 1) * 640; x++) if (!covers.some(([x0, x1]) => x >= x0 && x <= x1)) empty++;
+    return empty;
+  });
+}
+
+describe('the intro card layout', () => {
+  const pairs: [number, number][][] = [
+    [[2000, 2500], [6500, 5000]], [[7000, 2000], [7400, 13800]], [[13000, 2500], [12500, 12000]], [[1200, 12000], [2500, 2500]],
+    [[600, 600], [14400, 14400]], [[1000, 7500], [14000, 7400]], [[7500, 7500], [7900, 7700]], [[300, 300], [900, 700]],
+    [[7000, 2000], [7400, 11500]], [[12500, 2000], [12400, 13800]],
+  ];
+
+  it('keeps the card across the top when the pair, framed there, fills the screen', () => {
+    expect(introLayout(introPoints([2000, 2500], [6500, 5000]))).toBe(TOP_LAYOUT);
+    expect(introLayout(introPoints([1000, 7500], [14000, 7400]))).toBe(TOP_LAYOUT);
+  });
+
+  it('puts the card in a side column for a pair far apart north to south, on the side the map leaves dark', () => {
+    expect(introLayout(introPoints([7000, 2000], [7400, 13800])).side).not.toBe('top');
+    expect(introLayout(introPoints([2500, 2000], [2400, 13800])).side).toBe('left');     // near the map's west edge
+    expect(introLayout(introPoints([12500, 2000], [12400, 13800])).side).toBe('right');
+  });
+
+  it('leaves no third of the screen empty: each is at most a quarter outside the map and the card', () => {
+    for (const [a, b] of pairs) {
+      const lay = introLayout(introPoints(a, b));
+      for (const [k, empty] of emptyThirds(lay, a, b).entries()) expect(empty, `${a} to ${b}, ${lay.side} card, third ${k + 1}`).toBeLessThanOrEqual(160);
+    }
+  });
+
+  it('moving onto the map keeps every point inside the frame, and the card text in its band', () => {
+    for (const [a, b] of pairs) {
+      const pts = introPoints(a, b), lay = introLayout(pts);
+      const c = ontoMap(frameAll(pts, lay.frame), pts, lay.frame, lay.view);
+      for (const p of pts) expect(inside(toScreen(c, ...p), lay.frame, 1e-3), `${a} to ${b}: ${p}`).toBe(true);
+      expect(inside([lay.text[0], lay.text[1]], lay.band) && inside([lay.text[2], lay.text[3]], lay.band)).toBe(true);
+      expect(inside([lay.prompt[0], lay.prompt[1]], lay.band) || lay.side === 'top').toBe(true);
+    }
+  });
+
+  it('frames in a side layout clear of the column, with room for the goal name above and below', () => {
+    for (const side of ['left', 'right'] as const) {
+      const lay = sideLayout(side);
+      expect(lay.frame[0] >= lay.band[2] || lay.frame[2] <= lay.band[0]).toBe(true);
+      expect(lay.frame[1]).toBeGreaterThanOrEqual(48);
+      expect(H - lay.frame[3]).toBeGreaterThanOrEqual(48);
+      expect(lay.frame[0]).toBeGreaterThanOrEqual(0); expect(lay.frame[2]).toBeLessThanOrEqual(W);
+    }
+  });
+
+  it('leaves a camera alone when the map already covers the screen', () => {
+    const pts = introPoints([7000, 7000], [8000, 7600]);
+    const c = frameAll(pts);
+    expect(ontoMap(c, pts, FRAME_BOX, TOP_LAYOUT.view)).toEqual(c);
   });
 });
 

@@ -17,7 +17,7 @@ import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, merg
 import { cacheForOffline } from './offline';
 import { lessonIn, countWords, reallyLine, clockAt, whoLine } from './lesson';
 import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
-import { introCam, frameAll, introPoints, followCam, blendCam, playSpan, edgeArrow, clearOfSight, Circle, vignetteStrength, warningsOn, FRAME_BOX } from './guide';
+import { introCam, frameAll, introPoints, followCam, blendCam, playSpan, edgeArrow, clearOfSight, Circle, vignetteStrength, warningsOn, introLayout, ontoMap, IntroLayout, TOP_LAYOUT, BAND_FADE } from './guide';
 import { INTRO_S, INTRO_DEAF_S, WALK_OFF_S, INITIALS_DEAF_S, RESULT_DEAF_S, RESULT_WAIT_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
 
 type IndexEntry = DailyEntry & { title: string };
@@ -248,13 +248,17 @@ function startLevel() {
   go('intro');
 }
 // The intro card shows the runner and the goal together (Task 26.1): its camera frames both, the goal's whole ring
-// in FRAME_BOX, clear of the card's text, as the view draws them (the slab tilted as its intro is), and holds them
-// there until the countdown is under way; only then does it ease into the follow camera.
+// in the card layout's frame, clear of the card's text, as the view draws them (the slab tilted as its intro is), and
+// holds them there until the countdown is under way; only then does it ease into the follow camera. Task 28.4: the
+// card's text goes in a side column where the map would leave a side of the screen dark (guide.ts introLayout), and
+// the flat view moves the pair off the map's edge as far as the frame allows, so no third of the screen is empty.
 let introFrame: Cam = { cx: 0, cy: 0, span: 1 };
+let introLay: IntroLayout = TOP_LAYOUT;
 function frameIntro(r: Run): Cam {
   const pts = introPoints([r.x, r.y], r.L.goal);
-  const flat = frameAll(pts);
-  return slab ? slabFrame(flat, pts, FRAME_BOX, FAIR_TILT_MIN, RUNNER_Z) : flat;
+  introLay = introLayout(pts);
+  const flat = frameAll(pts, introLay.frame);
+  return slab ? slabFrame(flat, pts, introLay.frame, FAIR_TILT_MIN, RUNNER_Z) : ontoMap(flat, pts, introLay.frame, introLay.view);
 }
 // seconds into the intro's countdown: none while it waits for a press
 const introClock = () => (countFrom === null ? 0 : stateT - countFrom);
@@ -753,35 +757,44 @@ function drawAttract() {
     board.slice(0, 5).forEach((b, i) => { text(g, `${i + 1}. ${b.initials}`, W - 392, 735 + i * 46, 30, COL.text, 700, 'left', FONT.mono); text(g, String(b.score), W - 70, 735 + i * 46, 30, COL.gold, 700, 'right', FONT.mono); });
   }
 }
-const INTRO_BAND: Box = [0, 130, W, 460];
-const INTRO_PROMPT: Box = [W / 2 - 560, 930, W / 2 + 560, 1000];
 function drawIntro() {
   const r = run!;
+  const avoid = [introLay.band, introLay.prompt];
   if (slab) {
     drawSlab(cam, FAIR_TILT_MIN, 0, r, 0, stateT > 1.5, [r.x, r.y], stateT);
-    drawSlabOverlay(g, onSlab, H / cam.span, r, 0, PUCK_H, [INTRO_BAND, INTRO_PROMPT], [r.x, r.y], stateT);
+    drawSlabOverlay(g, onSlab, H / cam.span, r, 0, PUCK_H, avoid, [r.x, r.y], stateT);
   } else {
     drawMap(g, cam);
-    drawWorld(g, cam, r, 0, { circles: stateT > 1.5, runner: [r.x, r.y], pulse: stateT, avoid: [INTRO_BAND, INTRO_PROMPT] });
+    drawWorld(g, cam, r, 0, { circles: stateT > 1.5, runner: [r.x, r.y], pulse: stateT, avoid });
   }
   vignette(g, 0, vignetteStrength(0));
   g.fillStyle = `rgba(3,5,10,${Math.max(0, 0.45 - stateT * 0.3).toFixed(3)})`; g.fillRect(0, 0, W, H);
-  const [, b0, , b1] = INTRO_BAND;
-  const band = g.createLinearGradient(0, b0, 0, b1);
-  band.addColorStop(0, 'rgba(3,5,10,0)'); band.addColorStop(BAND_FADE[0], 'rgba(3,5,10,0.82)'); band.addColorStop(BAND_FADE[1], 'rgba(3,5,10,0.82)'); band.addColorStop(1, 'rgba(3,5,10,0)');
-  g.fillStyle = band; g.fillRect(0, b0, W, b1 - b0);
-  for (const l of introLines()) text(g, l.s, W / 2, l.y, l.size, l.color, l.weight, 'center');
-  text(g, introPrompt(), W / 2, 980, 40, COL.gold, 800, 'center');
+  drawCardBand(introLay);
+  for (const l of introLines()) text(g, l.s, l.x, l.y, l.size, l.color, l.weight, 'center');
+  const p = introPromptLine();
+  text(g, p.s, p.x, p.y, p.size, COL.gold, 800, 'center');
+}
+// the card's dark backing: solid between BAND_FADE's fractions, fading to nothing toward the map; a side column is
+// solid from the screen's edge and fades only on its inner edge
+function drawCardBand(lay: IntroLayout) {
+  const [x0, y0, x1, y1] = lay.band;
+  const top = lay.side === 'top';
+  const grad = top ? g.createLinearGradient(0, y0, 0, y1) : lay.side === 'left' ? g.createLinearGradient(x0, 0, x1, 0) : g.createLinearGradient(x1, 0, x0, 0);
+  grad.addColorStop(0, top ? 'rgba(3,5,10,0)' : 'rgba(3,5,10,0.82)');
+  if (top) grad.addColorStop(BAND_FADE[0], 'rgba(3,5,10,0.82)');
+  grad.addColorStop(BAND_FADE[1], 'rgba(3,5,10,0.82)'); grad.addColorStop(1, 'rgba(3,5,10,0)');
+  g.fillStyle = grad; g.fillRect(x0, y0, x1 - x0, y1 - y0);
+}
+// the intro's bottom line, centred in the layout's prompt box, on one line that fits it
+function introPromptLine() {
+  const [x0, , x1, y1] = introLay.prompt, s = introPrompt();
+  return { s, x: (x0 + x1) / 2, y: y1 - 20, size: fitSize(g, s, x1 - x0, 40, 800) };
 }
 // The card's lines, the league line with them (Task 28.4: it sat 53 px under the others, on the band's faded edge,
-// over the map by the goal's ring and name): stacked from the top, centred in the band's solid part (card.ts)
-const BAND_FADE = [0.15, 0.9];   // the band is solid between these fractions of its height
-const cardSolid = (): [number, number] => {
-  const [, y0, , y1] = INTRO_BAND;
-  return [y0 + (y1 - y0) * BAND_FADE[0], y0 + (y1 - y0) * BAND_FADE[1]];
-};
+// over the map by the goal's ring and name): stacked from the top, centred in the layout's text box (card.ts). Across
+// the top each line is shrunk to fit on one line; in a side column a long line wraps at its size instead.
 const INTRO_GAP = 12;
-function introLines(): { s: string; size: number; color: string; weight: number; y: number; box: Box }[] {
+function introLines(): { s: string; size: number; color: string; weight: number; x: number; y: number; box: Box }[] {
   const L = run!.L;
   const tier = ['', 'ROOKIE', 'PRO', 'THE REAL MOMENT'][Math.min(3, session!.i + 1)];
   const task = `Start where ${L.fan} stood at ${L.clock_start}. Reach the ${goalLabel(L).toLowerCase()} unseen.`;
@@ -792,12 +805,15 @@ function introLines(): { s: string; size: number; color: string; weight: number;
     { s: task, size: 40, color: COL.text, weight: 600 },
     ...(who ? [{ s: who, size: 34, color: COL.gold, weight: 600 }] : []),
     ...(L.event ? [{ s: L.event.replace(' - ', ' · '), size: 26, color: COL.dim, weight: 600 }] : []),
-  ].map(l => ({ ...l, size: fitSize(g, l.s, W - 160, l.size, l.weight) }));
-  const [top, bottom] = cardSolid();
-  const ys = stackLines(lines.map(l => l.size), top, bottom, INTRO_GAP);
-  return lines.map((l, i) => {
+  ];
+  const [x0, top, x1, bottom] = introLay.text, x = (x0 + x1) / 2;
+  const laid = introLay.side === 'top'
+    ? lines.map(l => ({ ...l, size: fitSize(g, l.s, x1 - x0, l.size, l.weight) }))
+    : lines.flatMap(l => wrapText(g, l.s, x1 - x0, l.size, l.weight).map(s => ({ ...l, s })));
+  const ys = stackLines(laid.map(l => l.size), top, bottom, INTRO_GAP);
+  return laid.map((l, i) => {
     g.font = `${l.weight} ${l.size}px ${FONT.ui}`;
-    return { ...l, y: ys[i], box: lineBox(W / 2, ys[i], l.size, g.measureText(l.s).width) };
+    return { ...l, x, y: ys[i], box: lineBox(x, ys[i], l.size, g.measureText(l.s).width) };
   });
 }
 // on the featured level, who the player is (Task 24: "a non-fan won't know who Loki is")
@@ -1147,13 +1163,15 @@ if (TEST) {
     // the screen direction the gold goal arrow points (also while the goal is on screen and the arrow is not drawn)
     goalWay: () => (run ? goalWay(run) : null),
     // the intro card as last drawn (1920x1080 canvas units): the runner, the goal ring's points (at the height the
-    // slab draws them), the goal's name, and the card's text band and prompt
+    // slab draws them), the goal's name, and the card's dark band and prompt
     intro: () => (run && state === 'intro' ? {
       runner: onScreen(run.x, run.y),
       ring: goalRingPoints(run.L).map(([x, y]) => (slab ? onSlab(x, y, RUNNER_Z) : toScreen(cam, x, y))),
-      goal: goalLabel(run.L), band: INTRO_BAND, prompt: INTRO_PROMPT, counting: countFrom !== null,
-      // Task 28.4: the card's lines as drawn (text and box, top to bottom) and the band's solid part (y top, bottom)
-      lines: introLines().map(l => ({ s: l.s, box: l.box })), solid: cardSolid(),
+      goal: goalLabel(run.L), band: introLay.band, prompt: introLay.prompt, counting: countFrom !== null,
+      // Task 28.4: the card's lines as drawn (text and box, top to bottom), the box they are stacked in (inside the
+      // band's solid part), the card's side ('top', 'left' or 'right'), and the map's corners on the screen
+      lines: introLines().map(l => ({ s: l.s, box: l.box })), text: introLay.text, side: introLay.side,
+      map: [[0, 0], [MAPN, 0], [MAPN, MAPN], [0, MAPN]].map(([x, y]) => onScreen(x, y)),
     } : null),
     // the words drawn over the map in the last frame (YOU, the goal's name, name tags), the dots YOU and the tags keep
     // off (s: the actor's tag, or YOU for the light) and the play HUD's boxes; tagPx: the pros' name tags as last

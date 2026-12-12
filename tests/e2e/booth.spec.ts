@@ -1527,7 +1527,9 @@ for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
 // days (the featured level among them), on its first frame and 1.5 s in: the runner and the goal ring's points are on
 // the screen and off the card's text band and prompt, and the goal's name is drawn inside the screen, clear of both.
 // Task 28.4: every line of the card, the league line last, sits in the band's solid part 12 units under the line
-// before it, and no line touches the goal's ring or name.
+// before it, and no line touches the goal's ring or name. No third of the screen is left empty: in the flat view (past
+// the map's edge it is the dark off-map fill) each third is at most a quarter outside both the map as drawn and the
+// card's band.
 // Run by both projects ("slab view" in the title): the flat view, and the slab view at the lite tier.
 for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
   test.describe(`intro cards at ${width}x${height}`, () => {
@@ -1535,12 +1537,23 @@ for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
     test.use({ viewport: { width, height } });
     const inBox = ([x, y]: number[], b: number[]) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3];
     const overlap = (a: number[], b: number[]) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+    // each 640-unit third of the screen's width: how much of it is outside both the map's corners' span across and the
+    // side card's band (canvas units)
+    const emptyThirds = (map: number[][], band: number[] | null) => [0, 1, 2].map(k => {
+      const a = k * 640, b = a + 640;
+      const mx0 = Math.min(...map.map(p => p[0])), mx1 = Math.max(...map.map(p => p[0]));
+      const spans = [[mx0, mx1], ...(band ? [[band[0], band[2]]] : [])].map(([x0, x1]) => [Math.max(a, x0), Math.min(b, x1)]).filter(([x0, x1]) => x1 > x0).sort((p, q) => p[0] - q[0]);
+      let covered = 0, end = a;
+      for (const [x0, x1] of spans) { covered += Math.max(0, x1 - Math.max(x0, end)); end = Math.max(end, x1); }
+      return 640 - covered;
+    });
 
     test('frame the runner and the goal with its name, clear of the card text, in the flat and the slab view', async ({ page }) => {
       test.setTimeout(600000);
       await page.goto('/');
       await waitState(page, 'attract', 30000);
       await page.evaluate(() => (window as any).__fog.lite());
+      const slabView: boolean = await page.evaluate(() => (window as any).__fog.slab());
       const days = Array.from({ length: 8 }, (_, k) => new Date(Date.now() + k * 86400000).toISOString().slice(0, 10));
       const ids: string[] = await page.evaluate(days => {
         const f = (window as any).__fog;
@@ -1561,7 +1574,7 @@ for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
         for (const s of shots) {
           const at = `${id} at ${s.t.toFixed(1)} s`;
           expect(s.intro, `${at}: on the intro card`).not.toBeNull();
-          const { runner, ring, goal, band, prompt, lines, solid } = s.intro;
+          const { runner, ring, goal, band, prompt, lines, text, side, map } = s.intro;
           for (const [what, p] of [['the runner', runner], ...ring.map((q: number[], i: number) => [`ring point ${i}`, q])]) {
             expect(inBox(p, [0, 0, 1920, 1080]), `${at}: ${what} on the screen`).toBe(true);
             expect(inBox(p, band) || inBox(p, prompt), `${at}: ${what} under the card's text`).toBe(false);
@@ -1571,11 +1584,14 @@ for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
           expect(inBox([name.box[0], name.box[1]], [0, 0, 1920, 1080]) && inBox([name.box[2], name.box[3]], [0, 0, 1920, 1080]), `${at}: "${goal}" on the screen`).toBe(true);
           expect(overlap(name.box, band) || overlap(name.box, prompt), `${at}: "${goal}" under the card's text`).toBe(false);
           (lines as { s: string; box: number[] }[]).forEach((l, i) => {
-            expect(l.box[1] >= solid[0] - 0.01 && l.box[3] <= solid[1] + 0.01, `${at}: "${l.s}" on the card's solid band`).toBe(true);
+            expect(l.box[0] >= text[0] - 0.01 && l.box[2] <= text[2] + 0.01 && l.box[1] >= text[1] - 0.01 && l.box[3] <= text[3] + 0.01, `${at}: "${l.s}" on the card's solid band`).toBe(true);
             if (i) expect(l.box[1] - lines[i - 1].box[3], `${at}: "${l.s}" with the line above`).toBeCloseTo(12, 1);
             expect(overlap(l.box, name.box), `${at}: "${l.s}" over "${goal}"`).toBe(false);
             for (const p of ring) expect(inBox(p, l.box), `${at}: "${l.s}" over the goal ring`).toBe(false);
           });
+          if (!slabView) for (const [k, dark] of emptyThirds(map, side === 'top' ? null : band).entries()) {
+            expect(dark, `${at}: screen third ${k + 1} outside the map and the card (${side} card)`).toBeLessThanOrEqual(160);
+          }
         }
         await page.evaluate(() => { const f = (window as any).__fog; f.manual(false); });
         await operatorCombo(page);

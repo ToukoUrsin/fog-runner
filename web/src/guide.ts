@@ -53,6 +53,62 @@ export function frameAll(pts: Pt[], box: Box = FRAME_BOX): Cam {
     span,
   };
 }
+
+// Task 28.4: the intro card in one of two layouts, so no third of the screen is left empty. 'top': the card's text in
+// a band across the top, its prompt at the bottom, the runner and the goal framed in FRAME_BOX between them. A pair far
+// apart north to south would be framed so far out there that the map is narrower than the screen; then the card's
+// text and prompt go in a column on the side of the screen the map leaves dark, and the pair is framed in the rest,
+// at nearly the screen's full height. band: the card's dark backing; prompt: its bottom line; text: where its lines
+// are stacked; frame: where the pair is framed; view: the screen the map should fill.
+export type CardSide = 'top' | 'left' | 'right';
+export interface IntroLayout { side: CardSide; band: Box; prompt: Box; text: Box; frame: Box; view: Box }
+export const CARD_COLUMN = 720;            // the side card's width
+export const BAND_FADE = [0.15, 0.9];      // the card's backing is solid between these fractions of its depth
+const CARD_PAD = 80;                       // its text's margin from the column's edges (inside its solid part)
+const NAME_ROOM = 50;                      // the goal's name fits above its ring or below it
+const SIDE_MARGIN = 160;                   // the framed pair keeps this far from the column and the screen's side
+const TOP_BAND: Box = [0, 130, W, 460];
+export const TOP_LAYOUT: IntroLayout = {
+  side: 'top', band: TOP_BAND, prompt: [W / 2 - 560, 930, W / 2 + 560, 1000],
+  text: [80, TOP_BAND[1] + (TOP_BAND[3] - TOP_BAND[1]) * BAND_FADE[0], W - 80, TOP_BAND[1] + (TOP_BAND[3] - TOP_BAND[1]) * BAND_FADE[1]],
+  frame: FRAME_BOX, view: [0, 0, W, H],
+};
+export function sideLayout(side: 'left' | 'right'): IntroLayout {
+  const x0 = side === 'left' ? 0 : W - CARD_COLUMN, x1 = x0 + CARD_COLUMN;
+  const prompt: Box = [x0 + CARD_PAD, H - 150, x1 - CARD_PAD, H - 80];
+  return {
+    side, band: [x0, 0, x1, H], prompt,
+    text: [x0 + CARD_PAD, 80, x1 - CARD_PAD, prompt[1] - 30],
+    frame: side === 'left' ? [x1 + SIDE_MARGIN, 60 + NAME_ROOM, W - SIDE_MARGIN, H - 60] : [SIDE_MARGIN, 60 + NAME_ROOM, x0 - SIDE_MARGIN, H - 60],
+    view: side === 'left' ? [x1, 0, W, H] : [0, 0, x0, H],
+  };
+}
+// the top layout, unless it would frame the map narrower than the screen and the side layout frames the pair closer;
+// the column goes on the side of the map's nearer edge, where the map leaves the screen dark
+export function introLayout(pts: Pt[]): IntroLayout {
+  const top = frameAll(pts, TOP_LAYOUT.frame).span;
+  const mid = (Math.min(...pts.map(p => p[0])) + Math.max(...pts.map(p => p[0]))) / 2;
+  const side = sideLayout(mid < MAPN / 2 ? 'left' : 'right');
+  return top > MAPN * H / W && frameAll(pts, side.frame).span < top ? side : TOP_LAYOUT;
+}
+// The flat view past the map's edges is the dark off-map fill. The camera `c` moved toward the middle of the map as
+// far as every point stays inside `box` on the screen, so the map covers `view` (or, narrower than it, is centred in
+// it) as nearly as the points allow.
+export function ontoMap(c: Cam, pts: Pt[], box: Box, view: Box): Cam {
+  const s = H / c.span;
+  const sx = pts.map(p => W / 2 + (p[0] - c.cx) * s), sy = pts.map(p => H / 2 - (p[1] - c.cy) * s);
+  const left = W / 2 - c.cx * s, top = H / 2 - (MAPN - c.cy) * s;   // the map's edges on the screen: x 0 and y MAPN
+  const dx = shift(left, left + MAPN * s, view[0], view[2], box[0] - Math.min(...sx), box[2] - Math.max(...sx));
+  const dy = shift(top, top + MAPN * s, view[1], view[3], box[1] - Math.min(...sy), box[3] - Math.max(...sy));
+  return { cx: c.cx - dx / s, cy: c.cy + dy / s, span: c.span };
+}
+// how far to move a map drawn from a to b on the screen: the least move that makes it cover v0..v1 (when narrower, the
+// move that centres it there), kept within lo..hi
+function shift(a: number, b: number, v0: number, v1: number, lo: number, hi: number) {
+  const want = b - a >= v1 - v0 ? Math.max(v1 - b, Math.min(0, v0 - a)) : (v0 + v1) / 2 - (a + b) / 2;
+  return Math.max(lo, Math.min(hi, want));
+}
+
 // the runner and the whole goal ring: the points the intro frames
 export function introPoints(runner: Pt, goal: Pt): Pt[] {
   return [runner, ...Array.from({ length: 8 }, (_, k): Pt => [goal[0] + GOALR * Math.cos(k * Math.PI / 4), goal[1] + GOALR * Math.sin(k * Math.PI / 4)])];
