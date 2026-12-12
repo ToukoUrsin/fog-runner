@@ -498,4 +498,44 @@ export class Run {
     const points = PROGRESS_POINTS * this.progress();
     return o.kind === 'caught' ? Math.round(points / 2) : Math.round(points) + UNSEEN_BONUS;
   }
+  // a copy that plays on from here on its own (the tracks, walk and field are shared, they never change)
+  fork(): Run {
+    const r: Run = Object.assign(Object.create(Run.prototype), this);
+    r.path = [...this.path]; r.nearMisses = [...this.nearMisses]; r.nearPending = [...this.nearPending];
+    return r;
+  }
+}
+
+// The hold player (pipeline/lib.py hold() is the twin): one of the 8 arrows held for t seconds, then another of the 8
+// until the level ends, for every t in HOLD_STEP steps shorter than the level. The hold rate is the share of these
+// plans that reach the goal unseen.
+export const HOLD_STEP = 0.5;
+export const HOLD_DIRS: Vec[] = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+
+export function holdSwitches(dur: number): number[] {
+  const out: number[] = [];
+  for (let k = 1; k * HOLD_STEP < dur; k++) out.push(Math.round(k * HOLD_STEP * FPS));
+  return out;
+}
+
+function holdOn(r: Run, [dx, dy]: Vec): boolean {
+  while (!r.outcome) r.step(dx, dy);
+  return r.outcome.kind === 'reached';
+}
+
+export function holdRate(L: LevelData, walk: Walk): { n: number; wins: number; rate: number } {
+  const switches = holdSwitches(Math.floor(L.dur * FPS) / FPS);
+  let n = 0, wins = 0;
+  for (const first of HOLD_DIRS) {
+    const r = new Run(L, walk);
+    for (const s of switches) {
+      while (!r.outcome && r.frame < s) r.step(first[0], first[1]);
+      for (const then of HOLD_DIRS) {
+        if (then === first) continue;
+        n++;
+        if (r.outcome ? r.outcome.kind === 'reached' : holdOn(r.fork(), then)) wins++;
+      }
+    }
+  }
+  return { n, wins, rate: Math.round(wins / Math.max(1, n) * 1000) / 1000 };
 }
