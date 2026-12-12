@@ -35,6 +35,21 @@ The game ships 29 levels from 16 real series, each with its proven route: the fe
 - The result screen's lesson never states the same time twice. When the sight that caught you and the route's arrival fall in the same second, it says what the route did instead: how long it waited before crossing, or how far it kept from that sight.
 - `./ci.sh` runs all of it; `docs/ci-full.txt` is a full run with the level data present (the parity test over every shipped level included).
 
+## Check the numbers yourself
+
+```
+npm install && npm run verify               # or: npm run verify -- https://your.site
+```
+
+No GRID data and no pipeline needed (Node 22.18 or later). `scripts/verify.mjs` downloads the files the site already sends every browser (`/data/index.json`, `/data/walk.bin` and each shipped level file) into a temp folder, plays every level again in the game's own engine (`web/src/engine.ts`), prints one table and deletes the folder. For every level it checks that:
+
+- the shipped route reaches the goal unseen, at the arrival time `index.json` gives (within one frame plus its rounding);
+- none of the 8 arrows, held from the start with no switch, reaches the goal;
+- the plans that hold one arrow and then another (the ship gate) clear as often as the level file's `stats.hold` says, within 1% of the plans;
+- a casual bot, 400 runs from a fixed seed, wins within 5 points of the rate in `index.json` (`numbers.json` for the featured level), and its wins' median closest distance to a sight edge is within 50 units.
+
+It exits 1 when a route fails, a single held arrow clears a level, or a number is outside its tolerance. The bot uses its own seeded random numbers, not the pipeline's, so its figures match on every machine but differ a little from the pipeline's; that is what the tolerances allow for. `tests/verify.test.ts` runs the same checks on local level files, when they are present.
+
 ## The booth setup
 
 `npm run booth` builds the game and serves it on localhost, with today's board kept in `./booth-data` so it survives a restart. Open `/` on the booth screen and `/board` on the second monitor: the board updates live as runs are signed (server-sent events), highlights the newest entry, and shows today's best score to beat. Every signed run is its own row (two fans who both sign AAA are two rows), top 10 by score, a tie listed in the order the runs were signed; a run an offline booth sends twice is stored once, by its run id. With no network at all, the board still follows the game through a browser channel on the same laptop. On the hosted version a service worker keeps the game playable if the Wi-Fi drops, and runs signed offline are sent once it is back. The shared run configurations in `.run/` ("Booth (offline)", "Board monitor", "Unit tests", "Booth tests (Playwright)") open in WebStorm, PyCharm or IntelliJ IDEA.
