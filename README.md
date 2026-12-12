@@ -49,7 +49,7 @@ The first load fetches only the index, the map, the attract level and today's th
 
 Twenty-four of the jobs were done by Junie, JetBrains' coding agent, through the Junie CLI on this repo with Claude Opus 5.5 as its model and `.junie/AGENTS.md` as its guidelines; Tasks 14, 16 and 17 ran as tasks in JetBrains Air. Each job was a written brief in `docs/junie-tasks.md`; when CI failed after a job, Junie got the failure log and fixed it. The jobs that shaped the game:
 
-- the slab view every fan plays in, drawn in three.js at the engine's exact sight radius (Tasks 11, 20);
+- the 3D slab view, drawn in three.js at the engine's exact sight radius (Tasks 11, 20);
 - server-side replay of every signed run, the live second-monitor board and the offline booth (Task 6);
 - the slide rule and the walk-around that stopped held arrows wedging (Tasks 9, 15, 18, 22);
 - the result screen: the green route that existed and a one-line lesson (Tasks 8, 10);
