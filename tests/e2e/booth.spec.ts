@@ -1373,19 +1373,26 @@ for (const [width, height] of [[1280, 720], [844, 390]]) {
       });
       expect((await st(page)).state).toBe('play');
       for (let s = 0; s <= 5; s++) {
-        const dark = await page.evaluate(() => {
-          const c = document.getElementById('c') as HTMLCanvasElement;
-          const { data, width: w, height: h } = c.getContext('2d')!.getImageData(0, 0, c.width, c.height);
+        const dark = await page.evaluate(s => {
+          // one second on (a draw only at 0 s), read in the same task as the draw: the slab canvas under the 2D canvas,
+          // as the screen shows them
+          const state = (window as any).__fog.tick(s ? 60 : 0);
+          const c = document.getElementById('c') as HTMLCanvasElement, slab = document.getElementById('slab') as HTMLCanvasElement | null;
+          const copy = document.createElement('canvas'); copy.width = c.width; copy.height = c.height;
+          const g = copy.getContext('2d')!;
+          if ((window as any).__fog.slab() && slab) g.drawImage(slab, 0, 0, c.width, c.height);
+          g.drawImage(c, 0, 0);
+          const { data, width: w, height: h } = g.getImageData(0, 0, c.width, c.height);
           const lit = new Uint8Array(w);
           for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
             const i = (y * w + x) * 4;
             if (Math.max(data[i], data[i + 1], data[i + 2]) > 16) lit[x] = 1;
           }
-          return { black: lit.reduce((n, v) => n + (v ? 0 : 1), 0), w };
-        });
+          return { black: lit.reduce((n, v) => n + (v ? 0 : 1), 0), w, state };
+        }, s);
+        if (dark.state !== 'play') break;
         if (dark.black) await page.screenshot({ path: info.outputPath(`black-${s}s.png`) });
         expect(dark.black, `${s} s into play: all-black columns of ${dark.w}`).toBe(0);
-        if (await page.evaluate(() => (window as any).__fog.tick(60)) !== 'play') break;
       }
       if (width === 1280) {
         const hud = await page.evaluate(() => (window as any).__fog.labels().hud);
