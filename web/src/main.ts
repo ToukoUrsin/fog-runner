@@ -113,28 +113,49 @@ async function fetchLevel(id: string): Promise<LevelData> {
   cache.set(id, L);
   return L;
 }
-// first load: the index, the walk grid, the map, the attract level and today's three, nothing more; the attract screen
-// shows as soon as its level is in (the board follows from go('attract')). The other levels load only on a staff key.
+// first load (Task 27.4): only what attract's first frame draws, the index, the walk grid, the map and the fonts. The
+// attract screen shows on the map alone (the board follows from go('attract')); its replay level and today's three
+// load after that. The other levels load only on a staff key.
 async function boot() {
   const ix = (await indexIn('data/')) ?? (await indexIn('sample/'));
   if (ix.sample) dataDir = 'sample/';
-  const img = new Image(); img.src = `${dataDir}map.png`;
-  const [wb] = await Promise.all([fetch(`${dataDir}walk.bin`).then(r => r.arrayBuffer()), img.decode()]);
+  const [wb, img] = await Promise.all([fetch(`${dataDir}walk.bin`).then(r => r.arrayBuffer()), loadMap(), loadFonts()]);
   index = ix.levels;
   featured = ix.featured ?? null;
   walk = new Walk(new Uint8Array(wb));
   setWalls(walk.m);
   setMap(img);
   startSlab();
-  const att = index.find(l => l.id === ix.attract) || index[0];
-  const first = loadLevel(slab && featured ? featured : att.id);   // the slab orbits the featured level
-  for (const id of pickLevels()) prefetch(id);
-  await Promise.all([document.fonts.load('600 20px "Inter"'), document.fonts.load('700 20px "Inter"'), document.fonts.load('500 20px "Fog Mono"')]).catch(() => {});
-  attractRun = new Run(await first, walk);
   keepSending();
-  if (import.meta.env.PROD && !TEST) keepForOffline();
   go('attract');
   if (startWhenReady) { startWhenReady = false; newSession(); }
+  await afterFirstFrame();
+  // a level that fails here leaves attract on the map alone; a press still starts a session, which asks again
+  await startAttractReplay(index.find(l => l.id === ix.attract) || index[0]).catch(() => {});
+  if (import.meta.env.PROD && !TEST) keepForOffline();
+}
+// once the next frame is drawn, or after a moment where frames are held back (a hidden tab)
+function afterFirstFrame() {
+  return new Promise<void>(done => { requestAnimationFrame(() => done()); setTimeout(done, 250); });
+}
+// the map art as WebP (a tenth of the PNG's bytes); the PNG only where the WebP is missing or cannot be decoded
+async function loadMap(): Promise<HTMLImageElement> {
+  return decodedImage(`${dataDir}map.webp`).catch(() => decodedImage(`${dataDir}map.png`));
+}
+async function decodedImage(src: string): Promise<HTMLImageElement> {
+  const img = new Image(); img.src = src;
+  await img.decode();
+  return img;
+}
+// the three faces the game draws with (index.html preloads them); a face that fails falls back to the system font
+function loadFonts() {
+  return Promise.all([document.fonts.load('600 20px "Inter"'), document.fonts.load('700 20px "Inter"'), document.fonts.load('500 20px "Fog Mono"')]).catch(() => {});
+}
+// after attract's first frame: the level it replays (the slab orbits the featured level), then today's three
+async function startAttractReplay(att: { id: string }) {
+  const first = loadLevel(slab && featured ? featured : att.id);
+  for (const id of pickLevels()) prefetch(id);
+  attractRun = new Run(await first, walk);
 }
 
 // the slab at the ladder's tier; with no slab (flat chosen, no WebGL2) the ladder starts flat
@@ -708,10 +729,12 @@ function drawSlab(c: Cam, tilt: number, yaw: number, r: Run, t: number, circles:
 const onSlab: Project = (x, y, z) => slab!.project(x, y, z);
 // how long a session takes, from the median measured by scripts/runlength.mjs (numbers.json, read at build time)
 const RUN_LINE = __RUN_MEDIAN_S__ === null ? '' : runLine(LEVELS_PER_RUN, __RUN_MEDIAN_S__);
+// until its replay level is in (the first frame, Task 27.4), attract is the map alone, flat in both views
 function drawAttract() {
-  const r = attractRun!;
+  const r = attractRun;
   const c: Cam = { cx: 7500, cy: 7500, span: 15600 };
-  if (slab) drawSlab(c, ATTRACT_TILT, stateT * ORBIT, r, r.t, true, null, stateT);
+  if (!r) drawMap(g, c, 0.95);
+  else if (slab) drawSlab(c, ATTRACT_TILT, stateT * ORBIT, r, r.t, true, null, stateT);
   else { drawMap(g, c, 0.95); drawWorld(g, c, r, r.t, { circles: true, labels: false, fan: false }); }
   vignette(g, 0);
   g.fillStyle = 'rgba(3,5,10,0.55)'; g.fillRect(0, 0, W, H);
@@ -721,7 +744,7 @@ function drawAttract() {
   g.globalAlpha = 0.75 + 0.25 * Math.sin(stateT * 5);   // always shown: it breathes, it never blinks off
   text(g, cue('PRESS ANY ARROW KEY', 'PRESS A OR ANY DIRECTION', 'TAP TO PLAY'), W / 2, 560, 46, COL.gold, 800, 'center');
   g.globalAlpha = 1;
-  text(g, `Replaying: ${r.L.teams}, game ${r.L.game}, ${clockAt(r.L, r.t)}`, W / 2, 1040, 24, COL.faint, 500, 'center', FONT.mono);
+  if (r) text(g, `Replaying: ${r.L.teams}, game ${r.L.game}, ${clockAt(r.L, r.t)}`, W / 2, 1040, 24, COL.faint, 500, 'center', FONT.mono);
   if (board.length) {
     panel(g, W - 420, 640, 380, 330);
     text(g, "TODAY'S BEST", W - 392, 685, 26, COL.goal, 800);
@@ -1031,8 +1054,8 @@ if (TEST) {
     // counting: the intro's countdown is on; prompt: the intro's bottom line as drawn; who: its line on who the
     // featured level's player is ('' elsewhere); stale: arrows held from the level before, not steering; data: the
     // level data folder (sample/ without GRID data); alert and edge: the danger warning and the vignette's red as
-    // drawn in play; rawAlert: the warning danger() gives, drawn or not
-    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText(), words, route: shownRoute?.label ?? '', asking, offline: boardOffline, initials: initials.join(''), cursor: initPos, hint: initialsHint(), counting: countFrom !== null, prompt: state === 'intro' && run ? introPrompt() : '', who: state === 'intro' ? introWho() : '', stale: [...stale], data: dataDir, alert: run && state === 'play' ? shownWarning(run).alert : 0, edge: run && state === 'play' ? dangerEdge(run) : 0, rawAlert: run ? warningAt(run).alert : 0 }),
+    // drawn in play; rawAlert: the warning danger() gives, drawn or not; replay: attract's replay level is in
+    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText(), words, route: shownRoute?.label ?? '', asking, offline: boardOffline, initials: initials.join(''), cursor: initPos, hint: initialsHint(), counting: countFrom !== null, prompt: state === 'intro' && run ? introPrompt() : '', who: state === 'intro' ? introWho() : '', stale: [...stale], data: dataDir, alert: run && state === 'play' ? shownWarning(run).alert : 0, edge: run && state === 'play' ? dangerEdge(run) : 0, rawAlert: run ? warningAt(run).alert : 0, replay: !!attractRun }),
     // the result panel's box and lines, the gold path, and the start, the green route and the goal ring's left, right,
     // bottom and top points, and the route lines name tags keep off (segs), as drawn (1920x1080 canvas units)
     result: () => resultView && run?.outcome ? {

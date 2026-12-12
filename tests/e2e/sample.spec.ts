@@ -15,7 +15,10 @@ test('with no data folder the game boots on the sample level and plays it', asyn
   await page.goto('/');
   await waitState(page, 'attract');
   expect((await page.evaluate(() => (window as any).__fog.state())).data).toBe('sample/');
-  expect(asked.some(p => p.endsWith('/sample/levels/sample.json'))).toBe(true);
+  // the sample folder has no map.webp: the map falls back to the PNG (Task 27.4)
+  expect(asked.some(p => p.endsWith('/sample/map.png'))).toBe(true);
+  // the replay level comes after attract's first frame
+  await expect.poll(() => asked.some(p => p.endsWith('/sample/levels/sample.json'))).toBe(true);
   await page.keyboard.down('ArrowRight'); await page.keyboard.up('ArrowRight');
   await waitState(page, 'intro');
   await waitState(page, 'play', 10000);

@@ -28,7 +28,10 @@ def write_map(web):
         m = (v >= a) & (v <= b)
         t = ((v - a) / (b - a))[m][:, None]
         rgb[m] = np.array(ca) * (1 - t) + np.array(cb) * t
-    Image.fromarray(rgb.astype(np.uint8), 'RGB').save(web + '/map.png', optimize=True)
+    im = Image.fromarray(rgb.astype(np.uint8), 'RGB')
+    # the game loads the WebP (about 88 KB against 1.1 MB, mean error under 1 of 255); the PNG is its fallback
+    im.save(web + '/map.webp', quality=90, method=6)
+    im.save(web + '/map.png', optimize=True)
 
 def write_walk(web):
     w = np.load(OUT + '/walk100.npy').astype(np.uint8)            # [ix, iy]
