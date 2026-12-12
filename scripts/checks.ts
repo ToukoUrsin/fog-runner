@@ -17,7 +17,7 @@ export const CASUAL_RUNS = 400;   // as pipeline/levels.py bot_stats()
 export const CASUAL_SEED = 21;
 const JITTER = 150;               // the bot starts within this of the level start (pipeline/lib.py starts())
 export const TOL = {
-  arrival: 1 / FPS + 1e-3,        // s: one engine frame, plus index.json's rounding to the millisecond
+  arrival: 1 / FPS + 0.05,        // s: one engine frame, plus index.json's rounding to the tenth of a second
   casual: 0.05,                   // the casual bot's win rate: 5 points
   close: 50,                      // map units: the median closest call of its winning runs
   plans: 0.01,                    // the share of two-arrow plans that may end the other way (a frame on a sight edge)
