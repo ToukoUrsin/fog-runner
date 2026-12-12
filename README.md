@@ -75,7 +75,7 @@ No GRID data? Skip `pipeline/run_data.sh`: with no `web/public/data/index.json` 
 - Sight is a fixed radius per player and per tower; there are no wards, bushes or walls of vision.
 - Tower positions are approximate.
 - Player positions come from GRID samples, a few seconds apart; between two samples a player moves in a straight line, so a pro can glide where the real one turned.
-- The hosted demo keeps its board on the server's own disk, which is cleared when the server restarts; a booth run with `npm run booth` keeps it in `./booth-data`.
+- The hosted demo keeps its board on the server's own disk, which is cleared when the server restarts; a booth run with `npm run booth` keeps it in `./booth-data`. Each device keeps the runs it signed today with their inputs, and when the game or `/board` next loads it posts again any the server lost; the server replays them and stores each once by its run id. A run signed on a phone that never comes back is lost with the restart.
 
 ## Licence and data
 

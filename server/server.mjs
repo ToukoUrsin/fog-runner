@@ -27,6 +27,7 @@ const KEPT_PER_DAY = 200;
 const RATE_WINDOW_MS = 60000;
 const RATE_MAX_POSTS = 30;
 const RUN_ID = /^[a-z0-9]{8,40}$/;
+const MAX_ASKED = 50;   // run ids one board request may ask about (scores.ts keeps at most this many a day)
 const MAX_WATCHERS = 100;
 const PUSH_EVERY_MS = 30000;
 
@@ -63,6 +64,13 @@ function boardNow() {
   return { day, scores: load(day).slice(0, BOARD_SIZE).map(({ initials, score, at }) => ({ initials, score, at })) };
 }
 const rankOf = (rows, row) => rows.indexOf(row) + 1;
+// which of the asked run ids (?have=id,id) are stored today: a device re-posts its signed runs that are not, as after a
+// restart that lost them (scores.ts resendLost)
+function heldRuns(asked) {
+  const ids = (asked || '').split(',').filter(id => RUN_ID.test(id)).slice(0, MAX_ASKED);
+  const kept = new Set(load(today()).map(e => e.run));
+  return ids.filter(id => kept.has(id));
+}
 
 // ---------- runs: { initials, levels: today's three ids, inputs: one record.ts string per level, id? } ----------
 const isList = (v, ok) => Array.isArray(v) && v.length === LEVELS_PER_RUN && v.every(ok);
@@ -180,11 +188,11 @@ function serveStatic(pathname, res) {
   });
 }
 function route(req, res) {
-  const { pathname } = new URL(req.url, 'http://x');
+  const { pathname, searchParams } = new URL(req.url, 'http://x');
   if (pathname === '/healthz') return send(res, 200, { ok: true });
   if (pathname === '/api/scores/stream') return req.method === 'GET' ? streamScores(req, res) : send(res, 405, { error: 'method' });
   if (pathname === '/api/scores') {
-    if (req.method === 'GET') return send(res, 200, boardNow());
+    if (req.method === 'GET') return send(res, 200, searchParams.has('have') ? { ...boardNow(), have: heldRuns(searchParams.get('have')) } : boardNow());
     if (req.method === 'POST') return postScore(req, res);
     return send(res, 405, { error: 'method' });
   }

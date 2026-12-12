@@ -563,6 +563,53 @@ describe('persistence', () => {
   });
 });
 
+// Task 24, the reviewer's case: "the hosted board lost my signed run within minutes (the server restarted)". A server
+// without DATA_DIR keeps the board in memory only, so a restart loses it; the device asks which of its runs the server
+// holds (GET /api/scores?have=) and posts the others again (web/src/scores.ts resendLost).
+async function held(s: Server, ids: string): Promise<string[]> {
+  const r = await fetch(`${s.url}/api/scores?have=${ids}`);
+  expect(r.status).toBe(200);
+  return (await r.json()).have;
+}
+describe('a signed run survives a server restart', () => {
+  const body = walked('RST', 80, { id: 'restart001' });
+
+  it('a restart without DATA_DIR loses the run, a re-post brings it back as one row', async () => {
+    const first = await startServer('');
+    try {
+      expect((await post(first, body)).status).toBe(200);
+      expect(await held(first, 'restart001')).toEqual(['restart001']);
+    } finally {
+      await first.stop();
+    }
+    const second = await startServer('');
+    try {
+      expect(await held(second, 'restart001,othervalid1')).toEqual([]);
+      expect(JSON.parse((await post(second, body)).body)).toEqual({ ok: true, rank: 1, score: pts(80) });
+      expect(JSON.parse((await post(second, body)).body)).toEqual({ ok: true, rank: 1, score: pts(80) });
+      expect(plain((await board(second)).scores)).toEqual([{ initials: 'RST', score: pts(80) }]);
+      expect(await held(second, 'restart001,othervalid1')).toEqual(['restart001']);
+    } finally {
+      await second.stop();
+    }
+  });
+
+  it('answers the board as well, and ignores ids that are not run ids', async () => {
+    const s = await startServer('');
+    try {
+      await post(s, body);
+      const r = await (await fetch(`${s.url}/api/scores?have=restart001,BAD,${'x'.repeat(41)},,../x`)).json();
+      expect(r.day).toBe(DAY);
+      expect(plain(r.scores)).toEqual([{ initials: 'RST', score: pts(80) }]);
+      expect(r.have).toEqual(['restart001']);
+      expect(await held(s, '')).toEqual([]);
+      expect(Object.keys(await board(s)).sort()).toEqual(['day', 'scores']);
+    } finally {
+      await s.stop();
+    }
+  });
+});
+
 describe('static files and health', () => {
   let s: Server;
   beforeAll(async () => { s = await startServer(tempDir('static')); });

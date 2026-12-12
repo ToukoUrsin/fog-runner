@@ -1,10 +1,15 @@
 // The second monitor: the game on one page, /board on another, the same server between them.
 // A run signed in the game shows on the board within 2 s, pushed by the server (Server-Sent Events).
+// A run the server lost (a restart) is posted again when /board or the game loads, and stored once.
 // Runs against the test build (npm run build:test); the board exposes __board there.
-import { test, expect, Page } from '@playwright/test';
+import { test, expect, Page, APIRequestContext, Request } from '@playwright/test';
 import { existsSync } from 'node:fs';
 
-const INITIALS = 'DCB';   // not what booth.spec.ts signs, so this run is told apart on a shared server
+// not what booth.spec.ts signs, so these runs are told apart on a shared server; [ups per letter] signs them
+const INITIALS = 'DCB';
+const DCB = [3, 2, 1];
+const LOST = 'EDC';
+const EDC = [4, 3, 2];
 
 async function st(page: Page) { return page.evaluate(() => (window as any).__fog.state()); }
 async function waitState(page: Page, s: string, ms = 120000) {
@@ -35,10 +40,10 @@ async function playToInitials(page: Page) {
   await page.evaluate(() => (window as any).__fog.setSpeed(1));   // the 30 s signing window in real time
 }
 // A + 3 = D, A + 2 = C, A + 1 = B; the third right signs (after the screen's first 0.5 s, which ignores presses)
-async function sign(page: Page) {
+async function sign(page: Page, ups: number[]) {
   await page.waitForFunction(() => (window as any).__fog.state().stateT > 0.55);
   for (let k = 0; k < 3; k++) {
-    for (let u = 0; u < 3 - k; u++) await tap(page, 'ArrowUp');   // the same key again: quick taps all count
+    for (let u = 0; u < ups[k]; u++) await tap(page, 'ArrowUp');   // the same key again: quick taps all count
     await page.waitForTimeout(APART_MS);
     await tap(page, 'ArrowRight');
     await page.waitForTimeout(APART_MS);
@@ -61,7 +66,7 @@ test.describe('second-monitor board', () => {
     await game.bringToFront();                  // the board takes its pushes in the background, like a second screen
     await playToInitials(game);
     const score: number = (await st(game)).score;
-    await sign(game);
+    await sign(game, DCB);
     const signedAt = Date.now();
     await waitState(game, 'board', 1000);       // the game answers the last press on its next frame
 
@@ -72,6 +77,67 @@ test.describe('second-monitor board', () => {
     );
     expect(Date.now() - signedAt).toBeLessThan(2000);
     expect(await board.evaluate(() => (window as any).__board.fresh())).toContain(`${INITIALS} ${score}`);
+    expect(errors).toEqual([]);
+  });
+});
+
+// Task 24: "the hosted board lost my signed run within minutes (the server restarted)". The game's POST is answered
+// 200 by the test and never reaches the server, which is what a server that stored the run and then restarted without
+// its volume looks like to the device.
+const isScores = (url: URL) => url.pathname === '/api/scores';
+const isPost = (r: Request) => r.method() === 'POST' && isScores(new URL(r.url()));
+// which of these run ids the server stores today (the board itself shows only the top 10 of a shared server)
+async function serverHolds(request: APIRequestContext, ids: string[]): Promise<string[]> {
+  return (await (await request.get(`/api/scores?have=${ids.join(',')}`)).json()).have;
+}
+// the runs this device signed today, as the game keeps them (scores.ts)
+async function signedHere(page: Page): Promise<{ id: string; initials: string }[]> {
+  return page.evaluate(() => JSON.parse(localStorage.getItem('fog-signed-' + new Date().toISOString().slice(0, 10)) || '[]'));
+}
+// loads the page and waits for its ask about this device's signed runs (GET /api/scores?have=) and what follows it
+async function loadAndAsk(page: Page, url: string) {
+  const asked = page.waitForResponse(r => isScores(new URL(r.url())) && new URL(r.url()).searchParams.has('have'), { timeout: 30000 });
+  await page.goto(url);
+  await asked;
+  await page.waitForTimeout(1000);
+}
+
+test.describe('a signed run survives a server restart', () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+
+  test('/board posts again a run the server lost, it is stored once, and later loads post nothing', async ({ context, request }) => {
+    const errors: string[] = [];
+    const game = await context.newPage();
+    game.on('pageerror', e => errors.push(String(e)));
+    let swallowed = 0;
+    await game.route(isScores, route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      swallowed++;
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, rank: 1, score: 0 }) });
+    });
+    await game.goto('/');
+    await playToInitials(game);
+    await sign(game, EDC);
+    await waitState(game, 'board', 5000);
+    expect(swallowed).toBe(1);
+    const signed = await signedHere(game);
+    expect(signed.map(r => r.initials)).toEqual([LOST]);
+    const ids = signed.map(r => r.id);
+    expect(await serverHolds(request, ids)).toEqual([]);
+    await game.unroute(isScores);
+
+    const posts: string[] = [];
+    context.on('request', r => { if (isPost(r)) posts.push(r.url()); });
+    const board = await context.newPage();
+    board.on('pageerror', e => errors.push(String(e)));
+    await loadAndAsk(board, '/board');
+    await expect.poll(() => serverHolds(request, ids), { timeout: 10000 }).toEqual(ids);
+    expect(posts.length).toBe(1);
+
+    await loadAndAsk(board, '/board');
+    await loadAndAsk(game, '/');
+    expect(posts.length).toBe(1);
+    expect(await serverHolds(request, ids)).toEqual(ids);
     expect(errors).toEqual([]);
   });
 });

@@ -1,6 +1,8 @@
 // Today's board for the game and the second monitor: the server's when it answers, else the last one it gave today
 // with the runs this device signed since, marked offline.
 // A signed run waits in localStorage until the server has answered for it, so a booth that loses Wi-Fi sends it later, once.
+// Each run signed today is also kept (with its inputs): when the game or /board loads and the server no longer holds
+// one, as after a restart, it is sent again; the server replays it and stores it once by its run id.
 import { today } from './daily';
 import { topRuns, sameRun } from './rows';
 
@@ -17,6 +19,7 @@ const SIGN_WAIT_MS = 3000;   // the fan sees the board after this at most; a slo
 const LOCAL_KEPT = 50;
 
 const localKey = () => 'fog-board-' + today();
+const signedKey = () => 'fog-signed-' + today();
 const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(CHANNEL);
 
 function readList<T>(key: string): T[] {
@@ -74,13 +77,15 @@ export function rankOf(list: Entry[], row: Entry): number {
 export function clearDeviceBoard() {
   localStorage.removeItem(localKey());
   localStorage.removeItem(LAST_SEEN);
+  localStorage.removeItem(signedKey());
 }
 
 // the client's own score goes on this device's board only; the server keeps the score it replays
 export async function signRun(run: Omit<SignedRun, 'id'>, row: Entry) {
   addLocal(row);
-  const outbox = readList<SignedRun>(OUTBOX);
-  localStorage.setItem(OUTBOX, JSON.stringify([...outbox, { ...run, id: runId() }]));
+  const signed = { ...run, id: runId() };
+  localStorage.setItem(signedKey(), JSON.stringify([...readList<SignedRun>(signedKey()), signed].slice(-LOCAL_KEPT)));
+  localStorage.setItem(OUTBOX, JSON.stringify([...readList<SignedRun>(OUTBOX), signed]));
   await Promise.race([flushOutbox(), new Promise(r => window.setTimeout(r, SIGN_WAIT_MS))]);
 }
 function runId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
@@ -93,21 +98,44 @@ export function flushOutbox(): Promise<void> {
 }
 async function sendAll() {
   for (const run of readList<SignedRun>(OUTBOX)) {
-    if (!(await answered(run))) return;
+    const answer = await answered(run);
+    if (answer === 'later') return;
     localStorage.setItem(OUTBOX, JSON.stringify(readList<SignedRun>(OUTBOX).filter(r => r.id !== run.id)));
+    if (answer === 'refused') forgetSigned(run.id);   // never stored, so never asked about again
   }
 }
-// true once the server has decided: stored, or refused for good (a bad run, or a day that is over)
-async function answered(run: SignedRun): Promise<boolean> {
+function forgetSigned(id: string) {
+  localStorage.setItem(signedKey(), JSON.stringify(readList<SignedRun>(signedKey()).filter(r => r.id !== id)));
+}
+// stored; refused for good (a bad run, or a day that is over); or no answer yet, try later
+async function answered(run: SignedRun): Promise<'stored' | 'refused' | 'later'> {
   try {
     const r = await fetch('api/scores', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(run) });
-    return r.ok || (r.status >= 400 && r.status < 500 && r.status !== 429);
+    if (r.ok) return 'stored';
+    return r.status >= 400 && r.status < 500 && r.status !== 429 ? 'refused' : 'later';
   } catch {
-    return false;
+    return 'later';
   }
 }
+// the runs signed here today that the server no longer holds (it restarted and lost them) go back in the outbox
+export async function resendLost(): Promise<void> {
+  const signed = readList<SignedRun>(signedKey());
+  if (!signed.length) return;
+  let held: string[];
+  try {
+    const r = await fetch(`api/scores?have=${signed.map(s => s.id).join(',')}`, { cache: 'no-store' });
+    if (!r.ok) return;
+    held = (await r.json()).have;
+  } catch { return; }   // no server: the outbox's own retries cover it
+  if (!Array.isArray(held)) return;
+  const waiting = new Set(readList<SignedRun>(OUTBOX).map(r => r.id));
+  const lost = signed.filter(s => !held.includes(s.id) && !waiting.has(s.id));
+  if (!lost.length) return;
+  localStorage.setItem(OUTBOX, JSON.stringify([...readList<SignedRun>(OUTBOX), ...lost]));
+  await flushOutbox();
+}
 export function keepSending() {
-  flushOutbox();
+  flushOutbox().then(resendLost);
   window.addEventListener('online', () => flushOutbox());
   window.setInterval(flushOutbox, RETRY_MS);
 }

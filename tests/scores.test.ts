@@ -108,10 +108,76 @@ describe('the board after signing', () => {
   });
 });
 
+// Task 24: "the hosted board lost my signed run within minutes (the server restarted)"
+describe('resendLost', () => {
+  const signedKey = () => 'fog-signed-' + today();
+  const signed = (id: string) => ({ id, initials: 'ZZZ', levels: ['a', 'b', 'c'], inputs: ['', '', ''] });
+  // a server that holds the given run ids and answers each POST with `post`; the calls it got, as 'GET have=…' or 'POST id'
+  function server(held: string[], post = 200) {
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        calls.push('POST ' + JSON.parse(String(init.body)).id);
+        return new Response('{}', { status: post });
+      }
+      calls.push('GET ' + url.split('?')[1]);
+      return new Response(JSON.stringify({ scores: [], have: held }), { status: 200 });
+    }));
+    return calls;
+  }
+
+  it('posts again the runs signed today that the server lacks, and only those', async () => {
+    store.set(signedKey(), JSON.stringify([signed('kept00001'), signed('lost00001')]));
+    const calls = server(['kept00001']);
+    await S.resendLost();
+    expect(calls).toEqual(['GET have=kept00001,lost00001', 'POST lost00001']);
+    expect(JSON.parse(store.get('fog-outbox')!)).toEqual([]);
+    expect(JSON.parse(store.get(signedKey())!).map((r: { id: string }) => r.id)).toEqual(['kept00001', 'lost00001']);
+  });
+
+  it('asks nothing when nothing was signed today, and posts nothing the server holds', async () => {
+    let calls = server([]);
+    await S.resendLost();
+    expect(calls).toEqual([]);
+    store.set(signedKey(), JSON.stringify([signed('kept00001')]));
+    calls = server(['kept00001']);
+    await S.resendLost();
+    expect(calls).toEqual(['GET have=kept00001']);
+  });
+
+  it('does not add a run already waiting in the outbox a second time', async () => {
+    store.set(signedKey(), JSON.stringify([signed('wait00001')]));
+    store.set('fog-outbox', JSON.stringify([signed('wait00001')]));
+    const calls = server([], 503);
+    await S.resendLost();
+    expect(calls).toEqual(['GET have=wait00001']);
+    expect(JSON.parse(store.get('fog-outbox')!)).toHaveLength(1);
+  });
+
+  it('a run the server refuses for good is forgotten, so it is never asked about again', async () => {
+    store.set(signedKey(), JSON.stringify([signed('gone00001')]));
+    server([], 400);
+    await S.resendLost();
+    expect(JSON.parse(store.get(signedKey())!)).toEqual([]);
+  });
+
+  it('with no server, or a server that does not answer have, changes nothing', async () => {
+    const list = JSON.stringify([signed('lost00001')]);
+    store.set(signedKey(), list);
+    serverGone();
+    await S.resendLost();
+    serverAnswers([]);
+    await S.resendLost();
+    expect(store.get(signedKey())).toBe(list);
+    expect(store.has('fog-outbox')).toBe(false);
+  });
+});
+
 describe('clearDeviceBoard', () => {
-  it("clears today's board and the kept server board on this device, and nothing else", () => {
+  it("clears today's board, the kept server board and today's signed runs on this device, and nothing else", () => {
     store.set(localKey(), '[]');
     store.set(LAST_SEEN, '{}');
+    store.set('fog-signed-' + today(), '[]');
     store.set('fog-board-2000-01-01', '[]');
     store.set('fog-outbox', '[]');
     S.clearDeviceBoard();

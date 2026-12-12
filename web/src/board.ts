@@ -1,8 +1,9 @@
 // The second-monitor board (/board): today's top 10 at 1920x1080, readable from five metres.
 // Live from the server's Server-Sent Events; with no server it shows this device's board, updated by the game window
 // on the same machine through a BroadcastChannel, so a laptop with two screens works with the Wi-Fi off.
+// On load it also sends again the runs this device signed today that the server lost (scores.ts resendLost).
 import { W, H, COL, FONT, text, panel } from './render';
-import { Entry, CHANNEL, localBoard } from './scores';
+import { Entry, CHANNEL, localBoard, resendLost } from './scores';
 import { cacheForOffline } from './offline';
 
 type Source = 'server' | 'local';
@@ -99,4 +100,5 @@ window.addEventListener('resize', fit); fit();
 showLocal();
 listenLocal();
 connect();
+resendLost();
 requestAnimationFrame(draw);
