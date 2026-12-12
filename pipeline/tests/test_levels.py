@@ -63,14 +63,17 @@ def test_route_never_steps_on_an_unwalkable_cell(route):
     assert lib.walkable(route).all()
 
 def test_route_moves_the_same_under_the_game_wall_rule(found, route):
-    # the shipped route never leans on a wall, so the game's slide rule (lib.move) leaves it exactly as planned
-    P = np.array([START], float); out = [P[0]]
+    # the shipped route never leans on a wall, so the game's slide rule (lib.move with the goal field and the step across
+    # kept while the arrows stay the same, as engine.ts Run and rebot.py move the light) leaves it exactly as planned
+    P = np.array([START], float); out = [P[0]]; F = lib.goal_field(GOAL); W = None; last = None
     for dx, dy in found['path']:
         H = np.array([[dx, dy]], float); n = np.hypot(dx, dy)
         if n:
             H /= n
+        if (dx, dy) != last:
+            W, last = None, (dx, dy)
         for _ in range(found['step_frames']):
-            P, _ = lib.move(P, H); out.append(P[0])
+            P, W = lib.move(P, H, W, F=F); out.append(P[0])
     assert np.array_equal(np.array(out), route)
 
 def test_route_replayed_frame_by_frame_is_never_seen(route, open_level):
