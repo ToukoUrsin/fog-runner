@@ -496,6 +496,25 @@ test.describe('no input bleed', () => {
     expect(s.after.score).toBe(0);
   });
 
+  // Task 24: "the level 1 countdown says 'GO IN 2 · or press an arrow key'"
+  test('every countdown says only GO IN 3, 2, 1', async ({ page }) => {
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    await tap(page);
+    await waitState(page, 'intro');
+    const first = await page.evaluate(() => { const f = (window as any).__fog; f.manual(true); f.tick(70); return f.state().prompt; });
+    expect(first, 'level 1: the number only (the intro ran on wall time until manual)').toMatch(/^GO IN [12]$/);
+    const later = await toSecondIntro(page, 'ArrowRight', 'ArrowLeft');
+    expect(later.prompt, 'a later level waits for its press first').toMatch(/TO START$/);
+    const counting = await page.evaluate(() => {
+      const f = (window as any).__fog;
+      f.release('ArrowRight');
+      f.press('ArrowUp'); f.release('ArrowUp'); f.tick(1);
+      return f.state().prompt;
+    });
+    expect(counting, 'a later level').toBe('GO IN 3');
+  });
+
   // Task 24: one press, one screen
   test('a diagonal pressed on a result leaves it, and the next intro still waits for its own press', async ({ page }) => {
     await toSecondIntro(page, 'ArrowRight', 'ArrowLeft');

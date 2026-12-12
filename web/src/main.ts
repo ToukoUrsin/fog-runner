@@ -764,11 +764,10 @@ function drawIntro() {
   text(g, task, W / 2, 370, fitSize(g, task, W - 160, 40, 600), COL.text, 600, 'center');
   text(g, introPrompt(), W / 2, 980, 40, COL.gold, 800, 'center');
 }
-// level 1 counts down and may be cut short; a later level waits for a press, then counts down to the end
+// a later level waits for a press, then counts down; the countdown says only that (Task 24: no "or press" on it)
 function introPrompt() {
   if (countFrom === null) return cue('PRESS AN ARROW KEY TO START', 'PRESS A OR ANY DIRECTION TO START', 'TAP TO START');
-  const n = Math.max(1, Math.min(3, Math.ceil(INTRO_S - (stateT - countFrom))));
-  return session!.i === 0 ? `GO IN ${n} · ${cue('or press an arrow key', 'or press A', 'or tap')}` : `GO IN ${n}`;
+  return `GO IN ${Math.max(1, Math.min(3, Math.ceil(INTRO_S - (stateT - countFrom))))}`;
 }
 // HUD panels, the minimap (with its legend on a tall screen), and the bottom lines, each with the screen corner or
 // edge it grows from on a short screen (hud.ts); words over the map stay off them. Grown, the goal line at the bottom
@@ -1005,10 +1004,10 @@ window.addEventListener('resize', fit); fit();
 // ---------- test hooks (only in the test build) ----------
 if (TEST) {
   (window as any).__fog = {
-    // counting: the intro's countdown is on; stale: arrows held from the level before, not steering; data: the level
-    // data folder (sample/ without GRID data); alert and edge: the danger warning and the vignette's red as drawn in
-    // play; rawAlert: the warning danger() gives, drawn or not
-    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText(), words, route: shownRoute?.label ?? '', asking, offline: boardOffline, initials: initials.join(''), cursor: initPos, hint: initialsHint(), counting: countFrom !== null, stale: [...stale], data: dataDir, alert: run && state === 'play' ? shownWarning(run).alert : 0, edge: run && state === 'play' ? dangerEdge(run) : 0, rawAlert: run ? warningAt(run).alert : 0 }),
+    // counting: the intro's countdown is on; prompt: the intro's bottom line as drawn; stale: arrows held from the
+    // level before, not steering; data: the level data folder (sample/ without GRID data); alert and edge: the danger
+    // warning and the vignette's red as drawn in play; rawAlert: the warning danger() gives, drawn or not
+    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText(), words, route: shownRoute?.label ?? '', asking, offline: boardOffline, initials: initials.join(''), cursor: initPos, hint: initialsHint(), counting: countFrom !== null, prompt: state === 'intro' && run ? introPrompt() : '', stale: [...stale], data: dataDir, alert: run && state === 'play' ? shownWarning(run).alert : 0, edge: run && state === 'play' ? dangerEdge(run) : 0, rawAlert: run ? warningAt(run).alert : 0 }),
     // the result panel's box and lines, the gold path, and the start, the green route and the goal ring's left, right,
     // bottom and top points, and the route lines name tags keep off (segs), as drawn (1920x1080 canvas units)
     result: () => resultView && run?.outcome ? {
