@@ -6,13 +6,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import { PerspectiveCamera, Vector3 } from 'three';
 import {
   boardGeometry, simplify, sightRadius, groundCircleError, ribbon, cameraPose, screenPoint, distToSegment, bevelProfile,
-  blobBevel, fairTilt, circleOnScreen, lookAhead, WALL_H, BEVEL, BEVEL_H, SIMPLIFY, SLAB_FOV, FILM_TILT, FAIR_TILT_MIN,
+  blobBevel, fairTilt, circleOnScreen, lookAhead, runnerSpan, WALL_H, BEVEL, BEVEL_H, SIMPLIFY, SLAB_FOV, FILM_TILT, FAIR_TILT_MIN,
 } from '../web/src/slabgeo';
 import { smoothContours, Pt, Loop } from '../web/src/walls';
 import { drawnCells, narrowOpenings } from './gaps';
-import { RC, RT, WC } from '../web/src/engine';
+import { RC, RT, WC, SPEED } from '../web/src/engine';
 import { toScreen, W, H } from '../web/src/render';
-import { followCam } from '../web/src/guide';
+import { followCam, FOLLOW_SPAN } from '../web/src/guide';
 
 // as tests/walls.test.ts: 12 x 12 cells, floor below a 45° diagonal wall, a one-cell hole in the floor at (3, 4)
 // and a one-cell pocket of floor inside the wall at (10, 10)
@@ -311,5 +311,44 @@ describe("the film's play camera", () => {
   it('falls back to 30 degrees when nothing lower shows the sight whole', () => {
     const huge: [number, number, number] = [runner[0], runner[1], 20000];
     expect(fairTilt(runner, at, span, [huge])).toBe(FAIR_TILT_MIN);
+  });
+});
+
+// Task 24: the flat view's play camera shows what the slab's does, so one second of the light covers as many pixels in
+// both. Across the screen (east-west) nothing foreshortens, so that is where the two match; north-south the slab's
+// table recedes and the flat view cannot follow it.
+describe('the flat play camera matches the slab play camera', () => {
+  const runner: Pt = [6000, 4000];
+  // screen pixels between the runner and the point (dx, dy) map units from it: one second of the light at SPEED
+  function slabPx(span: number, tilt: number, dx: number, dy: number) {
+    const at = lookAhead(runner[0], runner[1], span), pose = cameraPose(at[0], at[1], span, tilt, 0, SLAB_FOV);
+    const a = screenPoint(pose, SLAB_FOV, runner[0], runner[1])!, b = screenPoint(pose, SLAB_FOV, runner[0] + dx, runner[1] + dy)!;
+    return Math.hypot(b[0] - a[0], b[1] - a[1]);
+  }
+  function flatPx(span: number, dx: number, dy: number) {
+    const c = { cx: runner[0], cy: runner[1], span };
+    const a = toScreen(c, runner[0], runner[1]), b = toScreen(c, runner[0] + dx, runner[1] + dy);
+    return Math.hypot(b[0] - a[0], b[1] - a[1]);
+  }
+
+  it('moves the light as far across the screen in one second in both views, at the film tilt and at 30 degrees', () => {
+    for (const span of [FOLLOW_SPAN, FOLLOW_SPAN * 0.85]) for (const tilt of [FILM_TILT, FAIR_TILT_MIN]) {
+      for (const dx of [SPEED, -SPEED]) expect(flatPx(runnerSpan(span, tilt), dx, 0)).toBeCloseTo(slabPx(span, tilt, dx, 0), 1);
+    }
+  });
+
+  it('is a little closer than the span at the point the slab aims at, never farther', () => {
+    const flat = runnerSpan(FOLLOW_SPAN);
+    expect(flat).toBeLessThan(FOLLOW_SPAN);
+    expect(flat).toBeGreaterThan(FOLLOW_SPAN * 0.9);
+    expect(runnerSpan(FOLLOW_SPAN, 0)).toBe(FOLLOW_SPAN);   // straight down: the runner is where it aims
+  });
+
+  it('the slab never moves the light farther in one second than the flat view, whichever way it goes', () => {
+    const flat = flatPx(runnerSpan(FOLLOW_SPAN), SPEED, 0);
+    for (let a = 0; a < 8; a++) {
+      const px = slabPx(FOLLOW_SPAN, FILM_TILT, SPEED * Math.cos(a * Math.PI / 4), SPEED * Math.sin(a * Math.PI / 4));
+      expect(px).toBeLessThanOrEqual(flat + 0.01);
+    }
   });
 });

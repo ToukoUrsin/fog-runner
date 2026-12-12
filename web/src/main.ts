@@ -2,7 +2,7 @@ import { LevelData, EventData, Run, Walk, FPS, RC, MAPN, GOALR, NEAR_POINTS, dow
 import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, drawMap, drawWorld, drawBump, drawClose, drawSlabOverlay, drawGoalArrow, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN } from './render';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, tagMin, HUD_SMALLEST } from './hud';
 import { Slab, createSlab, PUCK_H } from './slab';
-import { fairTilt, lookAhead, sightCircles, FAIR_TILT_MIN } from './slabgeo';
+import { fairTilt, lookAhead, runnerSpan, sightCircles, FAIR_TILT_MIN } from './slabgeo';
 import { sfx, unlock, startDrone, stopDrone } from './audio';
 import { Dir, PadInput, readPads } from './pad';
 import { Press, PressQueue, SeenPress, Chords, pressedOn, padPresses } from './presses';
@@ -218,7 +218,7 @@ function startLevel() {
   countFrom = session!.i === 0 ? 0 : null;
   stale.clear();
   if (session!.i > 0) for (const k of ALL_DIRS) if (rawHeld(k)) stale.add(k);
-  cam = introCam([run.x, run.y], run.L.goal, 0, playSpan(session!.i, 0));
+  cam = introCam([run.x, run.y], run.L.goal, 0, viewSpan(playSpan(session!.i, 0)));
   slabTilt = FAIR_TILT_MIN; slabLook = 0;
   acc = 0;
   go('intro');
@@ -500,8 +500,8 @@ function update(dt: number) {
   if (state === 'board' && stateT > IDLE_S) go('attract');
   // camera (guide.ts): the intro frames the runner and the goal, then eases into the follow camera play keeps
   // (level 1 opens closer and eases out to the usual span, playSpan)
-  if (state === 'intro') cam = introCam([run!.x, run!.y], run!.L.goal, stateT, playSpan(session!.i, 0));
-  if (state === 'play') cam = blendCam(cam, followCam(run!.x, run!.y, playSpan(session!.i, run!.t)), 1 - Math.pow(0.02, dt));
+  if (state === 'intro') cam = introCam([run!.x, run!.y], run!.L.goal, stateT, viewSpan(playSpan(session!.i, 0)));
+  if (state === 'play') cam = blendCam(cam, followCam(run!.x, run!.y, viewSpan(playSpan(session!.i, run!.t))), 1 - Math.pow(0.02, dt));
   if (state === 'play' && slab) easeSlabCam(run!, dt);
 }
 // A fan who walked off mid-run: the run ends as an unsigned run ends ("Not signed", then attract). Play has its own
@@ -521,6 +521,8 @@ function easeSlabCam(r: Run, dt: number) {
 // the play camera's aim: a little ahead of the runner-centred camera
 function slabAim() { return lookAhead(cam.cx, cam.cy, cam.span, slabLook); }
 const slabCam = (): Cam => { const [cx, cy] = slabAim(); return { cx, cy, span: cam.span }; };
+// the play camera's span in the view drawn: the flat view draws the light at the slab's size, so it moves as far on screen
+const viewSpan = (span: number) => (slab ? span : runnerSpan(span));
 
 // ---------- the route that existed ----------
 // after any run, the unseen route the level was shipped with, drawn whole; the label compares it with the run

@@ -284,6 +284,13 @@ const RING_POINTS = 16;
 // the point the play camera aims at for a runner-centred camera (cx, cy, span); k: how far into the look-ahead (0..1)
 export function lookAhead(cx: number, cy: number, span: number, k = 1): Pt { return [cx, cy + LOOK_AHEAD * span * k]; }
 
+// the 2D camera span that draws the runner at the size this play camera (`span`, tilted `tilt`, aimed ahead) draws it
+// across the screen, where nothing foreshortens: the runner is nearer the camera than the point it aims at. The flat
+// view plays at this span, so the light moves as far on the screen in both views.
+export function runnerSpan(span: number, tilt = FILM_TILT): number {
+  return span * (1 - 2 * Math.tan(SLAB_FOV * Math.PI / 360) * LOOK_AHEAD * Math.sin(tilt));
+}
+
 // the steepest tilt from FILM_TILT up to FAIR_TILT_MIN at which a camera aimed at `at` with `span` shows every sight
 // circle ([x, y, radius]) near the runner whole; FAIR_TILT_MIN when none does
 export function fairTilt(runner: Pt, at: Pt, span: number, sights: [number, number, number][]): number {
