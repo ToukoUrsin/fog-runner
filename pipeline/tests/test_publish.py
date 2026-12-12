@@ -49,7 +49,8 @@ def test_index_refresh_adds_the_daily_fields_and_keeps_the_rest(tmp_path):
     (tmp_path / 'index.json').write_text(json.dumps(old))
     publish.refresh_index(str(tmp_path))
     index = json.loads((tmp_path / 'index.json').read_text())
-    assert index['levels'] == [dict(id='easy', tier=1, title='t', casual=0.62, arrival=10.0, route_min_gap_8s=None, close_median=150)]
+    assert index['levels'] == [dict(id='easy', tier=1, title='t', casual=0.62, arrival=10.0, route_min_gap_8s=None, close_median=150,
+                                    start_gap_5s=None)]
     assert (index['featured'], index['attract']) == ('g5', 'g5')
 
 def route_level(players, towers=()):
@@ -69,6 +70,21 @@ def test_route_min_gap_is_the_closest_sight_edge_in_the_first_8_s():
     # only the first 8 s count: the route is at x 7415 by then, far from an enemy at x 12000
     assert publish.route_min_gap(route_level([standing(12000, 5000)])) == round(12000 - 7415 - 1150)
     assert publish.route_min_gap(dict(start=[0, 0], oracle_path=None, players=[], towers=[])) is None
+
+def walking_to(x0, x1, y):
+    """An enemy walking from (x0, y) at 0 s to (x1, y) at 10 s."""
+    return dict(name='p', team='enemy', fan=False, samples=[[0.0, x0, y], [10.0, x1, y]], alive=[])
+
+def test_start_gap_is_the_closest_sight_edge_to_the_start_standing_still_for_5_s():
+    # standing: 1400 units away, 250 outside its sight; the route does not count
+    assert publish.start_gap(route_level([standing(5000, 6400)])) == 250
+    # walking toward the start, 100 units a second: by 5 s it is 2500 away, 1350 outside its sight
+    assert publish.start_gap(route_level([walking_to(8000, 7000, 5000)])) == 1350
+    # an enemy tower counts until it falls; an ally does not
+    assert publish.start_gap(route_level([standing(5000, 5100, team='fan')], [dict(x=5000, y=6500, team='enemy', falls=None)])) == 400
+    assert publish.start_gap(route_level([], [dict(x=5000, y=5100, team='enemy', falls=-1.0)])) is None
+    # a summary without its start has none
+    assert publish.start_gap(summary('easy', 0.7)) is None
 
 def opener(lid, casual=0.7, hold=0.0, close=150, enemy_y=6400, arrival=10.0, early=0.0, start=1000):
     """A rookie level whose route passes enemy_y - 6150 units from an enemy's sight in its first 8 s (250 by default)."""

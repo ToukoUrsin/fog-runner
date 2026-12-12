@@ -7,12 +7,24 @@ export const LEVELS_PER_RUN = 3;
 
 // casual: the casual bot's win rate; arrival: seconds the proven route takes; route_min_gap_8s: the smallest gap
 // between the proven route and any sight edge in its first 8 s, map units; close_median: the median closest call of
-// the casual bot's wins, map units (all from pipeline/publish.py)
+// the casual bot's wins, map units; start_gap_5s: the smallest gap between the start point, standing still, and any
+// sight edge in the first 5 s, map units (engine.ts startGap) (all from pipeline/publish.py)
 export type DailyEntry = {
   id: string; tier: number; casual?: number; arrival?: number; route_min_gap_8s?: number | null; close_median?: number | null;
+  start_gap_5s?: number | null;
 };
 
-// level 1 is always quick: a proven route this fast and a casual bot this lucky. While fewer than OPENERS_MIN levels
+// Task 28: level 1 is fair to a first-timer: the casual bot wins it at least FAIR_CASUAL of the time and a fan who
+// stands still on its start stays at least START_GAP_MIN outside every sight for its first 5 s. When the index has such
+// levels, level 1 is drawn only from them; an index without start_gap_5s falls back to the openers below.
+export const FAIR_CASUAL = 0.6;
+export const START_GAP_MIN = 400;
+
+export function isFairStart(l: DailyEntry) {
+  return (l.casual ?? 0) >= FAIR_CASUAL && l.start_gap_5s != null && l.start_gap_5s >= START_GAP_MIN;
+}
+
+// without fair starts, level 1 is quick: a proven route this fast and a casual bot this lucky. While fewer than OPENERS_MIN levels
 // are openers, the arrival limit relaxes a second at a time up to QUICK_ARRIVAL_MAX_S (publish.py opener_arrival)
 export const QUICK_ARRIVAL_S = 20;
 export const QUICK_ARRIVAL_MAX_S = 24;
@@ -49,16 +61,23 @@ export function openerArrival(levels: DailyEntry[]): number {
   return a;
 }
 
-// the quick rookie levels with a near miss (else the quick ones, else every rookie level, for an index without the
-// fields; else every level) in a fixed shuffled order, one step a day: the same on every machine, never the same level
-// two days running while the pool has two or more. Rookie only, so level 1 can never be the day's tier-2 level as well.
+// the rookie levels with a fair start (else, for an index without start_gap_5s, the quick ones with a near miss, else
+// the quick ones, else every rookie level; else every level) in a fixed shuffled order, one step a day: the same on
+// every machine, never the same level two days running while the pool has two or more. Rookie only, so level 1 can
+// never be the day's tier-2 level as well.
 function firstLevel(levels: DailyEntry[], day: string): string {
-  const rookie = levels.filter(l => l.tier === 1), limit = openerArrival(levels);
-  const quick = rookie.filter(l => isQuick(l, limit)), near = quick.filter(l => isOpener(l, limit));
-  const pool = (near.length ? near : quick.length ? quick : rookie.length ? rookie : levels).map(l => l.id);
+  const pool = firstPool(levels).map(l => l.id);
   pool.sort((a, b) => daySeed(a) - daySeed(b) || (a < b ? -1 : 1));
   const n = dayNumber(day) % pool.length;
   return pool[n < 0 ? n + pool.length : n];
+}
+
+export function firstPool(levels: DailyEntry[]): DailyEntry[] {
+  const rookie = levels.filter(l => l.tier === 1), fair = rookie.filter(isFairStart);
+  if (fair.length) return fair;
+  const limit = openerArrival(levels);
+  const quick = rookie.filter(l => isQuick(l, limit)), near = quick.filter(l => isOpener(l, limit));
+  return near.length ? near : quick.length ? quick : rookie.length ? rookie : levels;
 }
 
 export function pickLevels(levels: DailyEntry[], featured: string | null, day: string): string[] {

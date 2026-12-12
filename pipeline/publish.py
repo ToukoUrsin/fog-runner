@@ -110,14 +110,28 @@ def openers_by_hold(spare, chosen, arrival):
 def daily_fields(L):
     """What the game's daily pick (web/src/daily.ts) reads to open each day on a quick level."""
     return dict(casual=L['stats']['casual']['rate'], arrival=round(L['stats']['oracle']['arrival_s'], 3),
-                route_min_gap_8s=route_min_gap(L), close_median=L['stats']['casual']['close_median'])
+                route_min_gap_8s=route_min_gap(L), close_median=L['stats']['casual']['close_median'],
+                start_gap_5s=start_gap(L))
 
 def route_min_gap(L, secs=8.0):
     """The smallest gap, in map units, between the proven route (oracle_path replayed) and any enemy's or standing enemy
     tower's sight edge in the route's first secs seconds; None without a route."""
     if not L.get('oracle_path'):
         return None
-    P = lib.replay(L['start'], L['oracle_path'])[:int(round(secs * lib.FPS)) + 1]
+    return path_gap(L, lib.replay(L['start'], L['oracle_path'])[:int(round(secs * lib.FPS)) + 1])
+
+def start_gap(L, secs=5.0):
+    """The smallest gap, in map units, between the start point, standing still, and any enemy's or standing enemy
+    tower's sight edge in the first secs seconds (Task 28: level 1 of a session needs at least 400, web/src/daily.ts
+    START_GAP_MIN); None with nothing to see it, or for a summary without its start (refresh_index fills it in from the
+    level file). web/src/engine.ts startGap is the twin."""
+    if L.get('start') is None:
+        return None
+    return path_gap(L, np.tile(np.array(L['start'], float), (int(round(secs * lib.FPS)) + 1, 1)))
+
+def path_gap(L, P):
+    """The smallest gap between P (one point per engine frame from the level's start) and any living enemy's or
+    standing enemy tower's sight edge, rounded map units; None with nothing to see it."""
     t = np.arange(len(P)) / lib.FPS
     gaps = [np.inf]
     for p in L['players']:

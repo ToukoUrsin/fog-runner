@@ -1,13 +1,14 @@
-// The daily pick (web/src/daily.ts): level 1 is always a quick level, never the same two days running; level 2 is
-// drawn from the date as before; the featured moment stays third. The same file runs in the game, the server and
-// scripts/runlength.mjs, so one pick here is the pick everywhere.
+// The daily pick (web/src/daily.ts): level 1 is a level with a fair start (else, for an older index, a quick level),
+// never the same two days running; level 2 is drawn from the date as before; the featured moment stays third. The same
+// file runs in the game, the server and scripts/runlength.mjs, so one pick here is the pick everywhere.
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  pickLevels, isQuick, isOpener, openerArrival, QUICK_ARRIVAL_S, QUICK_ARRIVAL_MAX_S, QUICK_CASUAL, OPENERS_MIN, OPENERS_FLOOR, NEAR_GAP, NEAR_CLOSE,
-  DailyEntry,
+  pickLevels, isQuick, isOpener, openerArrival, isFairStart, firstPool, QUICK_ARRIVAL_S, QUICK_ARRIVAL_MAX_S, QUICK_CASUAL,
+  OPENERS_MIN, NEAR_GAP, NEAR_CLOSE, FAIR_CASUAL, START_GAP_MIN, DailyEntry,
 } from '../web/src/daily';
+import { startGap, LevelData } from '../web/src/engine';
 
 const DATA = path.join(__dirname, '..', 'web', 'public', 'data');
 const hasIndex = fs.existsSync(path.join(DATA, 'index.json'));
@@ -141,27 +142,71 @@ describe('the first level has a near miss', () => {
   });
 });
 
+// Task 28: level 1 is fair to a first-timer: casual rate at least FAIR_CASUAL and the start at least START_GAP_MIN
+// outside every sight for its first 5 s. Those levels, when the index has any, are the only level-1 pool.
+const fair = (id: string, casual = 0.7, start_gap_5s: number | null = 1000, tier = 1): DailyEntry =>
+  ({ id, tier, casual, arrival: 40, route_min_gap_8s: 3000, close_median: 300, start_gap_5s });
+
+describe('the first level has a fair start', () => {
+  const levels: DailyEntry[] = [
+    fair('fair-a'), fair('fair-b', FAIR_CASUAL, START_GAP_MIN), fair('fair-c', 0.9, 5000),
+    fair('lucky-rim', 0.8, START_GAP_MIN - 1), fair('hard-start', FAIR_CASUAL - 0.01), fair('unmeasured', 0.8, null),
+    { id: 'quick-opener', tier: 1, casual: 0.7, arrival: 9, route_min_gap_8s: 100, close_median: 100, start_gap_5s: 120 },
+    fair('fair-pro', 0.65, 3000, 2), fair('pro', 0.4, 3000, 2), fair('hard', 0.2, 3000, 3),
+  ];
+  const dates = days('2026-12-11', 60);
+
+  it('calls a start fair only at both limits or beyond', () => {
+    expect(levels.filter(isFairStart).map(l => l.id)).toEqual(['fair-a', 'fair-b', 'fair-c', 'fair-pro']);
+  });
+
+  it('draws level 1 only from the fair rookie levels, every one of them, never the same two days running', () => {
+    const firsts = dates.map(d => pickLevels(levels, 'feat', d)[0]);
+    expect(new Set(firsts)).toEqual(new Set(['fair-a', 'fair-b', 'fair-c']));
+    for (let i = 1; i < firsts.length; i++) expect(firsts[i], dates[i]).not.toBe(firsts[i - 1]);
+  });
+
+  it('keeps the featured level third and the second level as it was', () => {
+    for (const d of dates) {
+      const [, second, third] = pickLevels(levels, 'feat', d);
+      expect(second).toBe(tier2Before(levels, d));
+      expect(third).toBe('feat');
+    }
+  });
+
+  it('falls back to the openers when no level has a fair start', () => {
+    const none = levels.map(l => ({ ...l, start_gap_5s: null }));
+    expect(firstPool(none).map(l => l.id)).toEqual(['quick-opener']);
+  });
+});
+
+type Index = { levels: DailyEntry[]; featured: string | null };
+const readIndex = () => JSON.parse(fs.readFileSync(path.join(DATA, 'index.json'), 'utf8')) as Index;
+const readLevel = (id: string) => JSON.parse(fs.readFileSync(path.join(DATA, 'levels', `${id}.json`), 'utf8')) as LevelData;
+
 describe('the daily pick on the shipped index', () => {
   if (!hasIndex) it.skip('needs the GRID-derived level data in web/public/data (pipeline/run_data.sh)', () => {});
-  else it('opens 60 consecutive days on a quick level, never the same one two days running', () => {
-    const ix = JSON.parse(fs.readFileSync(path.join(DATA, 'index.json'), 'utf8')) as { levels: DailyEntry[]; featured: string | null };
-    expect(ix.levels.some(l => l.arrival !== undefined), 'index.json has no arrival field: cd pipeline && python3 publish.py --index').toBe(true);
-    expectQuickFirstLevels(ix.levels, ix.featured, days('2026-12-11', 60));
-  });
-  if (hasIndex) it('every first level of 60 days meets all limits, the near miss included, from at least OPENERS_FLOOR openers', () => {
-    const ix = JSON.parse(fs.readFileSync(path.join(DATA, 'index.json'), 'utf8')) as { levels: DailyEntry[]; featured: string | null };
-    expect(ix.levels.some(l => l.close_median !== undefined), 'index.json has no close_median field: cd pipeline && python3 rebot.py && python3 publish.py --chase').toBe(true);
-    const limit = openerArrival(ix.levels);
-    expect(limit).toBeLessThanOrEqual(QUICK_ARRIVAL_MAX_S);
-    expect(ix.levels.filter(l => l.tier === 1 && isOpener(l, limit)).length).toBeGreaterThanOrEqual(OPENERS_FLOOR);
-    const byId = new Map(ix.levels.map(l => [l.id, l]));
-    for (const d of days('2026-12-11', 60)) {
-      const l = byId.get(pickLevels(ix.levels, ix.featured, d)[0])!;
-      expect(l.tier, `${d} ${l.id}`).toBe(1);
-      expect(isOpener(l, limit), `${d} ${l.id}`).toBe(true);
-      expect(l.arrival, `${d} ${l.id}`).toBeLessThanOrEqual(limit);
-      expect(l.route_min_gap_8s, `${d} ${l.id}`).toBeLessThanOrEqual(NEAR_GAP);
-      expect(l.close_median, `${d} ${l.id}`).toBeLessThanOrEqual(NEAR_CLOSE);
+  else it('index start gaps are the engine\'s own (startGap over 5 s, standing on the start)', () => {
+    const ix = readIndex();
+    expect(ix.levels.every(l => l.start_gap_5s !== undefined), 'index.json has no start_gap_5s field: cd pipeline && python3 publish.py --index').toBe(true);
+    for (const l of ix.levels) {
+      const g = startGap(readLevel(l.id), 5);
+      if (l.start_gap_5s === null) expect(g, l.id).toBe(Infinity);
+      else expect(Math.abs(g - l.start_gap_5s!), l.id).toBeLessThanOrEqual(1);
     }
+  });
+  if (hasIndex) it('opens 60 consecutive days on a fair start, never the same level two days running, the featured level third', () => {
+    const ix = readIndex();
+    const byId = new Map(ix.levels.map(l => [l.id, l]));
+    const picks = days('2026-12-11', 60).map(d => pickLevels(ix.levels, ix.featured, d));
+    expect(firstPool(ix.levels).length).toBeGreaterThanOrEqual(2);
+    picks.forEach(([first, , third], i) => {
+      const l = byId.get(first)!;
+      expect(isFairStart(l), first).toBe(true);
+      expect(l.casual!, first).toBeGreaterThanOrEqual(FAIR_CASUAL);
+      expect(startGap(readLevel(first), 5), first).toBeGreaterThanOrEqual(START_GAP_MIN);
+      if (ix.featured) expect(third).toBe(ix.featured);
+      if (i > 0) expect(first).not.toBe(picks[i - 1][0]);
+    });
   });
 });

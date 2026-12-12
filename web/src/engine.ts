@@ -387,6 +387,31 @@ function reachIn(tr: Track, t: number, x: number, y: number): number | null {
   }
   return null;
 }
+// Where an enemy is heading (display only): its real path from t to HEADING_S s later, one point per engine frame, from
+// the same Track positions the rules use. It ends early where the enemy dies or blinks (recall, flash), so it never
+// draws a line across the map; empty when the enemy is not alive at t.
+export const HEADING_S = 1.0;
+export function headingTail(tr: Track, t: number): Vec[] {
+  const out: Vec[] = [];
+  for (let k = 0; k <= Math.round(HEADING_S * FPS); k++) {
+    const s = t + k / FPS;
+    if (!tr.isAlive(s)) break;
+    const p = tr.at(s), last = out[out.length - 1];
+    if (Number.isNaN(p[0]) || (last && Math.hypot(p[0] - last[0], p[1] - last[1]) > SNAP / FPS)) break;
+    out.push(p);
+  }
+  return out;
+}
+// The smallest gap, map units, from the start point to any living enemy player's or standing enemy tower's sight edge
+// over the first secs s of play, standing still (negative inside); Infinity with nothing to see it. The twin of
+// pipeline/publish.py start_gap, which writes it to the index as start_gap_5s for the daily pick.
+export function startGap(L: LevelData, secs: number): number {
+  let g = Infinity;
+  for (let k = 0; k <= Math.round(secs * FPS); k++) {
+    for (const th of danger(L, k / FPS, L.start[0], L.start[1])) g = Math.min(g, th.gap);
+  }
+  return g;
+}
 export const warns = (th: Threat) => th.gap <= WARN_GAP || th.reachIn !== null;
 export function alertLevel(threats: Threat[]): Alert {
   if (threats.some(th => th.gap < WARN_CLOSE)) return 2;
