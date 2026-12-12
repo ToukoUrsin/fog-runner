@@ -56,18 +56,21 @@ test('the slab view renders: a lit board, and the runner brighter than the stone
   expect(errors).toEqual([]);
 });
 
-test('the slab view draws the runner at least 28 px across at 1080p, with YOU above it', async ({ page }) => {
+test('the slab view draws the runner at least 28 px across at 1080p, with YOU next to it', async ({ page }) => {
   await playOnFilmClock(page);
   const across = await page.evaluate(runnerBlob);
   const you = await page.evaluate(() => {
     const f = (window as any).__fog, r = f.run();
     const w = f.labels().words.find((w: any) => w.s === 'YOU');
-    return w ? { bottom: w.box[3], light: f.project(r.x, r.y, 60)[1] } : null;
+    return w ? { box: w.box as number[], light: f.project(r.x, r.y, 60) as number[] } : null;
   });
   await page.screenshot({ path: test.info().outputPath('slab-runner.png') });
   expect(across, "the runner's bright blob, px across at 1080p").toBeGreaterThanOrEqual(28);
   expect(you, 'YOU drawn').not.toBeNull();
-  expect(you!.bottom, 'YOU above the light').toBeLessThan(you!.light);
+  // above the light when that spot is free, else below or beside it (labels.ts placeYou): never on it, always near it
+  const [x0, y0, x1, y1] = you!.box, [lx, ly] = you!.light;
+  expect(lx >= x0 && lx <= x1 && ly >= y0 && ly <= y1, 'YOU not on the light').toBe(false);
+  expect(Math.hypot(Math.max(x0 - lx, 0, lx - x1), Math.max(y0 - ly, 0, ly - y1)), 'YOU within 150 px of the light').toBeLessThanOrEqual(150);
 });
 
 test("the slab view draws a dome's ground circle within one cell of the engine radius", async ({ page }) => {
