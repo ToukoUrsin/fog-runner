@@ -13,7 +13,8 @@ const EDC = [4, 3, 2];
 
 async function st(page: Page) { return page.evaluate(() => (window as any).__fog.state()); }
 async function waitState(page: Page, s: string, ms = 120000) {
-  await page.waitForFunction(x => (window as any).__fog?.state().state === x, s, { timeout: ms });
+  // polled every 100 ms, not on animation frames: a long run at 30x on a loaded machine can starve the page's frames
+  await page.waitForFunction(x => (window as any).__fog?.state().state === x, s, { timeout: ms, polling: 100 });
 }
 async function tap(page: Page, key = 'ArrowRight') { await page.keyboard.down(key); await page.keyboard.up(key); }
 // presses within 150 ms of another are one chord (presses.ts CHORD_MS): a new press waits this long

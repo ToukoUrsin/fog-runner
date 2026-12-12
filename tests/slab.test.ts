@@ -10,7 +10,7 @@ import {
 } from '../web/src/slabgeo';
 import { smoothContours, Pt, Loop } from '../web/src/walls';
 import { drawnCells, narrowOpenings } from './gaps';
-import { RC, RT, WC, SPEED } from '../web/src/engine';
+import { RC, RT, WC, SPEED, MAPN } from '../web/src/engine';
 import { toScreen, W, H } from '../web/src/render';
 import { followCam, FOLLOW_SPAN } from '../web/src/guide';
 
@@ -296,7 +296,7 @@ describe("the film's play camera", () => {
   // at the map's edge the follow camera stops following, so the runner is far from the screen's middle and a sight
   // beyond them can leave the low camera's view
   it('rises just enough to keep a nearby sight whole on the screen, never above 30 degrees', () => {
-    const edge: Pt = [600, 4000], c = followCam(edge[0], edge[1], span), aim = lookAhead(c.cx, c.cy, span);
+    const edge: Pt = [600, 4000], c = followCam(edge[0], edge[1], span, false), aim = lookAhead(c.cx, c.cy, span);
     expect(c.cx).toBeGreaterThan(edge[0] + 3000);
     const beyond: [number, number, number] = [edge[0] - 2000, edge[1] - 400, RC];
     expect(circleOnScreen(cameraPose(aim[0], aim[1], span, FILM_TILT, 0, SLAB_FOV), beyond)).toBe(false);
@@ -306,6 +306,15 @@ describe("the film's play camera", () => {
     expect(circleOnScreen(cameraPose(aim[0], aim[1], span, tilt, 0, SLAB_FOV), beyond)).toBe(true);
     // one 5 degree step lower would cut it
     expect(circleOnScreen(cameraPose(aim[0], aim[1], span, tilt + 5 * Math.PI / 180, 0, SLAB_FOV), beyond)).toBe(false);
+  });
+
+  it('keeps the runner on the screen anywhere on the map, edges and corners included', () => {
+    for (let x = 0; x <= MAPN; x += 250) for (let y = 0; y <= MAPN; y += 250) {
+      const c = followCam(x, y, span, false), a = lookAhead(c.cx, c.cy, span);
+      const p = screenPoint(cameraPose(a[0], a[1], span, FILM_TILT, 0, SLAB_FOV), SLAB_FOV, x, y)!;
+      expect(p[0]).toBeGreaterThan(0); expect(p[0]).toBeLessThan(W);
+      expect(p[1]).toBeGreaterThan(0); expect(p[1]).toBeLessThan(H);
+    }
   });
 
   it('falls back to 30 degrees when nothing lower shows the sight whole', () => {

@@ -13,7 +13,8 @@ const SPEED = +(process.env.SOAK_SPEED || 30);
 
 async function st(page: Page) { return page.evaluate(() => (window as any).__fog.state()); }
 async function waitState(page: Page, s: string, ms = 120000) {
-  await page.waitForFunction(x => (window as any).__fog?.state().state === x, s, { timeout: ms });
+  // polled every 100 ms, not on animation frames: a long run at 30x on a loaded machine can starve the page's frames
+  await page.waitForFunction(x => (window as any).__fog?.state().state === x, s, { timeout: ms, polling: 100 });
 }
 async function tap(page: Page, key = 'ArrowRight') { await page.keyboard.down(key); await page.keyboard.up(key); }
 // presses within 150 ms of another are one chord (presses.ts CHORD_MS): a new press waits this long
@@ -1202,7 +1203,7 @@ test.describe('phone landscape', () => {
     }));
     if (screen === 'play') {
       for (const w of words) for (const b of hud) expect(overlap(w.box, b), `"${w.s}" on the HUD`).toBe(false);
-      expect(hud[0][2], 'the level panel is larger than on the booth screen').toBeGreaterThan(668);
+      expect(hud[0][2], 'the level panel is larger than on the booth screen').toBeGreaterThan(418);
     }
   }
 
@@ -1300,6 +1301,108 @@ for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
   });
 }
 
+// Task 26.1: every intro card shows the runner and the goal together. On each daily level of today and the next 7
+// days (the featured level among them), on its first frame and 1.5 s in: the runner and the goal ring's points are on
+// the screen and off the card's text band and prompt, and the goal's name is drawn inside the screen, clear of both.
+// Run by both projects ("slab view" in the title): the flat view, and the slab view at the lite tier.
+for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
+  test.describe(`intro cards at ${width}x${height}`, () => {
+    test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+    test.use({ viewport: { width, height } });
+    const inBox = ([x, y]: number[], b: number[]) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3];
+    const overlap = (a: number[], b: number[]) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+
+    test('frame the runner and the goal with its name, clear of the card text, in the flat and the slab view', async ({ page }) => {
+      test.setTimeout(600000);
+      await page.goto('/');
+      await waitState(page, 'attract', 30000);
+      await page.evaluate(() => (window as any).__fog.lite());
+      const days = Array.from({ length: 8 }, (_, k) => new Date(Date.now() + k * 86400000).toISOString().slice(0, 10));
+      const ids: string[] = await page.evaluate(days => {
+        const f = (window as any).__fog;
+        return [...new Set(days.flatMap((d: string) => f.levels(d) as string[]))];
+      }, days);
+      expect(ids.length).toBeGreaterThanOrEqual(3);
+      for (const id of ids) {
+        const shots = await page.evaluate(async id => {
+          const f = (window as any).__fog, out: any[] = [];
+          f.manual(true);
+          await f.playFirst(id);
+          for (const n of [0, 90]) {   // the first frame, then 1.5 s in (before the ease to the follow camera)
+            f.tick(n);
+            out.push({ t: f.state().stateT, intro: f.intro(), words: f.labels().words });
+          }
+          return out;
+        }, id);
+        for (const s of shots) {
+          const at = `${id} at ${s.t.toFixed(1)} s`;
+          expect(s.intro, `${at}: on the intro card`).not.toBeNull();
+          const { runner, ring, goal, band, prompt } = s.intro;
+          for (const [what, p] of [['the runner', runner], ...ring.map((q: number[], i: number) => [`ring point ${i}`, q])]) {
+            expect(inBox(p, [0, 0, 1920, 1080]), `${at}: ${what} on the screen`).toBe(true);
+            expect(inBox(p, band) || inBox(p, prompt), `${at}: ${what} under the card's text`).toBe(false);
+          }
+          const name = s.words.find((w: any) => w.s === goal);
+          expect(name, `${at}: "${goal}" drawn`).toBeTruthy();
+          expect(inBox([name.box[0], name.box[1]], [0, 0, 1920, 1080]) && inBox([name.box[2], name.box[3]], [0, 0, 1920, 1080]), `${at}: "${goal}" on the screen`).toBe(true);
+          expect(overlap(name.box, band) || overlap(name.box, prompt), `${at}: "${goal}" under the card's text`).toBe(false);
+        }
+        await page.evaluate(() => { const f = (window as any).__fog; f.manual(false); });
+        await operatorCombo(page);
+        await waitState(page, 'attract', 5000);
+      }
+    });
+  });
+}
+
+// Task 26.4: no black strip. On today's level 1 at 1280x720 and on a phone held sideways, through the first 5 s of
+// play (nobody steering), every column of the canvas has a pixel brighter than the dark off-map fill (COL.bg #03050a
+// under the vignette); at 1280x720 the level panel takes at most 22% of the screen's width.
+for (const [width, height] of [[1280, 720], [844, 390]]) {
+  test.describe(`the map fills the screen at ${width}x${height}`, () => {
+    test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+    test.use({ viewport: { width, height } });
+
+    test('no screen column is all black on level 1', async ({ page }, info) => {
+      await page.goto('/');
+      await waitState(page, 'attract', 30000);
+      await page.evaluate(async () => {
+        const f = (window as any).__fog;
+        f.manual(true);
+        await f.playFirst(f.levels()[0]);
+        f.tick(200);   // level 1's intro counts down by itself and eases into the play camera: 3.3 s
+      });
+      expect((await st(page)).state).toBe('play');
+      for (let s = 0; s <= 5; s++) {
+        const dark = await page.evaluate(s => {
+          // one second on (a draw only at 0 s), read in the same task as the draw: the slab canvas under the 2D canvas,
+          // as the screen shows them
+          const state = (window as any).__fog.tick(s ? 60 : 0);
+          const c = document.getElementById('c') as HTMLCanvasElement, slab = document.getElementById('slab') as HTMLCanvasElement | null;
+          const copy = document.createElement('canvas'); copy.width = c.width; copy.height = c.height;
+          const g = copy.getContext('2d')!;
+          if ((window as any).__fog.slab() && slab) g.drawImage(slab, 0, 0, c.width, c.height);
+          g.drawImage(c, 0, 0);
+          const { data, width: w, height: h } = g.getImageData(0, 0, c.width, c.height);
+          const lit = new Uint8Array(w);
+          for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+            const i = (y * w + x) * 4;
+            if (Math.max(data[i], data[i + 1], data[i + 2]) > 16) lit[x] = 1;
+          }
+          return { black: lit.reduce((n, v) => n + (v ? 0 : 1), 0), w, state };
+        }, s);
+        if (dark.state !== 'play') break;
+        if (dark.black) await page.screenshot({ path: info.outputPath(`black-${s}s.png`) });
+        expect(dark.black, `${s} s into play: all-black columns of ${dark.w}`).toBe(0);
+      }
+      if (width === 1280) {
+        const hud = await page.evaluate(() => (window as any).__fog.labels().hud);
+        expect(hud[0][2] / 1920, 'the level panel, share of the screen width').toBeLessThanOrEqual(0.22);
+      }
+    });
+  });
+}
+
 // the runner reads from two metres: its bright blob (the slab under the 2D canvas, both composited as on the screen)
 // is at least 28 px across at 1080p. The slab view's check is in slab.spec.ts.
 test.describe('the runner on the screen', () => {
@@ -1335,5 +1438,19 @@ test.describe('portrait phone', () => {
     await page.goto('/');
     await expect(page.locator('#turn')).toBeVisible();
     await expect(page.locator('#turn')).toHaveText('Turn your phone sideways');
+    await expect(page.locator('#widen')).toBeHidden();
+  });
+});
+
+// Task 26.5: a desktop window taller than it is wide gets the same card, worded for a window
+test.describe('narrow desktop window', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+  test('asks to make the window wider, and not in a landscape window', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('#widen')).toBeVisible();
+    await expect(page.locator('#widen')).toHaveText('Make this window wider than it is tall');
+    await expect(page.locator('#turn')).toBeHidden();
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await expect(page.locator('#widen')).toBeHidden();
   });
 });

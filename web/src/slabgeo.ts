@@ -269,6 +269,30 @@ const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const unit = (a: V3): V3 => { const l = Math.hypot(...a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 
+// The slab's intro (Task 26.1): the camera `c` aimed straight at its centre and tilted `tilt`, moved and widened until
+// every point (standing z high) is inside `box` on the screen. Each step puts the points' screen box's centre on the
+// box's centre, and widens the span by FRAME_GROW while the points do not fit (and at every step after FRAME_CALM, so
+// a perspective that keeps the centring short of the box still ends inside it).
+const FRAME_GROW = 1.06, FRAME_STEPS = 80, FRAME_CALM = 20;
+export function slabFrame(c: { cx: number; cy: number; span: number }, pts: Pt[], box: Box, tilt: number, z = 0) {
+  let cam = c;
+  for (let i = 0; i < FRAME_STEPS; i++) {
+    const pose = cameraPose(cam.cx, cam.cy, cam.span, tilt, 0, SLAB_FOV);
+    const on = pts.map(p => screenPoint(pose, SLAB_FOV, p[0], p[1], z));
+    if (on.some(p => !p)) { cam = { ...cam, span: cam.span * FRAME_GROW }; continue; }
+    const [x0, y0, x1, y1] = bbox(on as Pt[]);
+    if (boxInside([x0, y0, x1, y1], box)) return cam;
+    const fits = x1 - x0 <= box[2] - box[0] && y1 - y0 <= box[3] - box[1];
+    const s = H / cam.span;
+    cam = {
+      cx: cam.cx - ((box[0] + box[2]) / 2 - (x0 + x1) / 2) / s,
+      cy: cam.cy + ((box[1] + box[3]) / 2 - (y0 + y1) / 2) / s,
+      span: fits && i < FRAME_CALM ? cam.span : cam.span * FRAME_GROW,
+    };
+  }
+  return cam;
+}
+
 // ---------- the film's play camera ----------
 // Low over the table as in the film (35° above it), looking a little ahead (north) of the runner. Play stays fair:
 // every sight whose edge is within FAIR_REACH of the runner is kept whole on the screen, by raising the camera toward

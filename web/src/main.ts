@@ -1,8 +1,8 @@
 import { LevelData, EventData, Run, Walk, FPS, RC, MAPN, GOALR, NEAR_POINTS, downhill, wayPath, danger, alertLevel } from './engine';
-import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, drawMap, drawWorld, drawBump, drawClose, drawSlabOverlay, drawGoalArrow, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN } from './render';
+import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, RUNNER_Z, drawMap, drawWorld, drawBump, drawClose, drawSlabOverlay, drawGoalArrow, arrowFootprint, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN } from './render';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, tagMin, HUD_SMALLEST } from './hud';
 import { Slab, createSlab, PUCK_H } from './slab';
-import { fairTilt, lookAhead, runnerSpan, sightCircles, FAIR_TILT_MIN } from './slabgeo';
+import { fairTilt, lookAhead, runnerSpan, sightCircles, slabFrame, FAIR_TILT_MIN } from './slabgeo';
 import { sfx, unlock, startDrone, stopDrone } from './audio';
 import { Dir, PadInput, readPads } from './pad';
 import { Press, PressQueue, SeenPress, Chords, pressedOn, padPresses } from './presses';
@@ -15,7 +15,7 @@ import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, merg
 import { cacheForOffline } from './offline';
 import { lesson, clockAt, whoLine } from './lesson';
 import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
-import { introCam, followCam, blendCam, playSpan, edgeArrow, vignetteStrength, warningsOn } from './guide';
+import { introCam, frameAll, introPoints, followCam, blendCam, playSpan, edgeArrow, clearOfSight, Circle, vignetteStrength, warningsOn, FRAME_BOX } from './guide';
 import { INTRO_S, WALK_OFF_S, INITIALS_DEAF_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
 
 type IndexEntry = DailyEntry & { title: string };
@@ -218,11 +218,23 @@ function startLevel() {
   countFrom = session!.i === 0 ? 0 : null;
   stale.clear();
   if (session!.i > 0) for (const k of ALL_DIRS) if (rawHeld(k)) stale.add(k);
-  cam = introCam([run.x, run.y], run.L.goal, 0, viewSpan(playSpan(session!.i, 0)));
+  introFrame = frameIntro(run);
+  cam = introCam([run.x, run.y], run.L.goal, 0, viewSpan(playSpan(session!.i, 0)), introFrame);
   slabTilt = FAIR_TILT_MIN; slabLook = 0;
   acc = 0;
   go('intro');
 }
+// The intro card shows the runner and the goal together (Task 26.1): its camera frames both, the goal's whole ring
+// in FRAME_BOX, clear of the card's text, as the view draws them (the slab tilted as its intro is), and holds them
+// there until the countdown is under way; only then does it ease into the follow camera.
+let introFrame: Cam = { cx: 0, cy: 0, span: 1 };
+function frameIntro(r: Run): Cam {
+  const pts = introPoints([r.x, r.y], r.L.goal);
+  const flat = frameAll(pts);
+  return slab ? slabFrame(flat, pts, FRAME_BOX, FAIR_TILT_MIN, RUNNER_Z) : flat;
+}
+// seconds into the intro's countdown: none while it waits for a press
+const introClock = () => (countFrom === null ? 0 : stateT - countFrom);
 function go(s: State) {
   if (state !== 'loading') screen++;   // a press on the loading screen is meant for attract: it starts the run (Task 22)
   state = s; stateT = 0; idleT = 0; asking = false;
@@ -500,8 +512,8 @@ function update(dt: number) {
   if (state === 'board' && stateT > IDLE_S) go('attract');
   // camera (guide.ts): the intro frames the runner and the goal, then eases into the follow camera play keeps
   // (level 1 opens closer and eases out to the usual span, playSpan)
-  if (state === 'intro') cam = introCam([run!.x, run!.y], run!.L.goal, stateT, viewSpan(playSpan(session!.i, 0)));
-  if (state === 'play') cam = blendCam(cam, followCam(run!.x, run!.y, viewSpan(playSpan(session!.i, run!.t))), 1 - Math.pow(0.02, dt));
+  if (state === 'intro') cam = introCam([run!.x, run!.y], run!.L.goal, introClock(), viewSpan(playSpan(session!.i, 0)), introFrame);
+  if (state === 'play') cam = blendCam(cam, followCam(run!.x, run!.y, viewSpan(playSpan(session!.i, run!.t)), !slab), 1 - Math.pow(0.02, dt));
   if (state === 'play' && slab) easeSlabCam(run!, dt);
 }
 // A fan who walked off mid-run: the run ends as an unsigned run ends ("Not signed", then attract). Play has its own
@@ -706,12 +718,16 @@ function drawScreen() {
   if (state === 'unsigned') return drawUnsigned();
   if (state === 'board') return drawBoard();
 }
+// The level panel in the top-left corner: the teams (on two lines when long), the game and its clock. At most 22% of
+// the screen's width at 1280x720, where the HUD is drawn at full size (Task 26.4); the event and the date are on the
+// intro card.
+const LEVEL_PANEL: Box = [28, 26, 418, 176];
 function hudLevel(L: LevelData, gameClock: string) {
-  panel(g, 28, 26, 640, 150);
-  text(g, `${L.event?.replace(' - ', ' · ') ?? ''}`, 52, 66, 24, COL.dim, 600);
-  text(g, `${L.teams} · Game ${L.game}`, 52, 104, 30, COL.text, 700);
-  text(g, gameClock, 52, 156, 40, COL.gold, 500, 'left', FONT.mono);
-  text(g, L.date, 260, 154, 24, COL.faint, 500, 'left', FONT.mono);
+  const [x0, y0, x1, y1] = LEVEL_PANEL;
+  panel(g, x0, y0, x1 - x0, y1 - y0);
+  wrapText(g, L.teams, x1 - x0 - 44, 26).slice(0, 2).forEach((s, i) => text(g, s, x0 + 24, y0 + 36 + i * 32, 26, COL.text, 700));
+  text(g, `Game ${L.game}`, x0 + 24, y1 - 20, 24, COL.dim, 600);
+  text(g, gameClock, x1 - 20, y1 - 18, 40, COL.gold, 500, 'right', FONT.mono);
 }
 // the slab under the 2D canvas, which is cleared so the slab shows; the HUD is drawn on top as before
 function drawSlab(c: Cam, tilt: number, yaw: number, r: Run, t: number, circles: boolean, runner: [number, number] | null, pulse: number) {
@@ -760,7 +776,9 @@ function drawIntro() {
   g.fillStyle = band; g.fillRect(0, 130, W, 330);
   const tier = ['', 'ROOKIE', 'PRO', 'THE REAL MOMENT'][Math.min(3, session!.i + 1)];
   text(g, `LEVEL ${session!.i + 1} / ${LEVELS_PER_RUN} · ${tier}`, W / 2, 200, 36, COL.goal, 800, 'center');
-  text(g, `${L.teams} · Game ${L.game} · ${L.date}`, W / 2, 265, 44, COL.text, 800, 'center');
+  const match = `${L.teams} · Game ${L.game} · ${L.date}`;
+  text(g, match, W / 2, 265, fitSize(g, match, W - 160, 44, 800), COL.text, 800, 'center');
+  if (L.event) text(g, L.event.replace(' - ', ' · '), W / 2, 445, 26, COL.dim, 600, 'center');
   const task = `Start where ${L.fan} stood at ${L.clock_start}. Reach the ${goalLabel(L).toLowerCase()} unseen.`;
   text(g, task, W / 2, 335, fitSize(g, task, W - 160, 40, 600), COL.text, 600, 'center');
   const who = introWho();
@@ -785,7 +803,7 @@ let hudMini = true;    // the minimap is drawn (fit)
 const goalLift = () => (hudK > 1 ? (H - SCORE_LINE[1]) * hudK + 8 : 0);
 function playHud(): Box[] {
   const parts: { box: Box; at: [number, number]; lift?: number }[] = [
-    { box: [28, 26, 668, 176], at: [0, 0] },
+    { box: LEVEL_PANEL, at: [0, 0] },
     { box: [W - 330, 26, W - 28, 184], at: [W, 0] },
     { box: [W / 2 - 380, 1014, W / 2 + 380, 1064], at: [W / 2, H], lift: goalLift() },
     { box: SCORE_LINE, at: [W, H] },
@@ -806,7 +824,7 @@ function drawPlay() {
   const r = run!; const L = r.L;
   const t = r.t + Math.min(acc, 1 / FPS);
   const hud = playHud();
-  const arrow = goalArrow(r);
+  const arrow = goalArrow(r, t);
   const warning = shownWarning(r);
   if (slab) {
     drawSlab(slabCam(), slabTilt, 0, r, t, true, [r.x, r.y], t);
@@ -864,10 +882,24 @@ function canvasAt(px: number, py: number): [number, number] {
   return [(px - b.left) * W / b.width, (py - b.top) * H / b.height];
 }
 // the goal off the screen: the gold arrow at the edge, pointing the way the ground goes from the runner; its name is
-// placed with the other words
-function goalArrow(r: Run): EdgeArrow | null {
+// placed with the other words. Neither sits in a sight at level time t (guide.ts clearOfSight, Task 26.2).
+function goalArrow(r: Run, t: number): EdgeArrow | null {
   const [gx, gy] = r.L.goal;
-  return edgeArrow(onScreen(gx, gy), undefined, goalWay(r));
+  const a = edgeArrow(onScreen(gx, gy), undefined, goalWay(r));
+  if (!a) return null;
+  const name = goalLabel(r.L);
+  return clearOfSight(a, screenSights(r, t), b => arrowFootprint(g, name, b));
+}
+// every enemy sight at level time t as a circle on the screen as drawn: around its centre, out to the farthest of
+// its rim and (the slab's dome) its top
+const RIM = 8;
+function screenSights(r: Run, t: number): Circle[] {
+  return sightCircles(r, t).map(([x, y, rad]) => {
+    const [cx, cy] = onScreen(x, y);
+    const edge = Array.from({ length: RIM }, (_, k) => onScreen(x + rad * Math.cos(k * 2 * Math.PI / RIM), y + rad * Math.sin(k * 2 * Math.PI / RIM)));
+    if (slab) edge.push(onSlab(x, y, rad));
+    return [cx, cy, Math.max(...edge.map(([ex, ey]) => Math.hypot(ex - cx, ey - cy)))];
+  });
 }
 // the way the ground goes from the runner toward the goal (engine.ts downhill()), as a direction on the screen as drawn;
 // null where the way is empty
@@ -1057,6 +1089,13 @@ if (TEST) {
     run: () => run,
     // the screen direction the gold goal arrow points (also while the goal is on screen and the arrow is not drawn)
     goalWay: () => (run ? goalWay(run) : null),
+    // the intro card as last drawn (1920x1080 canvas units): the runner, the goal ring's points (at the height the
+    // slab draws them), the goal's name, and the card's text band and prompt
+    intro: () => (run && state === 'intro' ? {
+      runner: onScreen(run.x, run.y),
+      ring: goalRingPoints(run.L).map(([x, y]) => (slab ? onSlab(x, y, RUNNER_Z) : toScreen(cam, x, y))),
+      goal: goalLabel(run.L), band: INTRO_BAND, prompt: INTRO_PROMPT, counting: countFrom !== null,
+    } : null),
     // the words drawn over the map in the last frame (YOU, the goal's name, name tags), the dots YOU and the tags keep
     // off (s: the actor's tag, or YOU for the light) and the play HUD's boxes; tagPx: the pros' name tags as last
     // drawn, in CSS px

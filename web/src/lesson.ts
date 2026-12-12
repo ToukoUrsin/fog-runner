@@ -41,16 +41,45 @@ export function lesson(r: Run, route: Route | null): string {
   return c ? `Closest call: ${units(c.margin)} from ${sight(c.who)} at ${clockAt(r.L, c.t)}.` : '';
 }
 
-// "Quid's sight covered the river at 28:53; the route went south of it."
+// "Quid's sight covered the river at 28:53; the route went south of it." Every place word comes from the green route
+// and the catch point (the gold X) the result screen draws: "south of it" is where the route was, at the moment of the
+// catch, from the X. A route that passed the X says when instead (Task 26.3).
 function caughtLine(r: Run, o: Caught, route: Route | null) {
   const who = o.by === 'tower' ? 'A tower' : `${o.by}'s sight`;
   const head = `${who} covered ${place(o.x, o.y, r.L.fan_side)} at ${clockAt(r.L, o.t)}`;
   if (!route) return head + '.';
+  const passed = passedSpot(r, o, route);
+  if (passed) return passed;
   const f = Math.round(o.t * FPS);
   if (f >= route.pts.length) return `${head}; ${arrivedFirst(r, o, route)}.`;
-  const [ex, ey] = eyeAt(r, o);
-  const [x, y] = route.pts[f];
-  return `${head}; the route went ${compass(x - ex, y - ey)} of it.`;
+  return `${head}; the route went ${routeSide(o, route)} of it.`;
+}
+
+// the compass word from the catch point to where the route was at the catch's frame
+export function routeSide(o: Caught, route: Route) {
+  const [x, y] = route.pts[Math.round(o.t * FPS)];
+  return compass(x - o.x, y - o.y);
+}
+
+// "The route passed this spot at 33:52, 8 s before Bwipo's sight reached it.": when the route came within PASS_NEAR
+// units of the catch point, at its nearest; null when it never came that close
+export const PASS_NEAR = 300;
+function passedSpot(r: Run, o: Caught, route: Route) {
+  const near = nearestFrame(route.pts, o.x, o.y);
+  if (near.d > PASS_NEAR) return null;
+  const dt = Math.round(o.t - near.f / FPS);
+  const who = o.by === 'tower' ? 'a tower' : `${o.by}'s sight`;
+  const when = dt === 0 ? `just before ${who} reached it` : dt > 0 ? `${dt} s before ${who} reached it` : `${-dt} s after ${who} left it`;
+  return `The route passed this spot at ${clockAt(r.L, near.f / FPS)}, ${when}.`;
+}
+// the route's frame nearest to (x, y), and how far it is
+export function nearestFrame(pts: [number, number][], x: number, y: number) {
+  let best = { f: 0, d: Infinity };
+  pts.forEach(([px, py], f) => {
+    const d = Math.hypot(px - x, py - y);
+    if (d < best.d) best = { f, d };
+  });
+  return best;
 }
 
 // the route arrived before the catch: when, unless that is the catch's own second ("28:51 ... by 28:51" says
@@ -73,16 +102,6 @@ function longestWait(pts: [number, number][]) {
     if (f - from > best.frames) best = { from, frames: f - from };
   }
   return best;
-}
-
-// where the sight that caught the light stood: the enemy player, or the nearest standing enemy tower
-function eyeAt(r: Run, o: Caught): [number, number] {
-  const e = r.enemies.find(p => p.name === o.by);
-  if (e) return e.tr.at(o.t);
-  const towers = r.enemyTowersAt(o.t);
-  if (!towers.length) return [o.x, o.y];
-  const near = towers.reduce((a, b) => (Math.hypot(b.x - o.x, b.y - o.y) < Math.hypot(a.x - o.x, a.y - o.y) ? b : a));
-  return [near.x, near.y];
 }
 
 // the nearest any enemy sight (or only who's: an enemy's name or 'tower') came to the points [t, x, y]: units outside

@@ -14,14 +14,17 @@ body { display: grid; place-items: center; }
 canvas { display: block; background: #03050a; touch-action: none; user-select: none; -webkit-user-select: none; }
 #slab, #c { grid-area: 1 / 1; }
 #slab { display: none; pointer-events: none; }
-#turn { display: none; position: fixed; inset: 0; place-items: center; padding: 32px; background: rgba(3,5,10,0.94); color: #eef3ff; font: 700 30px "Inter", system-ui, sans-serif; text-align: center; }
+#turn, #widen { display: none; position: fixed; inset: 0; place-items: center; padding: 32px; background: rgba(3,5,10,0.94); color: #eef3ff; font: 700 30px "Inter", system-ui, sans-serif; text-align: center; }
 @media (orientation: portrait) and (pointer: coarse) and (max-width: 700px) { #turn { display: grid; } }
+@media (orientation: portrait) { #widen { display: grid; } }
+@media (pointer: coarse) { #widen { display: none; } }
 </style>
 </head>
 <body>
 <canvas id="slab" aria-hidden="true"></canvas>
 <canvas id="c" width="1920" height="1080" aria-label="Fog Runner game screen"></canvas>
 <div id="turn" role="status">Turn your phone sideways</div>
+<div id="widen" role="status">Make this window wider than it is tall</div>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>
