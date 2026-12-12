@@ -21,8 +21,14 @@ const CALM_MIN = 0.35;                     // its strength at the very start
 export const CALM_WARN_S = 2;              // the danger warning waits this long into play for a runner who has not moved
 
 // the play camera on the runner, never showing past the map's edges (Task 26.4: no black strip): at an edge the view
-// stops and the runner moves off its centre; a span wider than the map is narrowed until the map fills the screen
-export function followCam(x: number, y: number, span = FOLLOW_SPAN): Cam {
+// stops and the runner moves off its centre; a span wider than the map is narrowed until the map fills the screen.
+// The slab view (stopAtEdge false) keeps the older, looser stop: its tilted view is narrower near the bottom of the
+// screen, so the flat stop would push a runner near a side edge off the screen; past the edge it shows the table's side.
+export function followCam(x: number, y: number, span = FOLLOW_SPAN, stopAtEdge = true): Cam {
+  if (!stopAtEdge) {
+    const half = span / 2 * (W / H);
+    return { cx: Math.max(half * 0.55, Math.min(MAPN - half * 0.55, x)), cy: Math.max(span * 0.3, Math.min(MAPN - span * 0.3, y)), span };
+  }
   const s = Math.min(span, MAPN * H / W);
   const halfW = s / 2 * (W / H), halfH = s / 2;
   return {

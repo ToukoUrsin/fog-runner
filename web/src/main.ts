@@ -513,7 +513,7 @@ function update(dt: number) {
   // camera (guide.ts): the intro frames the runner and the goal, then eases into the follow camera play keeps
   // (level 1 opens closer and eases out to the usual span, playSpan)
   if (state === 'intro') cam = introCam([run!.x, run!.y], run!.L.goal, introClock(), viewSpan(playSpan(session!.i, 0)), introFrame);
-  if (state === 'play') cam = blendCam(cam, followCam(run!.x, run!.y, viewSpan(playSpan(session!.i, run!.t))), 1 - Math.pow(0.02, dt));
+  if (state === 'play') cam = blendCam(cam, followCam(run!.x, run!.y, viewSpan(playSpan(session!.i, run!.t)), !slab), 1 - Math.pow(0.02, dt));
   if (state === 'play' && slab) easeSlabCam(run!, dt);
 }
 // A fan who walked off mid-run: the run ends as an unsigned run ends ("Not signed", then attract). Play has its own
