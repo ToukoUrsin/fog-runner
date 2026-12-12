@@ -42,14 +42,17 @@ def one(path):
                             games.add(gid)
     return a50, a25, n, len(games)
 
-if __name__ == '__main__':
+def main():
     files = sorted(glob.glob(os.path.join(sys.argv[1], 'events_*.zst')))
     os.makedirs('out', exist_ok=True)
-    A50 = np.zeros((300, 300), np.uint64); A25 = np.zeros((600, 600), np.uint64); N = 0; NG = 0
+    sum50 = np.zeros((300, 300), np.uint64); sum25 = np.zeros((600, 600), np.uint64); samples = 0; n_games = 0
     with Pool(4) as p:
         for a50, a25, n, ng in p.imap_unordered(one, files):
-            A50 += a50; A25 += a25; N += n; NG += ng
-    np.save('out/foot50.npy', A50.astype(np.uint32))
-    np.save('out/foot25.npy', A25.astype(np.uint32))
-    json.dump(dict(series=len(files), games=NG, position_samples=int(N)), open('out/foot_stats.json', 'w'))
-    print('footprints', len(files), NG, N)
+            sum50 += a50; sum25 += a25; samples += n; n_games += ng
+    np.save('out/foot50.npy', sum50.astype(np.uint32))
+    np.save('out/foot25.npy', sum25.astype(np.uint32))
+    json.dump(dict(series=len(files), games=n_games, position_samples=int(samples)), open('out/foot_stats.json', 'w'))
+    print('footprints', len(files), n_games, samples)
+
+if __name__ == '__main__':
+    main()
