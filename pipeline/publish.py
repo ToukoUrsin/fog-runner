@@ -90,7 +90,7 @@ def entry_of(L):
 def choose_levels(levels):
     """The real chases with a tier and a calm start, then openers_by_hold."""
     tiered = [L for L in levels if exact_start(L) and L['stats'].get('casual') and tier_of(L['stats']['casual']['rate'])
-              and calm_start(L['stats'])]
+              and (L['stats'].get('oracle') or {}).get('arrival_s') is not None and calm_start(L['stats'])]
     chosen = [entry_of(L) for L in tiered if real_chase(L['stats'])]
     spare = [entry_of(L) for L in tiered if not real_chase(L['stats']) and held_rarely(L['stats'])]
     return chosen + openers_by_hold(spare, chosen, opener_arrival(chosen + spare))
