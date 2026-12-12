@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { Run, Walk, LevelData, PlayerData, EventData, Outcome, NWC, MAPN, FPS } from '../web/src/engine';
 import { Route, replayRoute } from '../web/src/route';
-import { lesson, place, compass, clockAt, whoLine, nearestFrame, WHO_WORDS, PASS_NEAR } from '../web/src/lesson';
+import { lesson, lessonIn, countWords, reallyLine, place, compass, clockAt, whoLine, nearestFrame, WHO_WORDS, PASS_NEAR } from '../web/src/lesson';
 import { playLevel, random } from '../scripts/bots';
 
 // walk cells x, y 2000..8000
@@ -132,6 +132,35 @@ describe("who the featured level's player is", () => {
     const s = whoLine(L);
     expect(s.startsWith(L.fan + ' ')).toBe(true);
     expect(count(s)).toBeLessThanOrEqual(WHO_WORDS);
+  });
+});
+
+// Task 27.1: the result panel holds at most 25 words; the lesson gives way first, keeping its place word
+describe('the lesson in a word budget', () => {
+  const r = () => play(level([enemy('Busio', 4000, 6400)]), 1, 0);
+  it('counts words as a reader does', () => {
+    expect(countWords("+420 POINTS · no close calls")).toBe(5);
+    expect(countWords('Really: Loki caught at 29:29')).toBe(5);
+  });
+  it('is the full lesson when it fits, a shorter form when not, nothing when none fits', () => {
+    expect(lessonIn(r(), null, 25)).toBe(lesson(r(), null));
+    expect(lessonIn(r(), null, 6)).toBe("Closest call: 250 units from Busio's sight.");
+    expect(lessonIn(r(), null, 4)).toBe('Closest call: 250 units.');
+    expect(lessonIn(r(), null, 3)).toBe('');
+  });
+  it('a caught run keeps the side the route went', () => {
+    const caught = play(level([enemy('Quid', 4200, 5000)]), 1, 0);
+    expect(caught.outcome!.kind).toBe('caught');
+    const side = route([[3000, 5000], [3000, 4000], [3000, 3000], ...Array.from({ length: 200 }, (): [number, number] => [5000, 3000])], 7);
+    const full = lesson(caught, side), short = lessonIn(caught, side, 4);
+    const word = full.match(/the route went ([a-z-]+) of it/)?.[1];
+    expect(word, full).toBeDefined();
+    expect(short).toBe(`The route went ${word}.`);
+  });
+  it('says what really happened in one line', () => {
+    const at = (events: EventData[]) => ({ ...level([]), fan: 'Loki', winner: 'Team Liquid', game_end: '31:02', events }) as LevelData;
+    expect(reallyLine(at([{ t: 58, clock: '29:29', kind: 'death', text: 'Loki caught by Quid, River' }]))).toBe('Really: Loki caught at 29:29');
+    expect(reallyLine(at([]))).toBe('Really: Team Liquid won at 31:02');
   });
 });
 

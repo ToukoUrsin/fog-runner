@@ -1,6 +1,7 @@
-import { LevelData, EventData, Run, Walk, FPS, RC, MAPN, GOALR, NEAR_POINTS, downhill, wayPath, danger, alertLevel } from './engine';
+import { LevelData, Run, Walk, FPS, RC, MAPN, GOALR, downhill, wayPath, danger, alertLevel } from './engine';
 import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, RUNNER_Z, drawMap, drawWorld, drawBump, drawClose, drawSlabOverlay, drawGoalArrow, arrowFootprint, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN } from './render';
-import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, tagMin, HUD_SMALLEST } from './hud';
+import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, tagMin, resultScale, HUD_SMALLEST } from './hud';
+import { Placed, Tag, placeTags } from './labels';
 import { Slab, createSlab, PUCK_H } from './slab';
 import { fairTilt, lookAhead, runnerSpan, sightCircles, slabFrame, FAIR_TILT_MIN } from './slabgeo';
 import { sfx, unlock, startDrone, stopDrone } from './audio';
@@ -13,7 +14,7 @@ import { Bump, nextBump } from './bump';
 import { Route, replayRoute } from './route';
 import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, mergeSigned, rankOf } from './scores';
 import { cacheForOffline } from './offline';
-import { lesson, clockAt, whoLine } from './lesson';
+import { lessonIn, countWords, reallyLine, clockAt, whoLine } from './lesson';
 import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
 import { introCam, frameAll, introPoints, followCam, blendCam, playSpan, edgeArrow, clearOfSight, Circle, vignetteStrength, warningsOn, FRAME_BOX } from './guide';
 import { INTRO_S, WALK_OFF_S, INITIALS_DEAF_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
@@ -551,38 +552,32 @@ function routeToShow(r: Run, route: Route | null) {
   if (yours > its) return { route, label: `The level's route: ${s} s.` };
   return { route, label: yours < its ? `Faster than the level's route: ${s} s.` : `As fast as the level's route: ${s} s.` };
 }
-// the legend names exactly the lines on the map
-function legendParts(r: Run) {
-  const parts = ['Gold: you'];
-  if (realPath(r).length > 1) parts.push(`White: the real ${r.L.fan}`);
-  if (shownRoute) parts.push('Green: an unseen route to the goal');
-  return parts;
-}
-
 // ---------- result screen ----------
-// The replay freezes at the moment the level ended. Every word sits in one panel on the left, laid out once (lines
-// wrap, never cut); the camera fits the paths into the free area beside it, so the panel never covers them.
+// The replay freezes at the moment the level ended. One look (Task 27.1): the verdict, one lesson in big type, what
+// really happened in one line, the points and close calls, then the prompt; at most PANEL_WORDS words, all in one
+// panel on the left, laid out once (lines wrap, never cut). The lines on the map carry their own tags instead of a
+// legend. The camera fits the paths into the free area beside the panel, so the panel never covers them.
 type Line = { s: string; x: number; y: number; size: number; color: string; weight: number };
-interface ResultView { box: Box; lines: Line[]; promptY: number }
-const PANEL_X = 28, PANEL_Y = 26, PANEL_W = 780, PANEL_PAD = 28, PANEL_MAX_Y = H - 40;
-const TEXT_W = PANEL_W - 2 * PANEL_PAD;
+interface ResultView { box: Box; lines: Line[]; promptY: number; k: number }
+const PANEL_X = 28, PANEL_Y = 26, PANEL_W = 780, PANEL_PAD = 28, PANEL_MAX_W = 1150;
 const RESULT_READY_S = 0.8;   // "ARROW KEY FOR NEXT" shows, and works, this soon
 const RESULT_NEXT_S = 12;     // then the next level starts by itself
 const STILL_S = 10;           // "Still playing?" counts down this long, then back to attract
-const PROMPT_H = 100;         // room for the prompt, or the two lines that ask
-const LESSON_MIN = 24;
-const EVENT_SIZE = 24, EVENT_LEAD = 32, EVENT_GAP = 6;
-const TIMELINE_LINES = 3;     // "What really happened": at most this many lines (the rest stays in the level file)
+const PANEL_WORDS = 25;
+const VERDICT_SIZE = 64, LESSON_SIZE = 48, SMALL_SIZE = 30;   // canvas units at full size; SMALL_SIZE is the smallest
+const LINE_TAG_SIZE = 30;
 const FREE_GAP = 32, FIT_PAD = 350, FIT_MIN = 2000;
+// the result panel's and the line tags' scale (hud.ts resultScale), set by fit(): 1 on the booth screen
+let resultK = 1;
 
 function showResult(r: Run) {
   const route = replayRoute(r.L, walk);
   shownRoute = routeToShow(r, route);
-  resultView = layoutResult(r, route);
   go('result');
+  asking = !touched && r.outcome!.t >= MOVE_GRACE_S;   // over inside its first second: no time to have moved
+  resultView = layoutResult(r, route);
   cam = fitResult(r, resultView.box);
   slab?.setPaths({ gold: goldPath(r), white: realPath(r), green: shownRoute?.route.pts ?? null, span: cam.span });
-  asking = !touched && r.outcome!.t >= MOVE_GRACE_S;   // over inside its first second: no time to have moved
 }
 function resultPress() {
   if (asking) { asking = false; stateT = RESULT_READY_S; sfx.blip(); return; }   // the run goes on where it was
@@ -590,31 +585,23 @@ function resultPress() {
 }
 
 function layoutResult(r: Run, route: Route | null): ResultView {
+  const k = resultK, textW = Math.min(PANEL_W * k, PANEL_MAX_W) - 2 * PANEL_PAD;
   const lines: Line[] = [];
   const x = PANEL_X + PANEL_PAD;
-  let y = PANEL_Y + 8;
-  const put = (parts: string[], size: number, color: string, weight: number, lead: number, indent = 0) =>
-    parts.forEach((s, i) => { y += lead; lines.push({ s, x: x + (i ? indent : 0), y, size, color, weight }); });
-  const add = (s: string, size: number, color: string, weight = 700, lead = Math.round(size * 1.4)) =>
-    put(wrapText(g, s, TEXT_W, size, weight), size, color, weight, lead);
-  // read in one second: the verdict and the score, big; then the close calls, the green route, one lesson line, the
-  // legend and at most 3 lines of the real game
-  const head = verdict(r);
-  add(head, fitSize(g, head, TEXT_W, 72, 800), r.outcome!.kind === 'reached' ? COL.goal : COL.gold, 800, 76);
-  add(scoreLine(r), 52, COL.gold, 800, 64);
-  if (r.moved) add(closeCallsLine(r), 28, COL.goal);
-  if (shownRoute) add(shownRoute.label, 28, COL.goal);
-  const teach = lesson(r, route);
-  if (teach) add(teach, Math.max(LESSON_MIN, fitSize(g, teach, TEXT_W, 28)), COL.text);
-  // one line when it fits; otherwise one entry a line, so no entry is ever split across lines
-  const legend = legendParts(r), legendOne = legend.join('   ');
-  if (wrapText(g, legendOne, TEXT_W, 22, 500).length === 1) add(legendOne, 22, COL.dim, 500);
-  else for (const part of legend) add(part, 22, COL.dim, 500);
-  const promptY = y + 50;
-  y += PROMPT_H;
-  add('WHAT REALLY HAPPENED', 24, COL.goal, 800, 40);
-  for (const it of timeline(r.L, PANEL_MAX_Y - PANEL_PAD - y, TIMELINE_LINES)) { put(it.parts, EVENT_SIZE, it.color, 600, EVENT_LEAD, it.indent); y += EVENT_GAP; }
-  return { box: [PANEL_X, PANEL_Y, PANEL_X + PANEL_W, y + PANEL_PAD], lines, promptY };
+  let y = PANEL_Y + 8 * k;
+  const add = (s: string, size: number, color: string, weight = 700) => {
+    for (const part of wrapText(g, s, textW, size * k, weight)) { y += Math.round(size * k * 1.3); lines.push({ s: part, x, y, size: size * k, color, weight }); }
+    y += Math.round(10 * k);
+  };
+  const head = verdict(r), really = reallyLine(r.L), points = pointsLine(r);
+  const teach = lessonIn(r, route, PANEL_WORDS - [head, really, points, ...promptLines().map(p => p.s)].reduce((n, s) => n + countWords(s), 0));
+  add(head, VERDICT_SIZE, r.outcome!.kind === 'reached' ? COL.goal : COL.gold, 800);
+  if (teach) add(teach, LESSON_SIZE, COL.text, 800);
+  add(really, SMALL_SIZE, COL.dim, 600);
+  add(points, SMALL_SIZE, COL.gold, 700);
+  const promptY = y + Math.round(56 * k);
+  y = promptY + promptLines().length * Math.round(42 * k);
+  return { box: [PANEL_X, PANEL_Y, PANEL_X + textW + 2 * PANEL_PAD, y + PANEL_PAD], lines, promptY, k };
 }
 // one line; the featured level's win sets the fan against the real moment ("You made it. Loki didn't.")
 function verdict(r: Run) {
@@ -622,32 +609,12 @@ function verdict(r: Run) {
   if (o.kind === 'reached') return r.L.id === featured ? `You made it. ${r.L.fan} didn't.` : 'YOU MADE IT';
   return o.kind === 'caught' ? `SEEN BY ${o.by.toUpperCase()}` : "TIME'S UP";
 }
-// the level's score, close calls included (closeCallsLine says how many)
-function scoreLine(r: Run) {
-  return r.moved ? `+${r.score()} POINTS` : '+0 POINTS: the light never moved';
-}
-function closeCallsLine(r: Run) {
+// the level's score with its close calls (each one is in the score)
+function pointsLine(r: Run) {
+  if (!r.moved) return '+0 POINTS: the light never moved';
   const n = r.nearMisses.length;
-  return `Close calls: ${n}` + (n ? `   +${n * NEAR_POINTS} points` : '');
+  return `+${r.score()} POINTS · ${n ? n : 'no'} close call${n === 1 ? '' : 's'}`;
 }
-// the latest events that fit the room left and maxLines lines, in order, and the game's end last; a long one wraps
-// under its text
-function timeline(L: LevelData, room: number, maxLines: number) {
-  const items = L.events.filter(e => e.t <= L.dur + 45).map(e => timelineItem(`${e.clock}  `, short(eventText(e)), eventColor(e)));
-  const kept = [timelineItem('', `${L.winner} won the game at ${L.game_end}.`, COL.text)];
-  let h = itemHeight(kept[0]), n = kept[0].parts.length;
-  for (let i = items.length - 1; i >= 0 && h + itemHeight(items[i]) <= room && n + items[i].parts.length <= maxLines; i--) {
-    kept.unshift(items[i]); h += itemHeight(items[i]); n += items[i].parts.length;
-  }
-  return kept;
-}
-function timelineItem(clock: string, s: string, color: string) {
-  g.font = `600 ${EVENT_SIZE}px ${FONT.ui}`;
-  const indent = g.measureText(clock).width;
-  return { parts: wrapText(g, clock + s, TEXT_W, EVENT_SIZE, 600, TEXT_W - indent), indent, color };
-}
-function itemHeight(it: { parts: string[] }) { return it.parts.length * EVENT_LEAD + EVENT_GAP; }
-function eventColor(e: EventData) { return e.kind === 'death' ? '#ff9aa5' : e.kind === 'objective' ? COL.gold : COL.text; }
 
 // the fan's path up to where the light stopped, and the real pro's up to where he stood at that moment
 function goldPath(r: Run): [number, number][] { return [...r.path.map(p => [p[1], p[2]] as [number, number]), [r.x, r.y]]; }
@@ -920,10 +887,12 @@ function drawResult() {
   if (slab) {
     // straight down, so the fitted camera keeps the paths beside the panel; the paths glow on the slab
     drawSlab(cam, 0, 0, r, o.t, false, null, stateT);
-    drawSlabOverlay(g, onSlab, H / cam.span, r, o.t, PUCK_H, [view.box], null, stateT, null, null, resultLines(r));
+    lineTags = placeLineTags(r, view);
+    drawSlabOverlay(g, onSlab, H / cam.span, r, o.t, PUCK_H, [view.box, ...lineTags.map(t => t.box)], null, stateT, null, null, resultLines(r));
   } else {
     drawMap(g, cam);
-    drawWorld(g, cam, r, o.t, { circles: false, labels: true, avoid: [view.box], lines: resultLines(r) });
+    lineTags = placeLineTags(r, view);
+    drawWorld(g, cam, r, o.t, { circles: false, labels: true, avoid: [view.box, ...lineTags.map(t => t.box)], lines: resultLines(r) });
     // the fan's path (gold), the real pro's path (white), then the route that existed on top (green, narrower)
     g.lineCap = 'round'; g.lineJoin = 'round';
     g.lineWidth = 9; g.strokeStyle = 'rgba(255,214,102,0.95)'; stroke(goldPath(r));
@@ -936,7 +905,36 @@ function drawResult() {
   const [x0, y0, x1, y1] = view.box;
   panel(g, x0, y0, x1 - x0, y1 - y0, 0.88);
   for (const l of view.lines) text(g, l.s, l.x, l.y, l.size, l.color, l.weight);
-  drawResultPrompt(view.promptY);
+  drawResultPrompt(view);
+  drawLineTags(view.k);
+}
+// Each line on the map names itself at its end (Task 27.1): "you" on the gold, "<name> (real)" on the white,
+// "unseen route" on the green; placed as the pros' name tags are (labels.ts), clear of the panel and of each other,
+// and the pros' tags keep off them
+const LINE_TAG_COLOR: Record<string, string> = { gold: COL.gold, white: COL.text, green: COL.goal };
+let lineTags: (Placed & { color: string })[] = [];
+function lineEnds(r: Run): { s: string; color: string; at: [number, number] }[] {
+  const ends = [{ s: 'you', color: LINE_TAG_COLOR.gold, at: [r.x, r.y] as [number, number] }];
+  const real = realPath(r);
+  if (real.length > 1) ends.push({ s: `${r.L.fan} (real)`, color: LINE_TAG_COLOR.white, at: real[real.length - 1] });
+  const green = shownRoute?.route.pts;
+  if (green && green.length > 1) ends.push({ s: 'unseen route', color: LINE_TAG_COLOR.green, at: green[green.length - 1] });
+  return ends;
+}
+function placeLineTags(r: Run, view: ResultView) {
+  const size = LINE_TAG_SIZE * view.k;
+  g.font = `800 ${size}px ${FONT.ui}`;
+  const ends = lineEnds(r);
+  const tags: Tag[] = ends.map(e => { const [x, y] = onScreen(e.at[0], e.at[1]); return { s: e.s, x, y, w: g.measureText(e.s).width }; });
+  const placed = placeTags(tags, 14 * view.k, size, [view.box], { w: W, h: H, margin: 12 }, resultLines(r));
+  return placed.map(p => ({ ...p, color: ends.find(e => e.s === p.s)!.color }));
+}
+function drawLineTags(k: number) {
+  for (const t of lineTags) {
+    const [x0, y0, x1, y1] = t.box;
+    g.fillStyle = 'rgba(3,5,10,0.78)'; g.fillRect(x0, y0, x1 - x0, y1 - y0);
+    text(g, t.s, t.x, t.y, LINE_TAG_SIZE * k, t.color, 800);
+  }
 }
 // the gold, white and green lines as drawn on the result screen, segment by segment: name tags keep off them (Task 23)
 function resultLines(r: Run): Seg[] {
@@ -945,38 +943,22 @@ function resultLines(r: Run): Seg[] {
     return on.slice(1).map(([x, y], i): Seg => [on[i][0], on[i][1], x, y]);
   });
 }
-function drawResultPrompt(y: number) {
-  const x = PANEL_X + PANEL_PAD;
-  if (asking) {
-    text(g, cue('Still playing? Press any key', 'Still playing? Press A', 'Still playing? Tap'), x, y, 34, COL.gold, 800);
-    text(g, `Back to the start in ${Math.max(0, Math.ceil(STILL_S - stateT))} s`, x, y + 42, 26, COL.dim, 700, 'left', FONT.mono);
-    return;
-  }
-  if (stateT > RESULT_READY_S && Math.floor(stateT * 2) % 2 === 0) text(g, cue('ARROW KEY FOR NEXT', 'PRESS A FOR NEXT', 'TAP FOR NEXT'), x, y, 30, COL.gold, 800);
+// the prompt under the panel's lines: the next screen's, or the two lines that ask whether the fan is still there
+function promptLines(): { s: string; size: number; color: string; font: string }[] {
+  if (!asking) return [{ s: cue('ARROW KEY FOR NEXT', 'PRESS A FOR NEXT', 'TAP FOR NEXT'), size: SMALL_SIZE, color: COL.gold, font: FONT.ui }];
+  return [
+    { s: cue('Still playing? Press any key', 'Still playing? Press A', 'Still playing? Tap'), size: 34, color: COL.gold, font: FONT.ui },
+    { s: `Back to the start in ${Math.max(0, Math.ceil(STILL_S - stateT))} s`, size: SMALL_SIZE, color: COL.dim, font: FONT.mono },
+  ];
+}
+function drawResultPrompt(view: ResultView) {
+  if (!asking && !(stateT > RESULT_READY_S && Math.floor(stateT * 2) % 2 === 0)) return;
+  promptLines().forEach((p, i) => text(g, p.s, PANEL_X + PANEL_PAD, view.promptY + i * Math.round(42 * view.k), p.size * view.k, p.color, 800, 'left', p.font));
 }
 function stroke(pts: [number, number][]) {
   g.beginPath();
   pts.forEach(([px, py], i) => { const [x, y] = toScreen(cam, px, py); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
   g.stroke();
-}
-// Level files written before the pipeline used original names still carry the official objective names.
-const OLD_WORDS: [RegExp, string][] = [
-  [/\bthe Elder Dragon\b/g, 'the elder beast'], [/\bElder\b/g, 'elder beast'],
-  [/\ba (dragon|drake)\b/gi, 'a south beast'], [/\b(dragon|drake)s?\b/gi, 'south beast'],
-  [/\bRift Herald\b/g, 'river herald'], [/\bvoid grubs\b/gi, 'the river grubs'],
-  [/\bBaron\b/g, 'the north boss'], [/\bAtakhan\b/g, 'the river titan'],
-  [/\ban (inhibitor|fortifier)\b/gi, 'a base gate'], [/\b(inhibitor|fortifier)\b/gi, 'base gate'],
-  [/\bthe Nexus\b/gi, 'the core'], [/\bnexus\b/gi, 'core'],
-];
-function eventText(e: EventData) {
-  return e.kind === 'objective' ? OLD_WORDS.reduce((s, [re, w]) => s.replace(re, w), e.text) : e.text;
-}
-// "Loki caught by Quid, River, FBI, Eyla" -> "Loki caught by Quid and 3 more": one line at booth distance
-function short(s: string) {
-  const m = s.match(/^(.*? caught by )(.*)$/);
-  if (!m) return s;
-  const who = m[2].split(', ');
-  return who.length > 2 ? `${m[1]}${who[0]} and ${who.length - 1} more` : s;
 }
 function cross(x: number, y: number, col: string) {
   g.strokeStyle = col; g.lineWidth = 6; g.beginPath(); g.moveTo(x - 14, y - 14); g.lineTo(x + 14, y + 14); g.moveTo(x + 14, y - 14); g.lineTo(x - 14, y + 14); g.stroke();
@@ -1035,6 +1017,7 @@ function fit() {
   cv.width = Math.round(W * sc * dpr); cv.height = Math.round(cv.width * H / W);
   slab?.resize(W * sc, H * sc, window.devicePixelRatio || 1);
   hudK = hudScale(H * sc);
+  resultK = resultScale(H * sc, SMALL_SIZE);
   hudLegend = legendShown(H * sc);
   hudMini = minimapShown(H * sc, MINI.size, hudK);
   setEdgeMargin(edgeMargin(W * sc, W));
@@ -1058,9 +1041,14 @@ if (TEST) {
       green: (shownRoute?.route.pts ?? []).map(([x, y]) => onScreen(x, y)),
       ring: goalRingPoints(run.L).map(([x, y]) => onScreen(x, y)),
       segs: resultLines(run),
+      // Task 27.1: the line tags on the map as drawn, the panel's text sizes, and its words (the prompt's included)
+      tags: lineTags.map(t => ({ s: t.s, box: t.box })), sizes: [...resultView.lines.map(l => l.size), ...promptLines().map(p => p.size * resultView!.k)],
+      words: [...resultView.lines.map(l => l.s), ...promptLines().map(p => p.s)].reduce((n, s) => n + countWords(s), 0),
     } : null,
     // a key press from a test acts at once, as if a frame had passed
     press: (code: string) => { press(code); actOnPresses(); }, release: (code: string) => release(code),
+    // the pad's A button pressed once: starts level 1's intro without moving the light
+    padA: () => { queuePress('a'); actOnPresses(); },
     setSpeed: (s: number) => { speed = s; },
     // film capture: freeze the wall clock, then advance n frames of 1/fps seconds and draw once
     manual: (on: boolean) => { manual = on; },

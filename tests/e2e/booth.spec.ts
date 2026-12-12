@@ -1,7 +1,7 @@
 // The booth loop in a real browser: attract -> 3 levels -> score -> initials -> board -> attract, again and again.
 // Runs against the test build (npm run build:test), whose clock can run faster; the public build has no hooks.
 import { test, expect, Page } from '@playwright/test';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { runnerBlob } from './runner-blob';
 import { lineCover, Box, Seg } from '../../web/src/labels';
 
@@ -282,14 +282,13 @@ for (const [width, height] of [[1366, 768], [1280, 720]]) {
       const r = await page.evaluate(() => (window as any).__fog.result());
       expect(r.lines.length).toBeGreaterThan(3);
       for (const l of r.lines) expect(l, 'no ellipsis').not.toContain('\u2026');
-      // Task 24: read in one second: the verdict, then the score; at most 3 lines of what really happened
+      // Task 27.1: the verdict leads; what really happened is one line; the points line says the close calls
       expect(r.lines[0], 'the verdict leads').toMatch(/^(YOU MADE IT|You made it\. .+ didn't\.|SEEN BY .+|TIME'S UP)$/);
-      expect(r.lines[1], 'then the score').toMatch(/^\+\d+ POINTS/);
-      const real = r.lines.indexOf('WHAT REALLY HAPPENED');
-      expect(real, 'what really happened is shown').toBeGreaterThan(1);
-      expect(r.lines.length - real - 1, 'at most 3 lines of it').toBeLessThanOrEqual(3);
+      expect(r.lines.filter((l: string) => l.startsWith('Really: ')), 'one line of what really happened').toHaveLength(1);
       const near = await page.evaluate(() => { const run = (window as any).__fog.run(); return { moved: run.moved, n: run.nearMisses.length }; });
-      if (near.moved) expect(r.lines.some((l: string) => l.startsWith(`Close calls: ${near.n}`)), 'close calls listed').toBe(true);
+      const points = r.lines.find((l: string) => /^\+\d+ POINTS/.test(l));
+      expect(points, 'the points line').toBeDefined();
+      if (near.moved) expect(points, 'close calls listed').toContain(`${near.n || 'no'} close call`);
       const [x0, y0, x1, y1] = r.box;
       expect(y1, 'the panel fits the screen').toBeLessThanOrEqual(1080);
       const under = r.gold.filter(([x, y]: number[]) => x >= x0 && x <= x1 && y >= y0 && y <= y1);
@@ -339,11 +338,76 @@ for (const [width, height] of [[1920, 1080], [1280, 720]]) {
         expect(y, `${name} inside the top edge`).toBeGreaterThanOrEqual(SCREEN_MARGIN);
         expect(y, `${name} inside the bottom edge`).toBeLessThanOrEqual(1080 - SCREEN_MARGIN);
       }
-      expect(v.lines.some((l: string) => l.includes('Green: an unseen route to the goal')), 'the legend names the green line').toBe(true);
-      expect(v.lines.some((l: string) => l.includes('Green: the fastest route')), 'no claim the line does not make').toBe(false);
+      expect(v.tags.map((t: { s: string }) => t.s), 'the green line names itself on the map').toContain('unseen route');
+      expect(v.lines.some((l: string) => /fastest/i.test(l)), 'no claim the line does not make').toBe(false);
     });
   });
 }
+
+// Task 27.1: "One big-type takeaway per result". Every shipped level (the daily pool and the featured level), made
+// it on its shipped route and caught holding one arrow, at 844x390: at most 25 words in the panel, no panel text
+// under 18 CSS px, and the tags that name the lines on the map clear of the panel and of each other.
+const SHIPPED = existsSync('web/dist-test/data/index.json')
+  ? (() => { const ix = JSON.parse(readFileSync('web/dist-test/data/index.json', 'utf8')); return [...ix.levels.map((l: { id: string }) => l.id), ...(ix.featured ? [ix.featured] : [])]; })()
+  : [];
+const HOLDS = ['ArrowRight', 'ArrowUp', 'ArrowLeft', 'ArrowDown'];
+// on the film clock at 30 fps (one engine frame a tick): start with the pad's A (no nudge), then either replay the
+// level's shipped route (held arrows, 7 frames a move) or hold one arrow, up to the result, drawn twice
+async function playResult(page: Page, id: string, hold: string | null) {
+  await page.evaluate(x => (window as any).__fog.playFirst(x), id);
+  await waitState(page, 'intro');
+  return page.evaluate(h => {
+    const f = (window as any).__fog;
+    f.manual(true);
+    f.tick(60);
+    f.padA();
+    const keysOf = (dx: number, dy: number) => [dx > 0 ? 'ArrowRight' : dx < 0 ? 'ArrowLeft' : '', dy > 0 ? 'ArrowUp' : dy < 0 ? 'ArrowDown' : ''].filter(Boolean);
+    if (h) f.press(h);
+    else for (const [dx, dy] of f.run().L.oracle_path) {
+      if (f.state().state !== 'play') break;
+      const k = keysOf(dx, dy);
+      k.forEach((c: string) => f.press(c)); f.tick(7, 30); k.forEach((c: string) => f.release(c));
+    }
+    while (f.state().state === 'play') f.tick(5, 30);
+    if (h) f.release(h);
+    f.tick(2, 30);
+    return { kind: f.state().outcome?.kind as string, view: f.result() };
+  }, hold);
+}
+test.describe('one look at the result on every shipped level at 844x390', () => {
+  test.skip(!SHIPPED.length, 'no level data in the test build');
+  test.use({ viewport: { width: 844, height: 390 } });
+
+  test('at most 25 words, no text under 18 px, line tags clear of the panel', async ({ page }) => {
+    test.setTimeout(15 * 60000);
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    const css = await page.evaluate(() => document.getElementById('c')!.getBoundingClientRect().height / 1080);
+    const overlap = (a: number[], b: number[]) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+    const check = (at: string, v: { words: number; sizes: number[]; box: number[]; tags: { s: string; box: number[] }[] }) => {
+      expect(v.words, `${at}: words in the panel`).toBeLessThanOrEqual(25);
+      expect(Math.min(...v.sizes) * css, `${at}: smallest panel text, CSS px`).toBeGreaterThanOrEqual(18 - 1e-6);
+      expect(v.tags.map(t => t.s), `${at}: the gold line names itself`).toContain('you');
+      v.tags.forEach((t, i) => {
+        expect(overlap(t.box, v.box), `${at}: "${t.s}" off the panel`).toBe(false);
+        v.tags.slice(i + 1).forEach(o => expect(overlap(t.box, o.box), `${at}: "${t.s}" off "${o.s}"`).toBe(false));
+      });
+    };
+    let caught = 0;
+    for (const id of SHIPPED) {
+      const made = await playResult(page, id, null);
+      expect(made.kind, `${id}: the shipped route makes it`).toBe('reached');
+      check(`${id} made it`, made.view);
+      // the first held arrow that gets the light seen; a level no single hold is seen on still has its results checked
+      for (const hold of HOLDS) {
+        const r = await playResult(page, id, hold);
+        check(`${id} holding ${hold} (${r.kind})`, r.view);
+        if (r.kind === 'caught') { caught++; break; }
+      }
+    }
+    expect(caught, 'caught results checked').toBeGreaterThan(0);
+  });
+});
 
 // Task 23: "Result screen: enemy name labels sit on the route lines". On each of today's three levels, held right to
 // its result at 1920x1080: the pros' name tags as drawn, measured against the gold, white and green lines as drawn.

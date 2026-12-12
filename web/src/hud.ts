@@ -15,6 +15,12 @@ const MARGIN_CSS = 8;              // at least this many CSS px on a small scree
 export function hudScale(cssH: number) {
   return Math.max(1, MIN_TEXT_CSS * CANVAS_H / (cssH * HUD_SMALLEST));
 }
+// The result screen is read from two metres: its text is at least RESULT_MIN_CSS CSS px (Task 27.1). Its scale for a
+// canvas shown cssH CSS px tall whose smallest text is `smallest` canvas units at full size: 1 on the booth screen.
+export const RESULT_MIN_CSS = 18;
+export function resultScale(cssH: number, smallest: number) {
+  return Math.max(1, RESULT_MIN_CSS * CANVAS_H / (cssH * smallest));
+}
 // the pros' name tags' smallest size (canvas units) for a canvas shown cssH CSS px tall: atFull where that reads, else
 // enough for MIN_TEXT_CSS CSS px (a phone held sideways)
 export function tagMin(cssH: number, atFull: number) {

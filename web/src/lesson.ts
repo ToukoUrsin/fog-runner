@@ -30,29 +30,57 @@ function fewWords(lines: string[]) { return lines.find(s => s.split(/\s+/).lengt
 
 // route: the route that existed (route.ts), or null when the level has none
 export function lesson(r: Run, route: Route | null): string {
+  return lessons(r, route)[0] ?? '';
+}
+// The result panel's lesson in at most maxWords words (countWords): the longest of the same lesson's shorter forms
+// that fits, '' when none does (Task 27.1). Each shorter form keeps the full one's place word.
+export function lessonIn(r: Run, route: Route | null, maxWords: number): string {
+  return lessons(r, route).find(s => countWords(s) <= maxWords) ?? '';
+}
+// words as a reader counts them: a run of letters or digits ("28:53" and "+420" are one word, "·" is none)
+export function countWords(s: string) { return s.split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length; }
+// the lesson, longest first
+function lessons(r: Run, route: Route | null): string[] {
   const o = r.outcome;
-  if (!o) return '';
-  if (o.kind === 'caught') return caughtLine(r, o, route);
+  if (!o) return [];
+  if (o.kind === 'caught') return caughtLines(r, o, route);
   if (o.kind === 'time' && route) {
     const c = closestCall(r, route.pts.map(([x, y], f) => [f / FPS, x, y]));
-    if (c) return `The route kept ${units(c.margin)} from ${sight(c.who)} at ${clockAt(r.L, c.t)}.`;
+    if (c) {
+      const u = units(c.margin), from = `from ${sight(c.who)}`;
+      return [`The route kept ${u} ${from} at ${clockAt(r.L, c.t)}.`, `The route kept ${u} ${from}.`, `The route kept ${u} clear.`];
+    }
   }
   const c = closestCall(r, r.path);
-  return c ? `Closest call: ${units(c.margin)} from ${sight(c.who)} at ${clockAt(r.L, c.t)}.` : '';
+  if (!c) return [];
+  const u = units(c.margin), from = `from ${sight(c.who)}`;
+  return [`Closest call: ${u} ${from} at ${clockAt(r.L, c.t)}.`, `Closest call: ${u} ${from}.`, `Closest call: ${u}.`];
+}
+
+// "Really: Loki caught at 29:29": what the real player met, from the level file; the game's end when he was never
+// caught in it
+export function reallyLine(L: LevelData): string {
+  const death = L.events.find(e => e.kind === 'death' && e.text.startsWith(`${L.fan} caught by `));
+  return death ? `Really: ${L.fan} caught at ${death.clock}` : `Really: ${L.winner} won at ${L.game_end}`;
 }
 
 // "Quid's sight covered the river at 28:53; the route went south of it." Every place word comes from the green route
 // and the catch point (the gold X) the result screen draws: "south of it" is where the route was, at the moment of the
 // catch, from the X. A route that passed the X says when instead (Task 26.3).
-function caughtLine(r: Run, o: Caught, route: Route | null) {
+function caughtLines(r: Run, o: Caught, route: Route | null): string[] {
   const who = o.by === 'tower' ? 'A tower' : `${o.by}'s sight`;
-  const head = `${who} covered ${place(o.x, o.y, r.L.fan_side)} at ${clockAt(r.L, o.t)}`;
-  if (!route) return head + '.';
+  const where = place(o.x, o.y, r.L.fan_side);
+  const head = `${who} covered ${where} at ${clockAt(r.L, o.t)}`;
+  if (!route) return [head + '.', `${who} covered ${where}.`, `Seen in ${where}.`];
   const passed = passedSpot(r, o, route);
   if (passed) return passed;
   const f = Math.round(o.t * FPS);
-  if (f >= route.pts.length) return `${head}; ${arrivedFirst(r, o, route)}.`;
-  return `${head}; the route went ${routeSide(o, route)} of it.`;
+  if (f >= route.pts.length) {
+    const first = arrivedFirst(r, o, route);
+    return [`${head}; ${first}.`, `${first[0].toUpperCase()}${first.slice(1)}.`, 'The route got there first.'];
+  }
+  const side = routeSide(o, route), it = o.by === 'tower' ? 'the tower' : `${o.by}'s sight`;
+  return [`${head}; the route went ${side} of it.`, `The route went ${side} of ${it}.`, `The route went ${side}.`];
 }
 
 // the compass word from the catch point to where the route was at the catch's frame
@@ -64,13 +92,15 @@ export function routeSide(o: Caught, route: Route) {
 // "The route passed this spot at 33:52, 8 s before Bwipo's sight reached it.": when the route came within PASS_NEAR
 // units of the catch point, at its nearest; null when it never came that close
 export const PASS_NEAR = 300;
-function passedSpot(r: Run, o: Caught, route: Route) {
+function passedSpot(r: Run, o: Caught, route: Route): string[] | null {
   const near = nearestFrame(route.pts, o.x, o.y);
   if (near.d > PASS_NEAR) return null;
   const dt = Math.round(o.t - near.f / FPS);
   const who = o.by === 'tower' ? 'a tower' : `${o.by}'s sight`;
   const when = dt === 0 ? `just before ${who} reached it` : dt > 0 ? `${dt} s before ${who} reached it` : `${-dt} s after ${who} left it`;
-  return `The route passed this spot at ${clockAt(r.L, near.f / FPS)}, ${when}.`;
+  const short = dt === 0 ? 'just before' : dt > 0 ? `${dt} s earlier` : `${-dt} s later`;
+  return [`The route passed this spot at ${clockAt(r.L, near.f / FPS)}, ${when}.`, `The route passed here ${short}.`,
+    `The route passed here ${dt >= 0 ? 'first' : 'later'}.`];
 }
 // the route's frame nearest to (x, y), and how far it is
 export function nearestFrame(pts: [number, number][], x: number, y: number) {

@@ -2,7 +2,7 @@
 // and everything stays inside the screen by a margin.
 import { describe, it, expect } from 'vitest';
 import { Box, Screen, Seg, overlaps, placeYou, placeGoal, placeTags, placeArrowLabel, byPriority, lineCover, dotBox } from '../web/src/labels';
-import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, tagMin, MIN_TEXT_CSS, HUD_SMALLEST, MINI_MIN_CSS } from '../web/src/hud';
+import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, tagMin, resultScale, MIN_TEXT_CSS, HUD_SMALLEST, MINI_MIN_CSS, RESULT_MIN_CSS } from '../web/src/hud';
 import { tagFont, TAG_MIN } from '../web/src/render';
 
 const SC: Screen = { w: 1920, h: 1080, margin: 12 };
@@ -177,6 +177,15 @@ describe("the goal's name beside its edge arrow", () => {
   });
   it('hidden when that spot is taken (by YOU or a HUD panel)', () => {
     expect(placeArrowLabel('HOME TOWER', 1830, 540, 0, 37, 200, 30, [[1500, 500, 1800, 560]], SC)).toBeNull();
+  });
+});
+
+// Task 27.1: the result panel's smallest text (30 canvas units at full size) is never under 18 CSS px
+describe('the result panel on short screens', () => {
+  it('full size on the booth screen, larger where its smallest text would be under 18 CSS px', () => {
+    expect(resultScale(1080, 30)).toBe(1);
+    expect(resultScale(390, 30)).toBeGreaterThan(1);
+    for (const h of [300, 390, 540, 720, 1080]) expect(30 * resultScale(h, 30) * h / 1080).toBeGreaterThanOrEqual(RESULT_MIN_CSS - 1e-9);
   });
 });
 
