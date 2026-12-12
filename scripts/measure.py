@@ -16,6 +16,10 @@ tiers = {}
 for l in ix["levels"]:
     tiers[str(l["tier"])] = tiers.get(str(l["tier"]), 0) + 1
 def rate(k): return [l["stats"][k]["rate"] for l in levels if l["stats"].get(k)]
+# Task 23: the hold player's rate and the casual bot's median closest call (units), as rebot.py writes them
+closes = [l["stats"]["casual"]["close_median"] for l in levels
+          if (l["stats"].get("casual") or {}).get("close_median") is not None]
+def med(xs, nd=3): return round(median(xs), nd) if xs else None
 series = sorted({l["series"] for l in levels} | {feat["series"]})
 fan_death = next((e for e in feat["events"] if e["kind"] == "death" and e["text"].startswith(feat["fan"] + " ")), None)
 # whole booth sessions played headless by the pipeline's bots (scripts/runlength.mjs): median and p90 seconds per player
@@ -33,11 +37,14 @@ print(json.dumps({
                "oracle_exact_start": sum(1 for l in levels if l["stats"]["oracle"]["exact_start"]) + (1 if feat["stats"]["oracle"]["exact_start"] else 0),
                "casual_bot_win_rate_median": round(median(rate("casual")), 3),
                "random_bot_win_rate_median": round(median(rate("random")), 3),
+               "hold_rate_median": med(rate("hold")), "hold_rate_max": max(rate("hold"), default=None),
+               "casual_close_median_units": med(closes, None), "casual_close_max_units": max(closes, default=None),
                "players_per_level": 10, "run_levels": 3, "level_seconds_max": max(l["dur"] for l in levels)},
     "featured": {"id": feat["id"], "teams": feat["teams"], "game": feat["game"], "date": feat["date"], "event": feat["event"],
                  "fan": feat["fan"], "clock_start": feat["clock_start"], "caught": fan_death and fan_death["clock"],
                  "caught_text": fan_death and fan_death["text"], "winner": feat["winner"], "game_end": feat["game_end"],
                  "oracle_arrival_s": feat["stats"]["oracle"]["arrival_s"], "casual": feat["stats"]["casual"],
-                 "sharp": feat["stats"]["sharp"], "random": feat["stats"]["random"]},
+                 "sharp": feat["stats"]["sharp"], "random": feat["stats"]["random"], "hold": feat["stats"].get("hold"),
+                 "level_seconds": feat["dur"], "goal": feat["goal"]},
     "run_length_s": run_length,
 }, indent=1))
