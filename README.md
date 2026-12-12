@@ -2,7 +2,7 @@
 
 **Could you have made it?** Fog Runner drops you into a real Cloud9 Kia game at the second it went wrong. One small gold light on a teal table built from the map, its walls raised as graphite stone, ten real pros moving through the positions GRID recorded for them in that game. Red is what the enemy can see. Reach the goal before you are seen.
 
-Three short levels a run, then your initials on today's board; a whole run takes about two minutes (median 138.4 s over 600 simulated casual sessions; 90% end within 165.9 s, `scripts/runlength.mjs`). Arrow keys, a gamepad or a touch screen. Made for a fan booth: every screen leads back to the attract loop on its own, and a second monitor shows today's board live, with or without Wi-Fi.
+Three short levels a run, then your initials on today's board; a whole run takes about 2½ minutes (median 138.4 s over 600 simulated casual sessions; 90% end within 165.9 s, `scripts/runlength.mjs`). Arrow keys, a gamepad or a touch screen. Made for a fan booth: every screen leads back to the attract loop on its own, and a second monitor shows today's board live, with or without Wi-Fi.
 
 Scoring: reaching the goal pays 1,000 plus 20 a second left. Still unseen when the time runs out pays up to 600 for the closest you got plus 200 for staying unseen; seen pays half the distance points, so running straight into sight never beats stopping where you would have been seen. A close call pays 25 more: passing within 60 units outside an enemy player's sight and staying unseen for the next half second (or to the end of the level) shows "CLOSE!" beside the light, once per enemy and at most 5 a level. The result screen lists them as "Close calls: N". The server replays every signed run and scores it by the same rule.
 
@@ -57,7 +57,7 @@ Twenty-five of the jobs were done by Junie, JetBrains' coding agent, through the
 - a result read in one second, runs that survive a server restart, and no level that catches before the fan can act (Task 24);
 - a real chase on every level: the hold player and the tension gate (Task 23);
 - the Python/TypeScript parity test that replays every shipped route in the game engine; it found arrival counted 5-21 frames late (Task 4);
-- Qodana's Python inspections (Community linter, recommended profile) run on `pipeline/` and `scripts/` with zero problems allowed (`scripts/qodana.sh`, fail threshold 0): of the 237 problems in `docs/qodana-before.txt`, all 56 that were not about naming were fixed, and so was every naming one that was not a single capital letter. PyPep8Naming is excluded only in the seven pipeline files whose maths uses single capitals (P positions, E enemy tracks, L a level), so the formulas still read like the maths; `pipeline/tests/test_names.py` fails on any other non-lowercase name (Task 25).
+- Qodana's Python inspections (Community linter, recommended profile) run on `pipeline/` and `scripts/` with zero problems allowed (`scripts/qodana.sh`, fail threshold 0): of the 237 problems in `docs/qodana-before.txt`, all 56 that were not about naming were fixed, and so was every naming one that was not a single capital letter. PyPep8Naming is excluded only in the seven pipeline files whose maths uses single capitals (P positions, E enemy tracks, L a level), so the formulas still read like the maths; `pipeline/tests/test_names.py` fails on any other non-lowercase name (Task 25). Qodana's separate sanity check still lists 12 unresolved references in the pipeline (`docs/qodana.txt`); they are not counted as problems.
 
 `AI_SHOWCASE.md` lists every task, what it found and what failed; the logs are in `docs/junie-logs/`.
 
@@ -77,7 +77,7 @@ No GRID data? Skip `pipeline/run_data.sh`: with no `web/public/data/index.json` 
 - Sight is a fixed radius per player and per tower; there are no wards, bushes or walls of vision.
 - Tower positions are approximate.
 - Player positions come from GRID samples, a few seconds apart; between two samples a player moves in a straight line, so a pro can glide where the real one turned.
-- The hosted demo keeps its board on the server's own disk, which is cleared when the server restarts; a booth run with `npm run booth` keeps it in `./booth-data`. Each device keeps the runs it signed today with their inputs, and when the game or `/board` next loads it posts again any the server lost; the server replays them and stores each once by its run id. A run signed on a phone that never comes back is lost with the restart.
+- The hosted demo keeps its board on the server's own disk. An idle server is suspended, not stopped, so the board survives idle time, but a redeploy or a move to another host clears it; a booth run with `npm run booth` keeps it in `./booth-data`. Each device keeps the runs it signed today with their inputs, and when the game or `/board` next loads it posts again any the server lost; the server replays them and stores each once by its run id. A run signed on a phone that never comes back is lost when the board is cleared.
 
 ## Licence and data
 
