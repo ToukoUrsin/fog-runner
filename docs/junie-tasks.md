@@ -182,3 +182,23 @@ Reviewers who played cold: "I went 3 for 3 CAUGHT ... enemies walk into view fro
 6. The soak test plays 20 sessions instead of 3 (keep it under 6 minutes).
 7. A clone runs without GRID data. Add one hand-made sample level in web/public/sample/ (invented positions, not from any match, labelled "Sample level, not real match data" on screen). The game loads it when /data/index.json is missing, and the README's quick start says so. Test that the game boots on the sample level with no data folder.
 Keep movement, sight rules, level routes and scoring as they are, except the diagonal slide in item 4.
+
+## Task 22: nothing a stranger trips on
+Two reviewers played the build after Tasks 20 and 21 and reported:
+- "The Your Run screen says 'ARROW KEY TO SIGN THE BOARD' but moves on by itself after about 2 s, so a player's arrow press lands on the initials screen and moves the letter cursor."
+- "The in-game TODAY'S BOARD after signing showed two rows (1. ZZZ 2472, 2. ZZZ 2450) while the server /board showed only 1. ZZZ 2472."
+- "The legend says 'Green: the fastest route', but after a successful run the green route was often only a short dashed stub or hard to see."
+- "On the result screen the camera crops the pit ring at the edge of the frame."
+- "Once the runner looked visually inside the drawn pit ring but the level did not finish."
+- "The first arrow press right after the page loads is ignored."
+- "A held arrow stops the runner dead against small cross-shaped obstacles (about 1.3 s stuck)."
+- "On a 390 px phone held sideways the name labels are about 9 px."
+
+1. The final screen keeps its word. "YOUR RUN" waits for a press, or moves on to the initials by itself after 6 s for the booth. The press that leaves it opens the initials screen and is used up there, so it never moves a letter. The "SIGN THE BOARD" cue shows from the start. Add a Playwright test for this and update session.ts and scripts/runlength.mjs so the run-length measure counts the new wait.
+2. One board. The game's TODAY'S BOARD merges a new signed row the same way the server does (read server/server.mjs: one row per initials, keeping the best score). Add a vitest that compares the two on the same rows.
+3. The result screen shows its green route. After any run the green route is drawn whole, solid, above the other lines, and the result camera frames the start, the whole green route, the runner's path and the goal ring with a margin, at 1920x1080 and 1280x720. Make the legend say exactly what is drawn. Add a Playwright test that checks the goal ring and the route's end points are on screen with a margin.
+4. The ring is the goal. In both views draw the goal ring at exactly the engine's goal radius, so being inside the drawn ring means the level ends. Add a test.
+5. The first press counts. A press on the attract screen right after load (also before the data has finished loading) starts the run once the game is ready. Add a Playwright test with a press within 200 ms of load.
+6. No dead stops on small blocks. With scripts/stuck.mjs, find every case where a held single arrow or diagonal stays still for more than 0.5 s against a block of at most 3x3 walk cells on the shipped levels. Fix the slide so those cases move. Report the before/after counts in the commit. Keep the Python twin in pipeline/lib.py in step with the change and keep the parity test passing.
+7. Phones. At 844x390 the pros' name tags are at least 12 CSS px, without labels overlapping, as the existing label tests check.
+Keep sight rules, level routes and scoring as they are.
