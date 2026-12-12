@@ -121,7 +121,9 @@ test("the slab view draws a dome's ground circle within one cell of the engine r
 // all round and SOUTH_CLEAR cells to the south (the camera looks north from 35 degrees over the table, so stone up to
 // that far south stands in front of the floor), stone tops with stone two cells all round (off the lighter rim).
 // Samples near a sight dome, a puck, the runner's light or the goal ring are left out: those add light on purpose.
-// So is floor just north of a tower, which the tower stands in front of.
+// So is floor just north of a tower, which the tower stands in front of, and anything seen through a dome's red glass:
+// from a low camera a dome 1150 high stands in front of stone well past its ground circle (Task 23's opener
+// 3000378-g4-2728-tactical-pit has a stone top 1400 units north of an enemy behind its shell).
 const FLOOR_OVER_STONE = 25;   // luminance, 0-255
 // walk cells: a 220-unit wall seen at 70 degrees from straight down (the film's 55 plus half the 30 degree field of
 // view, the top of the screen) hides 220 * tan 70 = 604 units of floor behind it, about 6 cells; one more for the rim
@@ -141,9 +143,11 @@ test('the slab view draws every floor cell clearly brighter than every stone top
       return true;
     };
     const lit: [number, number, number][] = [[r.x, r.y, 900], [r.L.goal[0], r.L.goal[1], 500]];
-    for (const e of r.enemies) if (e.tr.isAlive(r.t)) { const [x, y] = e.tr.at(r.t); lit.push([x, y, RC + 150]); }
+    const domes: [number, number, number][] = [];
+    for (const e of r.enemies) if (e.tr.isAlive(r.t)) { const [x, y] = e.tr.at(r.t); if (!Number.isNaN(x)) domes.push([x, y, RC]); }
     for (const a of r.allies) if (a.tr.isAlive(r.t)) { const [x, y] = a.tr.at(r.t); lit.push([x, y, 250]); }
-    for (const w of r.enemyTowersAt(r.t)) lit.push([w.x, w.y, RT + 150]);
+    for (const w of r.enemyTowersAt(r.t)) domes.push([w.x, w.y, RT]);
+    for (const [x, y, R] of domes) lit.push([x, y, R + 150]);
     for (const w of r.towers) lit.push([w.x, w.y, 250]);
     // a tower (240 high, radius 80) stands in front of the floor north of it, like stone: 240 * tan 70 = 660 units;
     // toward the screen's sides it leans out in perspective, up to about half its height
@@ -155,6 +159,31 @@ test('the slab view draws every floor cell clearly brighter than every stone top
     const copy = document.createElement('canvas'); copy.width = c.width; copy.height = c.height;
     const g = copy.getContext('2d')!; g.drawImage(c, 0, 0);
     const k = c.width / 1920, px = g.getImageData(0, 0, c.width, c.height).data;
+    // each dome's outline on the screen, one cell wide of its glass: the hull of its shell's points as drawn (a solid
+    // hemisphere seen in perspective is convex)
+    const hull = (pts: number[][]) => {
+      pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+      const turn = (o: number[], a: number[], b: number[]) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+      const half = (list: number[][]) => list.reduce((h: number[][], p) => {
+        while (h.length >= 2 && turn(h[h.length - 2], h[h.length - 1], p) <= 0) h.pop();
+        h.push(p); return h;
+      }, []);
+      const lower = half(pts), upper = half([...pts].reverse());
+      return [...lower.slice(0, -1), ...upper.slice(0, -1)];
+    };
+    const glass = domes.map(([x, y, R]) => {
+      const pts: number[][] = [];
+      for (let a = 0; a < 48; a++) for (let e = 0; e <= 8; e++) {
+        const az = a * Math.PI / 24, el = e * Math.PI / 16, s = R + WC;
+        pts.push(f.project(x + s * Math.cos(el) * Math.cos(az), y + s * Math.cos(el) * Math.sin(az), s * Math.sin(el)));
+      }
+      return hull(pts);
+    });
+    const inside = (q: number[], h: number[][]) => h.every((p, i) => {
+      const n = h[(i + 1) % h.length];
+      return (n[0] - p[0]) * (q[1] - p[1]) - (n[1] - p[1]) * (q[0] - p[0]) >= 0;
+    });
+    const behindGlass = (x: number, y: number, z: number) => { const q = f.project(x, y, z); return glass.some(h => inside(q, h)); };
     const lum = (x: number, y: number, z: number) => {
       const [sx, sy] = f.project(x, y, z);
       if (sx < 10 || sx > 1910 || sy < 10 || sy > 1070) return null;
@@ -166,6 +195,7 @@ test('the slab view draws every floor cell clearly brighter than every stone top
       const x = (i + 0.5) * WC, y = (j + 0.5) * WC;
       if (!dark(x, y)) continue;
       const open = same(i, j, 1, south), walled = !open && same(i, j, 0);
+      if ((open || walled) && behindGlass(x, y, open ? 0 : WALL_H)) continue;
       const v = open ? lum(x, y, 0) : walled ? lum(x, y, WALL_H) : null;
       if (v === null) continue;
       (open ? floor : stone).push(v);
