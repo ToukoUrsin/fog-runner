@@ -1,14 +1,10 @@
-Full CI run with the level data present (ci.sh with E2E=1), on commit 0f09bd2, 2026-12-12.
+Full CI with the level data present, Task 26 merged (commit 9e9d171), 2026-12-12.
+Part 1, ci.sh on a home machine: type check, builds, server tests, pipeline pytest, unit tests (its browser step did not
+start there: another service held the test port).
+Parts 2-4, the browser tests on a 4-core runner: the flat view; the three full-session tests again after their screen
+waits moved from animation frames to a 100 ms poll (they had timed out on the slow runner); the slab view.
 
-remote runner: Fly machine 781354db3457e8 (ams, sandbox-large, pool) up in 1 s, uploading 3.0 MB
-
-added 58 packages in 3s
-npm notice
-npm notice New major version of npm available! 10.9.9 -> 12.2.3
-npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
-npm notice To update run: npm install -g npm@12.2.3
-npm notice
-
+===== Part 1: ci.sh =====
 > fog-runner@0.1.0 typecheck
 > tsc -p web/tsconfig.json
 
@@ -28,17 +24,17 @@ fonts/IBMPlexMono-Medium.ttf referenced in fonts/IBMPlexMono-Medium.ttf didn't r
 rendering chunks...
 computing gzip size...
 dist/board.html                    1.07 kB │ gzip:   0.54 kB
-dist/index.html                    1.81 kB │ gzip:   0.90 kB
+dist/index.html                    2.01 kB │ gzip:   0.95 kB
 dist/sw.js                         1.21 kB │ gzip:   0.61 kB
-dist/assets/board-DlcyKv8O.js      2.34 kB │ gzip:   1.35 kB
-dist/assets/offline-lL0hVhgy.js   31.56 kB │ gzip:  12.15 kB
-dist/assets/main-BzJWoWhu.js     546.02 kB │ gzip: 145.43 kB
+dist/assets/board-Cz5pazVI.js      2.34 kB │ gzip:   1.35 kB
+dist/assets/offline-C-xRsyvn.js   31.72 kB │ gzip:  12.21 kB
+dist/assets/main-og9L1Uj4.js     548.34 kB │ gzip: 146.47 kB
 
 (!) Some chunks are larger than 500 kB after minification. Consider:
 - Using dynamic import() to code-split the application
 - Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
 - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
-✓ built in 1.66s
+✓ built in 11.92s
 
 > fog-runner@0.1.0 build:test
 > VITE_TEST=1 vite build web --outDir dist-test
@@ -55,165 +51,308 @@ fonts/IBMPlexMono-Medium.ttf referenced in fonts/IBMPlexMono-Medium.ttf didn't r
 rendering chunks...
 computing gzip size...
 dist-test/board.html                   1.06 kB │ gzip:   0.54 kB
-dist-test/index.html                   1.81 kB │ gzip:   0.90 kB
+dist-test/index.html                   2.01 kB │ gzip:   0.95 kB
 dist-test/sw.js                        1.21 kB │ gzip:   0.61 kB
-dist-test/assets/board-ClxcFh3p.js     2.39 kB │ gzip:   1.38 kB
-dist-test/assets/scores-CAZmN5OH.js   31.36 kB │ gzip:  12.06 kB
-dist-test/assets/main-B9HnFVLx.js    548.12 kB │ gzip: 146.45 kB
+dist-test/assets/board-aN59W18L.js     2.39 kB │ gzip:   1.38 kB
+dist-test/assets/scores-BGp4wqsS.js   31.52 kB │ gzip:  12.12 kB
+dist-test/assets/main-DAhjVEwu.js    550.60 kB │ gzip: 147.52 kB
 
 (!) Some chunks are larger than 500 kB after minification. Consider:
 - Using dynamic import() to code-split the application
 - Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
 - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
-✓ built in 1.69s
+✓ built in 12.49s
 
- RUN  v2.1.9 /home/sandbox/w
+ RUN  v2.1.9 <local>
 
- ✓ tests/server.test.ts (101 tests) 5926ms
-   ✓ persistence > writes DATA_DIR/scores-YYYY-MM-DD.json and survives a restart 486ms
-   ✓ a signed run survives a server restart > a restart without DATA_DIR loses the run, a re-post brings it back as one row 495ms
+ ✓ tests/server.test.ts (101 tests) 29308ms
+   ✓ GET /api/scores > returns today's top 10, high to low 1574ms
+   ✓ replayed scores > a tampered input gives the replayed, lower score 472ms
+   ✓ one board: the server and the game list the same rows > each signed row merges into the game board as the server merges it: one row per run 1625ms
+   ✓ one board: the server and the game list the same rows > lists a tie with the earlier run first 501ms
+   ✓ a replayed run with a near miss > scores the same on the server as in the game, near miss points included 382ms
+   ✓ POST /api/scores rate limit > allows 30 POSTs a minute from one IP and answers the next with 429 724ms
+   ✓ persistence > writes DATA_DIR/scores-YYYY-MM-DD.json and survives a restart 2245ms
+   ✓ persistence > starts an empty board when the UTC day changes, keeping yesterday on disk 1296ms
+   ✓ persistence > a restart on a later day starts empty too 867ms
+   ✓ persistence > a damaged scores file reads as an empty board, not a crash 1263ms
+   ✓ a signed run survives a server restart > a restart without DATA_DIR loses the run, a re-post brings it back as one row 2311ms
+   ✓ a signed run survives a server restart > answers the board as well, and ignores ids that are not run ids 1163ms
+   ✓ a recorded run on the real levels > accepts the winning run with the replayed score 664ms
 
  Test Files  1 passed (1)
       Tests  101 passed (101)
-   Start at  10:02:49
-   Duration  6.45s (transform 166ms, setup 0ms, collect 204ms, tests 5.93s, environment 0ms, prepare 73ms)
+   Start at  16:37:28
+   Duration  32.11s (transform 946ms, setup 0ms, collect 1.23s, tests 29.31s, environment 0ms, prepare 585ms)
 
 ........................................................................ [ 77%]
 .....................                                                    [100%]
-93 passed in 13.62s
+93 passed in 53.88s
 
- RUN  v2.1.9 /home/sandbox/w
+ RUN  v2.1.9 <local>
 
- ✓ tests/slab.test.ts (29 tests) 99ms
- ✓ tests/engine.test.ts (100 tests) 487ms
- ✓ tests/labels.test.ts (29 tests) 19ms
- ✓ tests/scores.test.ts (19 tests) 38ms
- ✓ tests/daily.test.ts (13 tests) 72ms
- ✓ tests/lesson.test.ts (14 tests) 38ms
- ✓ tests/walls.test.ts (16 tests) 538ms
- ✓ tests/guide.test.ts (16 tests) 19ms
- ✓ tests/speed.test.ts (20 tests) 192ms
- ✓ tests/session.test.ts (10 tests) 49ms
- ✓ tests/presses.test.ts (15 tests) 8ms
- ✓ tests/touch.test.ts (13 tests) 8ms
- ✓ tests/danger.test.ts (6 tests) 8ms
- ✓ tests/route.test.ts (7 tests) 728ms
-   ✓ the route that existed, on every shipped level > starts at the start, stays on the floor and unseen, and ends in the goal ring 691ms
- ✓ tests/record.test.ts (9 tests) 45ms
- ✓ tests/goalring.test.ts (4 tests) 40ms
- ✓ tests/pad.test.ts (10 tests) 7ms
- ✓ tests/text.test.ts (9 tests) 7ms
- ✓ tests/bump.test.ts (5 tests) 18ms
- ✓ tests/sample.test.ts (4 tests) 48ms
- ✓ tests/server.test.ts (101 tests) 6655ms
-   ✓ GET /api/scores > returns today's top 10, high to low 334ms
-   ✓ persistence > writes DATA_DIR/scores-YYYY-MM-DD.json and survives a restart 553ms
-   ✓ persistence > starts an empty board when the UTC day changes, keeping yesterday on disk 322ms
-   ✓ a signed run survives a server restart > a restart without DATA_DIR loses the run, a re-post brings it back as one row 495ms
- ✓ tests/parity.test.ts (32 tests) 24112ms
-   ✓ pipeline and engine agree on the hold player > 2825047-g5-2831-loki-pit: holdRate matches stats.hold 4381ms
-   ✓ pipeline and engine agree on the hold player > 2764759-g1-3227-vulcan-home: holdRate matches stats.hold 4005ms
-   ✓ pipeline and engine agree on the hold player > 2764759-g3-2820-thanatos-pit: holdRate matches stats.hold 15521ms
+ ✓ tests/server.test.ts (101 tests) 27855ms
+   ✓ GET /api/scores > returns today's top 10, high to low 1827ms
+   ✓ GET /api/scores > reports the rank and the replayed score of a new run 301ms
+   ✓ replayed scores > a tampered input gives the replayed, lower score 568ms
+   ✓ one board: the server and the game list the same rows > each signed row merges into the game board as the server merges it: one row per run 1639ms
+   ✓ one board: the server and the game list the same rows > lists a tie with the earlier run first 504ms
+   ✓ a replayed run with a near miss > scores the same on the server as in the game, near miss points included 474ms
+   ✓ POST /api/scores rate limit > allows 30 POSTs a minute from one IP and answers the next with 429 460ms
+   ✓ persistence > writes DATA_DIR/scores-YYYY-MM-DD.json and survives a restart 2078ms
+   ✓ persistence > starts an empty board when the UTC day changes, keeping yesterday on disk 1334ms
+   ✓ persistence > a restart on a later day starts empty too 902ms
+   ✓ persistence > a damaged scores file reads as an empty board, not a crash 1263ms
+   ✓ a signed run survives a server restart > a restart without DATA_DIR loses the run, a re-post brings it back as one row 2355ms
+   ✓ a signed run survives a server restart > answers the board as well, and ignores ids that are not run ids 1214ms
+   ✓ GET /api/scores/stream > pushes the board on connect and again on each new score 331ms
+   ✓ a recorded run on the real levels > accepts the winning run with the replayed score 574ms
+ ✓ tests/engine.test.ts (100 tests) 3089ms
+ ✓ tests/slab.test.ts (30 tests) 1805ms
+   ✓ the film's play camera > keeps the runner on the screen anywhere on the map, edges and corners included 1082ms
+ ✓ tests/guide.test.ts (25 tests) 113ms
+ ✓ tests/labels.test.ts (29 tests) 49ms
+ ✓ tests/lesson.test.ts (16 tests) 5580ms
+   ✓ the lesson agrees with the map on every shipped level > every place word matches the route's side of the catch point 5351ms
+ ✓ tests/scores.test.ts (19 tests) 53ms
+ ✓ tests/daily.test.ts (13 tests) 107ms
+ ✓ tests/walls.test.ts (16 tests) 2356ms
+   ✓ the shipped walk mask > draws every cell as what it is 354ms
+   ✓ the shipped walk mask > draws no opening narrower than one walk cell 1271ms
+ ✓ tests/speed.test.ts (20 tests) 814ms
+   ✓ the tier ladder > never steps back up within a page load 685ms
+ ✓ tests/session.test.ts (10 tests) 413ms
+ ✓ tests/route.test.ts (7 tests) 2585ms
+   ✓ the route that existed, on every shipped level > starts at the start, stays on the floor and unseen, and ends in the goal ring 2393ms
+ ✓ tests/presses.test.ts (15 tests) 52ms
+ ✓ tests/touch.test.ts (13 tests) 98ms
+ ✓ tests/danger.test.ts (6 tests) 42ms
+ ✓ tests/record.test.ts (9 tests) 281ms
+ ✓ tests/goalring.test.ts (4 tests) 96ms
+ ✓ tests/parity.test.ts (32 tests) 149154ms
+   ✓ pipeline and engine agree on the hold player > 2825047-g5-2831-loki-pit: holdRate matches stats.hold 26272ms
+   ✓ pipeline and engine agree on the hold player > 2764759-g1-3227-vulcan-home: holdRate matches stats.hold 22603ms
+   ✓ pipeline and engine agree on the hold player > 2764759-g3-2820-thanatos-pit: holdRate matches stats.hold 99705ms
+ ✓ tests/pad.test.ts (10 tests) 18ms
+ ✓ tests/text.test.ts (9 tests) 14ms
+ ✓ tests/bump.test.ts (5 tests) 67ms
+ ✓ tests/sample.test.ts (4 tests) 153ms
 
  Test Files  22 passed (22)
-      Tests  481 passed (481)
-   Start at  10:03:11
-   Duration  28.52s (transform 786ms, setup 0ms, collect 1.54s, tests 33.24s, environment 5ms, prepare 1.67s)
+      Tests  493 passed (493)
+   Start at  16:39:04
+   Duration  222.50s (transform 2.97s, setup 0ms, collect 5.49s, tests 194.79s, environment 13ms, prepare 6.24s)
 
+===== Part 2: browser tests, flat view =====
+fonts/InterTT-SemiBold.ttf referenced in fonts/InterTT-SemiBold.ttf didn't resolve at build time, it will remain unchanged to be resolved at runtime
 
-Running 85 tests using 2 workers
+fonts/InterTT-Bold.ttf referenced in fonts/InterTT-Bold.ttf didn't resolve at build time, it will remain unchanged to be resolved at runtime
 
-  ✓   1 [flat] › tests/e2e/board.spec.ts:56:3 › second-monitor board › a run signed in the game appears on /board within 2 s (7.7s)
-  ✓   3 [flat] › tests/e2e/board.spec.ts:108:3 › a signed run survives a server restart › /board posts again a run the server lost, it is stored once, and later loads post nothing (10.8s)
-  ✓   4 [flat] › tests/e2e/ground.spec.ts:25:1 › following the goal arrow from the start of today's level 1 reaches the goal or a sight dome, never still for over 0.5 s (4.2s)
-  ✓   5 [flat] › tests/e2e/offline.spec.ts:29:1 › with the worker active, /?view=flat and /?x=1 load online (1.0s)
-  ✓   6 [flat] › tests/e2e/offline.spec.ts:34:1 › with the worker active and the network gone, /?view=flat and /?x=1 load from the cached game page (787ms)
-  ✓   7 [flat] › tests/e2e/sample.spec.ts:9:1 › with no data folder the game boots on the sample level and plays it (3.4s)
-  -   8 [flat] › tests/e2e/walls.spec.ts:15:1 › a small wall blob is drawn as dark as the big walls, and both clearly darker than the floor
-  ✓   9 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowUp from start, the runner is never still for more than half a second with floor ahead (3.9s)
-  ✓  10 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowDown from start, the runner is never still for more than half a second with floor ahead (3.8s)
-  ✓  11 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowLeft from start, the runner is never still for more than half a second with floor ahead (3.6s)
-  ✓  12 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowRight from start, the runner is never still for more than half a second with floor ahead (3.6s)
-  ✓  13 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowUp from 1/4 to goal, the runner is never still for more than half a second with floor ahead (3.6s)
-  ✓  14 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowDown from 1/4 to goal, the runner is never still for more than half a second with floor ahead (3.6s)
-  ✓  15 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowLeft from 1/4 to goal, the runner is never still for more than half a second with floor ahead (698ms)
-  ✓  16 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowRight from 1/4 to goal, the runner is never still for more than half a second with floor ahead (3.6s)
-  ✓  17 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowUp from 1/2 to goal, the runner is never still for more than half a second with floor ahead (803ms)
-  ✓  18 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowDown from 1/2 to goal, the runner is never still for more than half a second with floor ahead (3.7s)
-  ✓  19 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowLeft from 1/2 to goal, the runner is never still for more than half a second with floor ahead (675ms)
-  ✓  20 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowRight from 1/2 to goal, the runner is never still for more than half a second with floor ahead (3.6s)
-  ✓  21 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowUp from 3/4 to goal, the runner is never still for more than half a second with floor ahead (741ms)
-  ✓  22 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowDown from 3/4 to goal, the runner is never still for more than half a second with floor ahead (699ms)
-  ✓  23 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowLeft from 3/4 to goal, the runner is never still for more than half a second with floor ahead (695ms)
-  ✓  24 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowRight from 3/4 to goal, the runner is never still for more than half a second with floor ahead (731ms)
-SOAK {"sessions":20,"seconds":127,"heap_after_2":3591920,"heap_end":4042036,"heap_samples":[3916184,4061252],"errors":[]}
-  ✓   2 [flat] › tests/e2e/booth.spec.ts:84:1 › booth loop: clean reset across sessions, no leaks (2.1m)
-  ✓  25 [flat] › tests/e2e/booth.spec.ts:115:1 › a fan who walks away: the booth returns to attract by itself (1.8s)
-  ✓  26 [flat] › tests/e2e/booth.spec.ts:130:3 › signing › a fan who walks off after picking a letter keeps the run: it signs itself (15.0s)
-  ✓  27 [flat] › tests/e2e/booth.spec.ts:145:3 › signing › a fan who walks off without picking a letter: not signed, back to attract (14.4s)
-  ✓  28 [flat] › tests/e2e/booth.spec.ts:162:3 › operator keys › Shift+R twice returns to attract from any screen (2.1s)
-  ✓  29 [flat] › tests/e2e/booth.spec.ts:181:3 › operator keys › held for three seconds on attract clears today's board on this device only (7.5s)
-  ✓  30 [flat] › tests/e2e/booth.spec.ts:225:3 › the route that existed › a caught level shows the route label in the verdict panel (2.4s)
-  ✓  31 [flat] › tests/e2e/booth.spec.ts:276:5 › result screen at 1366x768 › wraps every line, keeps the panel off the gold path, and fits the window (2.0s)
-  ✓  32 [flat] › tests/e2e/booth.spec.ts:276:5 › result screen at 1280x720 › wraps every line, keeps the panel off the gold path, and fits the window (2.0s)
-  ✓  33 [flat] › tests/e2e/booth.spec.ts:311:5 › the result screen frames the route at 1920x1080 › the goal ring, the start and the green route are whole on screen, the legend names them (8.7s)
-  ✓  34 [flat] › tests/e2e/booth.spec.ts:311:5 › the result screen frames the route at 1280x720 › the goal ring, the start and the green route are whole on screen, the legend names them (4.7s)
+fonts/IBMPlexMono-Medium.ttf referenced in fonts/IBMPlexMono-Medium.ttf didn't resolve at build time, it will remain unchanged to be resolved at runtime
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+FFmpeg (playwright ffmpeg v1013) downloaded to <local>
+
+Running 83 tests using 3 workers
+
+  ✘   2 [flat] › tests/e2e/board.spec.ts:56:3 › second-monitor board › a run signed in the game appears on /board within 2 s (2.0m)
+  ✘   1 [flat] › tests/e2e/board.spec.ts:108:3 › a signed run survives a server restart › /board posts again a run the server lost, it is stored once, and later loads post nothing (2.0m)
+  ✓   4 [flat] › tests/e2e/booth.spec.ts:115:1 › a fan who walks away: the booth returns to attract by itself (2.7s)
+  ✘   3 [flat] › tests/e2e/booth.spec.ts:84:1 › booth loop: clean reset across sessions, no leaks (2.3m)
+  ✓   5 [flat] › tests/e2e/booth.spec.ts:130:3 › signing › a fan who walks off after picking a letter keeps the run: it signs itself (17.0s)
+  ✓   6 [flat] › tests/e2e/booth.spec.ts:145:3 › signing › a fan who walks off without picking a letter: not signed, back to attract (15.7s)
+  ✓   7 [flat] › tests/e2e/booth.spec.ts:162:3 › operator keys › Shift+R twice returns to attract from any screen (4.5s)
+  ✓   9 [flat] › tests/e2e/booth.spec.ts:225:3 › the route that existed › a caught level shows the route label in the verdict panel (4.4s)
+  ✓  10 [flat] › tests/e2e/booth.spec.ts:276:5 › result screen at 1366x768 › wraps every line, keeps the panel off the gold path, and fits the window (3.6s)
+  ✓  11 [flat] › tests/e2e/booth.spec.ts:276:5 › result screen at 1280x720 › wraps every line, keeps the panel off the gold path, and fits the window (3.3s)
+  ✓   8 [flat] › tests/e2e/booth.spec.ts:181:3 › operator keys › held for three seconds on attract clears today's board on this device only (9.8s)
+  ✓  13 [flat] › tests/e2e/booth.spec.ts:311:5 › the result screen frames the route at 1280x720 › the goal ring, the start and the green route are whole on screen, the legend names them (12.1s)
+  ✓  12 [flat] › tests/e2e/booth.spec.ts:311:5 › the result screen frames the route at 1920x1080 › the goal ring, the start and the green route are whole on screen, the legend names them (21.5s)
+  ✓  16 [flat] › tests/e2e/booth.spec.ts:421:3 › a calm start › when the countdown ends no warning ring and no red edge show, until the runner moves or 2 s pass (1.2s)
+  ✓  15 [flat] › tests/e2e/booth.spec.ts:392:3 › result prompt › the next level is one arrow away within 1 s of the result (19.7s)
+  ✓  17 [flat] › tests/e2e/booth.spec.ts:467:3 › no input bleed › after a result the next intro waits for a press, and no press cuts its countdown short (30.1s)
+  ✓  18 [flat] › tests/e2e/booth.spec.ts:490:3 › no input bleed › a waiting intro never starts by itself; 45 s with no input ends the run unsigned, then attract (36.0s)
+  ✓  20 [flat] › tests/e2e/booth.spec.ts:528:3 › no input bleed › the featured level's intro says who its player is, in one line of at most 12 words (8.6s)
+  ✓  19 [flat] › tests/e2e/booth.spec.ts:509:3 › no input bleed › every countdown says only GO IN 3, 2, 1 (43.0s)
 RESULT TAGS ON LINES [{"level":"2825034-g2-735-blaber-pit","tag":"Sheiden","px":4},{"level":"2825034-g2-735-blaber-pit","tag":"Isles","px":34}]
-  ✓  35 [flat] › tests/e2e/booth.spec.ts:354:3 › result screen name tags off the route lines at 1920x1080 › the tags of today's three levels keep off the gold, white and green lines (31.4s)
-  ✓  36 [flat] › tests/e2e/booth.spec.ts:392:3 › result prompt › the next level is one arrow away within 1 s of the result (8.5s)
-  ✓  37 [flat] › tests/e2e/booth.spec.ts:421:3 › a calm start › when the countdown ends no warning ring and no red edge show, until the runner moves or 2 s pass (587ms)
-  ✓  38 [flat] › tests/e2e/booth.spec.ts:467:3 › no input bleed › after a result the next intro waits for a press, and no press cuts its countdown short (11.0s)
-  ✓  39 [flat] › tests/e2e/booth.spec.ts:490:3 › no input bleed › a waiting intro never starts by itself; 45 s with no input ends the run unsigned, then attract (11.0s)
-  ✓  40 [flat] › tests/e2e/booth.spec.ts:509:3 › no input bleed › every countdown says only GO IN 3, 2, 1 (11.3s)
-  ✓  41 [flat] › tests/e2e/booth.spec.ts:528:3 › no input bleed › the featured level's intro says who its player is, in one line of at most 12 words (468ms)
-  ✓  42 [flat] › tests/e2e/booth.spec.ts:547:3 › no input bleed › a diagonal pressed on a result leaves it, and the next intro still waits for its own press (24.9s)
-  ✓  43 [flat] › tests/e2e/booth.spec.ts:570:3 › no input bleed › an arrow held from the level before does not steer until it is released (11.2s)
-  ✓  44 [flat] › tests/e2e/booth.spec.ts:593:3 › no input bleed › the initials screen ignores presses for its first 0.5 s (13.0s)
-  ✓  45 [flat] › tests/e2e/booth.spec.ts:624:3 › intro press › an arrow on the intro card starts play at once and moves the light that way (524ms)
-  ✓  46 [flat] › tests/e2e/booth.spec.ts:676:3 › still playing? › nobody answers: back to attract after 10 s, not before (1.3s)
-  ✓  47 [flat] › tests/e2e/booth.spec.ts:686:3 › still playing? › the staff combo on "Still playing?" leaves no press behind (1.5s)
-  ✓  48 [flat] › tests/e2e/booth.spec.ts:701:3 › still playing? › any key continues the run where it was (1.2s)
-  ✓  49 [flat] › tests/e2e/booth.spec.ts:720:3 › still playing? › a fan who presses to skip the intro and then nothing is asked (1.2s)
-  ✓  50 [flat] › tests/e2e/booth.spec.ts:743:3 › still playing? › one start press, then nothing: "Still playing?" at the end of level 1 (1.3s)
-  ✓  51 [flat] › tests/e2e/booth.spec.ts:768:3 › still playing? after a tap that only started the level › asked, then back to attract, never the next level (721ms)
-  ✓  52 [flat] › tests/e2e/booth.spec.ts:815:3 › the first press counts › a press within 200 ms of load, while the data is still loading, starts one run once the game is ready (1.9s)
-  ✓  53 [flat] › tests/e2e/booth.spec.ts:828:3 › the first press counts › a press on the attract screen the moment it shows starts the run (522ms)
-  ✓  54 [flat] › tests/e2e/booth.spec.ts:841:3 › YOUR RUN keeps its word › waits for a press; the press opens the initials and moves no letter (8.0s)
-  ✓  55 [flat] › tests/e2e/booth.spec.ts:859:3 › YOUR RUN keeps its word › moves on to the initials by itself after 6 s for the booth (8.0s)
-  ✓  56 [flat] › tests/e2e/booth.spec.ts:874:3 › YOUR RUN keeps its word › one real key press on YOUR RUN opens the initials with the cursor on letter 1 (8.2s)
-  ✓  57 [flat] › tests/e2e/booth.spec.ts:887:3 › YOUR RUN keeps its word › a key held from YOUR RUN does nothing on the initials (8.1s)
-  ✓  58 [flat] › tests/e2e/booth.spec.ts:900:3 › YOUR RUN keeps its word › a double tap meant for the last result does not skip it (8.2s)
-  ✓  59 [flat] › tests/e2e/booth.spec.ts:939:3 › quick presses › 3 presses of 20 ms each move the letter 3 times (5.4s)
-  ✓  60 [flat] › tests/e2e/booth.spec.ts:957:3 › first load › at most 8 data requests before the attract screen (1.5s)
-  ✓  61 [flat] › tests/e2e/booth.spec.ts:977:3 › the board after signing › the signed row shows at once and is never lost to a slow server (9.1s)
-  ✓  62 [flat] › tests/e2e/booth.spec.ts:998:3 › kiosk › browser Back does not leave the game (1.6s)
-  ✓  63 [flat] › tests/e2e/booth.spec.ts:1014:3 › kiosk › with the server gone, TODAY'S BEST shows the last board it saw, marked offline (508ms)
-  ✓  64 [flat] › tests/e2e/booth.spec.ts:1059:3 › gamepad › a pad alone plays from attract into level 1 (2.5s)
-  ✓  65 [flat] › tests/e2e/booth.spec.ts:1095:3 › gamepad › 3 d-pad presses of 20 ms each move the letter 3 times (5.7s)
-  ✓  66 [flat] › tests/e2e/booth.spec.ts:1114:3 › touch › a touch-first device says TAP / SWIPE from the first screen, before any touch (412ms)
-  ✓  67 [flat] › tests/e2e/booth.spec.ts:1121:3 › touch › taps start the game and a held finger steers the light (1.6s)
-  ✓  68 [flat] › tests/e2e/booth.spec.ts:1152:3 › touch › the stick knob never covers the runner (623ms)
-  ✓  69 [flat] › tests/e2e/booth.spec.ts:1177:3 › keyboard booth › a desk with a mouse and keys says ARROW KEY, not TAP (469ms)
-  ✓  70 [flat] › tests/e2e/booth.spec.ts:1209:3 › phone landscape › labels and HUD fit the screen on the intro card and at the start of play (737ms)
-  ✓  71 [flat] › tests/e2e/booth.spec.ts:1226:3 › phone landscape › no HUD text under 12 CSS px; the minimap has no legend and is at least 110 CSS px (416ms)
-  ✓  72 [flat] › tests/e2e/booth.spec.ts:1248:5 › labels in the first seconds at 1920x1080 › no two labels intersect, none sits on a dot or the HUD, on the daily levels of today and the next 7 days (13.5s)
-  ✓  73 [flat] › tests/e2e/booth.spec.ts:1248:5 › labels in the first seconds at 1280x720 › no two labels intersect, none sits on a dot or the HUD, on the daily levels of today and the next 7 days (12.1s)
-  ✓  74 [flat] › tests/e2e/booth.spec.ts:1248:5 › labels in the first seconds at 844x390 › no two labels intersect, none sits on a dot or the HUD, on the daily levels of today and the next 7 days (9.4s)
-  ✓  75 [flat] › tests/e2e/booth.spec.ts:1307:3 › the runner on the screen › the flat view draws the runner at least 28 px across (995ms)
-  ✓  76 [flat] › tests/e2e/booth.spec.ts:1323:3 › initials hint › "Pick a letter to keep your score" until a letter is picked (4.8s)
-  ✓  77 [flat] › tests/e2e/booth.spec.ts:1334:3 › portrait phone › asks to turn the phone sideways (157ms)
-  ✓  78 [slab] › tests/e2e/slab.spec.ts:30:1 › the slab view renders: a lit board, and the runner brighter than the stone around it (17.0s)
-  ✓  80 [slab] › tests/e2e/slab.spec.ts:59:1 › the slab view draws the runner at least 28 px across at 1080p, with YOU next to it (12.0s)
-  ✓  81 [slab] › tests/e2e/slab.spec.ts:76:1 › the slab view draws a dome's ground circle within one cell of the engine radius (18.3s)
-  ✓  82 [slab] › tests/e2e/slab.spec.ts:134:1 › the slab view draws every floor cell clearly brighter than every stone top (13.5s)
-  ✓  83 [slab] › tests/e2e/slab.spec.ts:215:1 › the slab view boots at the full tier and draws a play frame in at most 40 draw calls (6.8s)
-  ✓  84 [slab] › tests/e2e/slab.spec.ts:233:1 › the slab view on a slow device: full, then lite, then flat; a reload starts at full again (59.1s)
-  ✓  85 [slab] › tests/e2e/slab.spec.ts:271:1 › ?view=flat keeps the 2D drawing in the slab view project (3.8s)
-SOAK {"sessions":3,"seconds":132,"heap_after_2":5604196,"heap_end":5686696,"heap_samples":[],"errors":[]}
-  ✓  79 [slab] › tests/e2e/booth.spec.ts:84:1 › booth loop: clean reset across sessions, no leaks (2.3m)
+  ✓  14 [flat] › tests/e2e/booth.spec.ts:354:3 › result screen name tags off the route lines at 1920x1080 › the tags of today's three levels keep off the gold, white and green lines (1.6m)
+  ✓  22 [flat] › tests/e2e/booth.spec.ts:570:3 › no input bleed › an arrow held from the level before does not steer until it is released (40.6s)
+  ✓  24 [flat] › tests/e2e/booth.spec.ts:624:3 › intro press › an arrow on the intro card starts play at once and moves the light that way (2.2s)
+  ✓  23 [flat] › tests/e2e/booth.spec.ts:593:3 › no input bleed › the initials screen ignores presses for its first 0.5 s (39.5s)
+  ✓  25 [flat] › tests/e2e/booth.spec.ts:676:3 › still playing? › nobody answers: back to attract after 10 s, not before (4.4s)
+  ✓  26 [flat] › tests/e2e/booth.spec.ts:686:3 › still playing? › the staff combo on "Still playing?" leaves no press behind (3.7s)
+  ✓  27 [flat] › tests/e2e/booth.spec.ts:701:3 › still playing? › any key continues the run where it was (3.5s)
+  ✓  28 [flat] › tests/e2e/booth.spec.ts:720:3 › still playing? › a fan who presses to skip the intro and then nothing is asked (3.6s)
+  ✓  29 [flat] › tests/e2e/booth.spec.ts:743:3 › still playing? › one start press, then nothing: "Still playing?" at the end of level 1 (3.5s)
+  ✓  30 [flat] › tests/e2e/booth.spec.ts:768:3 › still playing? after a tap that only started the level › asked, then back to attract, never the next level (2.2s)
+  ✓  31 [flat] › tests/e2e/booth.spec.ts:815:3 › the first press counts › a press within 200 ms of load, while the data is still loading, starts one run once the game is ready (2.9s)
+  ✓  32 [flat] › tests/e2e/booth.spec.ts:828:3 › the first press counts › a press on the attract screen the moment it shows starts the run (1.4s)
+  ✓  21 [flat] › tests/e2e/booth.spec.ts:547:3 › no input bleed › a diagonal pressed on a result leaves it, and the next intro still waits for its own press (1.3m)
+  ✓  34 [flat] › tests/e2e/booth.spec.ts:859:3 › YOUR RUN keeps its word › moves on to the initials by itself after 6 s for the booth (18.3s)
+  ✓  33 [flat] › tests/e2e/booth.spec.ts:841:3 › YOUR RUN keeps its word › waits for a press; the press opens the initials and moves no letter (19.3s)
+  ✓  35 [flat] › tests/e2e/booth.spec.ts:874:3 › YOUR RUN keeps its word › one real key press on YOUR RUN opens the initials with the cursor on letter 1 (18.5s)
+  ✓  38 [flat] › tests/e2e/booth.spec.ts:939:3 › quick presses › 3 presses of 20 ms each move the letter 3 times (11.0s)
+  ✓  36 [flat] › tests/e2e/booth.spec.ts:887:3 › YOUR RUN keeps its word › a key held from YOUR RUN does nothing on the initials (16.8s)
+  ✓  39 [flat] › tests/e2e/booth.spec.ts:957:3 › first load › at most 8 data requests before the attract screen (2.0s)
+  ✓  37 [flat] › tests/e2e/booth.spec.ts:900:3 › YOUR RUN keeps its word › a double tap meant for the last result does not skip it (17.3s)
+  ✓  42 [flat] › tests/e2e/booth.spec.ts:1014:3 › kiosk › with the server gone, TODAY'S BEST shows the last board it saw, marked offline (946ms)
+  ✓  41 [flat] › tests/e2e/booth.spec.ts:998:3 › kiosk › browser Back does not leave the game (2.1s)
+  ✓  43 [flat] › tests/e2e/booth.spec.ts:1059:3 › gamepad › a pad alone plays from attract into level 1 (3.4s)
+  ✓  45 [flat] › tests/e2e/booth.spec.ts:1114:3 › touch › a touch-first device says TAP / SWIPE from the first screen, before any touch (871ms)
+  ✓  46 [flat] › tests/e2e/booth.spec.ts:1121:3 › touch › taps start the game and a held finger steers the light (2.1s)
+  ✓  47 [flat] › tests/e2e/booth.spec.ts:1152:3 › touch › the stick knob never covers the runner (1.1s)
+  ✓  48 [flat] › tests/e2e/booth.spec.ts:1177:3 › keyboard booth › a desk with a mouse and keys says ARROW KEY, not TAP (862ms)
+  ✓  49 [flat] › tests/e2e/booth.spec.ts:1209:3 › phone landscape › labels and HUD fit the screen on the intro card and at the start of play (1.6s)
+  ✓  50 [flat] › tests/e2e/booth.spec.ts:1226:3 › phone landscape › no HUD text under 12 CSS px; the minimap has no legend and is at least 110 CSS px (751ms)
+  ✓  44 [flat] › tests/e2e/booth.spec.ts:1095:3 › gamepad › 3 d-pad presses of 20 ms each move the letter 3 times (10.8s)
+  ✓  40 [flat] › tests/e2e/booth.spec.ts:977:3 › the board after signing › the signed row shows at once and is never lost to a slow server (14.4s)
+  ✓  53 [flat] › tests/e2e/booth.spec.ts:1248:5 › labels in the first seconds at 844x390 › no two labels intersect, none sits on a dot or the HUD, on the daily levels of today and the next 7 days (1.0m)
+  ✓  52 [flat] › tests/e2e/booth.spec.ts:1248:5 › labels in the first seconds at 1280x720 › no two labels intersect, none sits on a dot or the HUD, on the daily levels of today and the next 7 days (1.2m)
+  ✓  54 [flat] › tests/e2e/booth.spec.ts:1314:5 › intro cards at 1920x1080 › frame the runner and the goal with its name, clear of the card text, in the flat and the slab view (8.8s)
+  ✓  51 [flat] › tests/e2e/booth.spec.ts:1248:5 › labels in the first seconds at 1920x1080 › no two labels intersect, none sits on a dot or the HUD, on the daily levels of today and the next 7 days (1.2m)
+  ✓  57 [flat] › tests/e2e/booth.spec.ts:1365:5 › the map fills the screen at 1280x720 › no screen column is all black on level 1 (2.1s)
+  ✓  55 [flat] › tests/e2e/booth.spec.ts:1314:5 › intro cards at 1280x720 › frame the runner and the goal with its name, clear of the card text, in the flat and the slab view (5.3s)
+  ✓  58 [flat] › tests/e2e/booth.spec.ts:1365:5 › the map fills the screen at 844x390 › no screen column is all black on level 1 (1.7s)
+  ✓  56 [flat] › tests/e2e/booth.spec.ts:1314:5 › intro cards at 844x390 › frame the runner and the goal with its name, clear of the card text, in the flat and the slab view (4.2s)
+  ✓  61 [flat] › tests/e2e/booth.spec.ts:1436:3 › portrait phone › asks to turn the phone sideways (2.2s)
+  ✓  59 [flat] › tests/e2e/booth.spec.ts:1409:3 › the runner on the screen › the flat view draws the runner at least 28 px across (4.0s)
+  ✓  62 [flat] › tests/e2e/booth.spec.ts:1447:3 › narrow desktop window › asks to make the window wider, and not in a landscape window (1.5s)
+  ✓  64 [flat] › tests/e2e/offline.spec.ts:29:1 › with the worker active, /?view=flat and /?x=1 load online (1.6s)
+  ✓  65 [flat] › tests/e2e/offline.spec.ts:34:1 › with the worker active and the network gone, /?view=flat and /?x=1 load from the cached game page (2.2s)
+  ✓  66 [flat] › tests/e2e/sample.spec.ts:9:1 › with no data folder the game boots on the sample level and plays it (4.3s)
+  ✓  63 [flat] › tests/e2e/ground.spec.ts:25:1 › following the goal arrow from the start of today's level 1 reaches the goal or a sight dome, never still for over 0.5 s (10.1s)
+  -  67 [flat] › tests/e2e/walls.spec.ts:15:1 › a small wall blob is drawn as dark as the big walls, and both clearly darker than the floor
+  ✓  60 [flat] › tests/e2e/booth.spec.ts:1425:3 › initials hint › "Pick a letter to keep your score" until a letter is picked (15.7s)
+  ✓  68 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowUp from start, the runner is never still for more than half a second with floor ahead (9.1s)
+  ✓  70 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowLeft from start, the runner is never still for more than half a second with floor ahead (10.6s)
+  ✓  69 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowDown from start, the runner is never still for more than half a second with floor ahead (12.0s)
+  ✓  71 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowRight from start, the runner is never still for more than half a second with floor ahead (10.3s)
+  ✓  74 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowLeft from 1/4 to goal, the runner is never still for more than half a second with floor ahead (1.8s)
+  ✓  73 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowDown from 1/4 to goal, the runner is never still for more than half a second with floor ahead (9.1s)
+  ✓  72 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowUp from 1/4 to goal, the runner is never still for more than half a second with floor ahead (11.1s)
+  ✓  76 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowUp from 1/2 to goal, the runner is never still for more than half a second with floor ahead (2.0s)
+  ✓  78 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowLeft from 1/2 to goal, the runner is never still for more than half a second with floor ahead (2.1s)
+  ✓  75 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowRight from 1/4 to goal, the runner is never still for more than half a second with floor ahead (8.5s)
+  ✓  80 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowUp from 3/4 to goal, the runner is never still for more than half a second with floor ahead (1.9s)
+  ✓  77 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowDown from 1/2 to goal, the runner is never still for more than half a second with floor ahead (8.4s)
+  ✓  81 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowDown from 3/4 to goal, the runner is never still for more than half a second with floor ahead (2.1s)
+  ✓  82 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowLeft from 3/4 to goal, the runner is never still for more than half a second with floor ahead (2.7s)
+  ✓  79 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowRight from 1/2 to goal, the runner is never still for more than half a second with floor ahead (8.3s)
+  ✓  83 [flat] › tests/e2e/wedge.spec.ts:33:5 › holding ArrowRight from 3/4 to goal, the runner is never still for more than half a second with floor ahead (2.2s)
 
-  Slow test file: [flat] › tests/e2e/booth.spec.ts (7.2m)
-  Consider running tests from slow files in parallel. See: https://playwright.dev/docs/test-parallel
+
+  1) [flat] › tests/e2e/board.spec.ts:56:3 › second-monitor board › a run signed in the game appears on /board within 2 s 
+
+    Test timeout of 120000ms exceeded.
+
+    Error: page.waitForFunction: Test timeout of 120000ms exceeded.
+
+      14 | async function st(page: Page) { return page.evaluate(() => (window as any).__fog.state()); }
+      15 | async function waitState(page: Page, s: string, ms = 120000) {
+    > 16 |   await page.waitForFunction(x => (window as any).__fog?.state().state === x, s, { timeout: ms });
+         |              ^
+      17 | }
+      18 | async function tap(page: Page, key = 'ArrowRight') { await page.keyboard.down(key); await page.keyboard.up(key); }
+      19 | // presses within 150 ms of another are one chord (presses.ts CHORD_MS): a new press waits this long
+        at waitState (<local>)
+        at playToInitials (<local>)
+        at <local>
+
+    Error Context: test-results/board-second-monitor-board-8e348-appears-on-board-within-2-s-flat/error-context.md
+
+  2) [flat] › tests/e2e/board.spec.ts:108:3 › a signed run survives a server restart › /board posts again a run the server lost, it is stored once, and later loads post nothing 
+
+    Test timeout of 120000ms exceeded.
+
+    Error: page.waitForFunction: Test timeout of 120000ms exceeded.
+
+      14 | async function st(page: Page) { return page.evaluate(() => (window as any).__fog.state()); }
+      15 | async function waitState(page: Page, s: string, ms = 120000) {
+    > 16 |   await page.waitForFunction(x => (window as any).__fog?.state().state === x, s, { timeout: ms });
+         |              ^
+      17 | }
+      18 | async function tap(page: Page, key = 'ArrowRight') { await page.keyboard.down(key); await page.keyboard.up(key); }
+      19 | // presses within 150 ms of another are one chord (presses.ts CHORD_MS): a new press waits this long
+        at waitState (<local>)
+        at playToInitials (<local>)
+        at <local>
+
+    Error Context: test-results/board-a-signed-run-survive-0dec3-nd-later-loads-post-nothing-flat/error-context.md
+
+  3) [flat] › tests/e2e/booth.spec.ts:84:1 › booth loop: clean reset across sessions, no leaks ─────
+
+    TimeoutError: page.waitForFunction: Timeout 120000ms exceeded.
+
+      14 | async function st(page: Page) { return page.evaluate(() => (window as any).__fog.state()); }
+      15 | async function waitState(page: Page, s: string, ms = 120000) {
+    > 16 |   await page.waitForFunction(x => (window as any).__fog?.state().state === x, s, { timeout: ms });
+         |              ^
+      17 | }
+      18 | async function tap(page: Page, key = 'ArrowRight') { await page.keyboard.down(key); await page.keyboard.up(key); }
+      19 | // presses within 150 ms of another are one chord (presses.ts CHORD_MS): a new press waits this long
+        at waitState (<local>)
+        at sign (<local>)
+        at playSession (<local>)
+        at <local>
+
+    Error Context: test-results/booth-booth-loop-clean-reset-across-sessions-no-leaks-flat/error-context.md
+
+  3 failed
+    [flat] › tests/e2e/board.spec.ts:56:3 › second-monitor board › a run signed in the game appears on /board within 2 s 
+    [flat] › tests/e2e/board.spec.ts:108:3 › a signed run survives a server restart › /board posts again a run the server lost, it is stored once, and later loads post nothing 
+    [flat] › tests/e2e/booth.spec.ts:84:1 › booth loop: clean reset across sessions, no leaks ──────
   1 skipped
-  84 passed (9.7m)
-remote runner: exit 0
+  79 passed (8.0m)
+
+===== Part 3: the three full-session tests, after the polling fix =====
+fonts/InterTT-SemiBold.ttf referenced in fonts/InterTT-SemiBold.ttf didn't resolve at build time, it will remain unchanged to be resolved at runtime
+
+fonts/InterTT-Bold.ttf referenced in fonts/InterTT-Bold.ttf didn't resolve at build time, it will remain unchanged to be resolved at runtime
+
+fonts/IBMPlexMono-Medium.ttf referenced in fonts/IBMPlexMono-Medium.ttf didn't resolve at build time, it will remain unchanged to be resolved at runtime
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+
+Running 3 tests using 1 worker
+
+  ✓  1 [flat] › tests/e2e/board.spec.ts:57:3 › second-monitor board › a run signed in the game appears on /board within 2 s (8.0s)
+  ✓  2 [flat] › tests/e2e/board.spec.ts:109:3 › a signed run survives a server restart › /board posts again a run the server lost, it is stored once, and later loads post nothing (11.9s)
+SOAK {"sessions":20,"seconds":132,"heap_after_2":3624560,"heap_end":4135804,"heap_samples":[4039844,4168388],"errors":[]}
+  ✓  3 [flat] › tests/e2e/booth.spec.ts:85:1 › booth loop: clean reset across sessions, no leaks (2.2m)
+
+  3 passed (2.6m)
+
+===== Part 4: browser tests, slab view =====
+fonts/InterTT-SemiBold.ttf referenced in fonts/InterTT-SemiBold.ttf didn't resolve at build time, it will remain unchanged to be resolved at runtime
+
+fonts/InterTT-Bold.ttf referenced in fonts/InterTT-Bold.ttf didn't resolve at build time, it will remain unchanged to be resolved at runtime
+
+fonts/IBMPlexMono-Medium.ttf referenced in fonts/IBMPlexMono-Medium.ttf didn't resolve at build time, it will remain unchanged to be resolved at runtime
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+
+Running 11 tests using 1 worker
+
+SOAK {"sessions":3,"seconds":141,"heap_after_2":5646032,"heap_end":5789368,"heap_samples":[],"errors":[]}
+  ✓   1 [slab] › tests/e2e/booth.spec.ts:85:1 › booth loop: clean reset across sessions, no leaks (2.5m)
+  ✓   2 [slab] › tests/e2e/booth.spec.ts:1315:5 › intro cards at 1920x1080 › frame the runner and the goal with its name, clear of the card text, in the flat and the slab view (45.5s)
+  ✓   3 [slab] › tests/e2e/booth.spec.ts:1315:5 › intro cards at 1280x720 › frame the runner and the goal with its name, clear of the card text, in the flat and the slab view (38.0s)
+  ✓   4 [slab] › tests/e2e/booth.spec.ts:1315:5 › intro cards at 844x390 › frame the runner and the goal with its name, clear of the card text, in the flat and the slab view (15.2s)
+  ✓   5 [slab] › tests/e2e/slab.spec.ts:30:1 › the slab view renders: a lit board, and the runner brighter than the stone around it (27.5s)
+  ✓   6 [slab] › tests/e2e/slab.spec.ts:59:1 › the slab view draws the runner at least 28 px across at 1080p, with YOU next to it (13.4s)
+  ✓   7 [slab] › tests/e2e/slab.spec.ts:76:1 › the slab view draws a dome's ground circle within one cell of the engine radius (17.0s)
+  ✓   8 [slab] › tests/e2e/slab.spec.ts:134:1 › the slab view draws every floor cell clearly brighter than every stone top (18.2s)
+  ✓   9 [slab] › tests/e2e/slab.spec.ts:215:1 › the slab view boots at the full tier and draws a play frame in at most 40 draw calls (10.1s)
+  ✓  10 [slab] › tests/e2e/slab.spec.ts:233:1 › the slab view on a slow device: full, then lite, then flat; a reload starts at full again (45.3s)
+  ✓  11 [slab] › tests/e2e/slab.spec.ts:271:1 › ?view=flat keeps the 2D drawing in the slab view project (4.0s)
+
+  11 passed (6.5m)

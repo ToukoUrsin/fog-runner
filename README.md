@@ -47,7 +47,7 @@ The first load fetches only the index, the map, the attract level and today's th
 
 ## Built with JetBrains Junie
 
-Twenty-five of the jobs were done by Junie, JetBrains' coding agent, through the Junie CLI on this repo with Claude Opus 5.5 as its model and `.junie/AGENTS.md` as its guidelines; Tasks 14, 16 and 17 ran as tasks in JetBrains Air. Each job was a written brief in `docs/junie-tasks.md`; when CI failed after a job, Junie got the failure log and fixed it. The jobs that shaped the game:
+Twenty-six of the jobs were done by Junie, JetBrains' coding agent, through the Junie CLI on this repo with Claude Opus 5.5 as its model and `.junie/AGENTS.md` as its guidelines; Tasks 14, 16 and 17 ran as tasks in JetBrains Air. Each job was a written brief in `docs/junie-tasks.md`; when CI failed after a job, Junie got the failure log and fixed it. The jobs that shaped the game:
 
 - the 3D slab view, drawn in three.js at the engine's exact sight radius (Tasks 11, 20);
 - server-side replay of every signed run, the live second-monitor board and the offline booth (Task 6);
@@ -55,6 +55,7 @@ Twenty-five of the jobs were done by Junie, JetBrains' coding agent, through the
 - the result screen: the green route that existed and a one-line lesson (Tasks 8, 10);
 - danger shown one second ahead, and no press carried from one screen to the next (Tasks 21, 23, 24);
 - a result read in one second, runs that survive a server restart, and no level that catches before the fan can act (Task 24);
+- intro cards that frame the start and the goal, a goal arrow that keeps out of sight circles, and a lesson whose directions match the map (Task 26);
 - a real chase on every level: the hold player and the tension gate (Task 23);
 - the Python/TypeScript parity test that replays every shipped route in the game engine; it found arrival counted 5-21 frames late (Task 4);
 - Qodana's Python inspections (Community linter, recommended profile) run on `pipeline/` and `scripts/` with zero problems allowed (`scripts/qodana.sh`, fail threshold 0): of the 237 problems in `docs/qodana-before.txt`, all 56 that were not about naming were fixed, and so was every naming one that was not a single capital letter. PyPep8Naming is excluded only in the seven pipeline files whose maths uses single capitals (P positions, E enemy tracks, L a level), so the formulas still read like the maths; `pipeline/tests/test_names.py` fails on any other non-lowercase name (Task 25). Qodana's separate sanity check still lists 12 unresolved references in the pipeline (`docs/qodana.txt`); they are not counted as problems.

@@ -1,0 +1,34 @@
+CI after Task 26 (before the merge): one unit test failed. Task 26.4 stopped the play camera at the map's edge; in the
+slab view's tilted camera that pushed a runner near a side edge off the screen, and the sight check at the edge could no
+longer pass. Fix: the slab view keeps the older follow stop; a new test keeps the runner on screen anywhere on the map.
+Then three browser tests (the full sessions at 30x) timed out on a slow runner waiting on animation frames; their waits
+now poll every 100 ms.
+
+ ✓ tests/sample.test.ts (4 tests) 267ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/slab.test.ts > the film's play camera > rises just enough to keep a nearby sight whole on the screen, never above 30 degrees
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/slab.test.ts:306:89
+    304|     expect(tilt).toBeLessThan(FILM_TILT);
+    305|     expect(tilt).toBeGreaterThanOrEqual(FAIR_TILT_MIN);
+    306|     expect(circleOnScreen(cameraPose(aim[0], aim[1], span, tilt, 0, SL…
+       |                                                                                         ^
+    307|     // one 5 degree step lower would cut it
+    308|     expect(circleOnScreen(cameraPose(aim[0], aim[1], span, tilt + 5 * …
+
+ Test Files  1 failed | 21 passed (22)
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+      Tests  1 failed | 491 passed (492)
+   Start at  16:30:13
+   Duration  188.15s (transform 3.07s, setup 0ms, collect 6.03s, tests 157.74s, environment 13ms, prepare 7.65s)
+
