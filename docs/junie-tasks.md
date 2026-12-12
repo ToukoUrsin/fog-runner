@@ -261,3 +261,17 @@ Qodana for Python (Community linter, recommended profile) on pipeline/ and scrip
 3. Add scripts/qodana.sh that installs the Qodana CLI if missing and runs the scan with the repo's qodana.yaml, failing on any problem (fail-threshold 0). Add a .run/ configuration "Qodana (pipeline)" that runs it, and one "pipeline tests (debug)" that runs pytest on pipeline/tests under the debugger.
 4. README: one line in the JetBrains section saying Qodana's Python inspections run on the pipeline with zero problems, how many were fixed and which rule is excluded where and why.
 Do not run qodana here; it will be run after you finish.
+
+
+## Task 26: what a stranger reads on each screen
+Two reviewers played the build after Task 25 and reported:
+- "Level 2 (Dignitas vs Cloud9 Kia, Blaber 7:35): the intro card frames only the runner, not the north pit. When play starts, the off-screen 'NORTH PIT' label and arrow are drawn inside Isles' and Keine's sight circles, so the goal reads as if it were inside the danger."
+- "Level 1 result lesson 'Bwipo's sight covered the east jungle at 34:00; the route went east of it' contradicts the map drawn beside it: the green route runs through the spot where my X (caught) is."
+- "At 1280x720 on level 1 (and in phone landscape), about the right fifth of the screen is empty black because the camera clamps at the map edge, while the HUD covers the top-left of the play area."
+- "A desktop window 390 px wide shows the game as a tiny landscape strip in the middle of a mostly black screen, with no rotate prompt."
+1. Every intro card shows the runner and the goal together: its camera fits both, with the goal's ring and name inside the screen and clear of the intro card's text, on every level (daily pool and featured) at 1920x1080, 1280x720 and 844x390, in both views. Playwright test over today's levels and the next 7 days.
+2. The goal's off-screen arrow and name are never drawn inside an enemy's sight circle: when their edge spot is inside one, they move along the screen edge to the nearest spot outside every circle (if there is none, they stay where they are). Unit test.
+3. The lesson never contradicts the map. Its place words (east of it, west of it, waited, kept away) come from the same green route and catch point the result screen draws. When the route passes within 300 units of where the fan was caught, the lesson says when the route was there instead (for example "The route passed this spot at 33:52, 8 s before Bwipo's sight reached it"). Unit test over every shipped level with catch points taken from the casual bot's lost runs (pipeline numbers are not needed; use the level files): every lesson's place word agrees with the route's side of the catch point.
+4. No black strip: at the map's edge the play camera stops so the map fills the screen at every size (move the view inward instead of past the edge; if the map is narrower than the screen, zoom in until it is not). Keep the HUD inside the top-left corner it uses now but make it take no more than 22% of the screen width at 1280x720. Playwright test: on level 1 at 1280x720 and 844x390, no screen column is all black.
+5. A desktop window taller than it is wide shows the same "turn sideways" card phones get, worded for a window: "Make this window wider than it is tall".
+Keep the existing tests passing; keep movement and sight rules as they are.
