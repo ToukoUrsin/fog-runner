@@ -287,10 +287,13 @@ describe('diagonals slide', () => {
     expect(r.y).toBeLessThan(6000);                  // and on down the diagonal
   });
 
-  it.skipIf(!hasData)('the reported case: Thanatos at 26:04, Down+Left held from the start moves at least 300 units in 3 s', () => {
-    const l = index.levels.find((l: any) => /thanatos/.test(l.id) && / 26:04$/.test(l.title));
-    expect(l, 'the Thanatos 26:04 level in the index').toBeTruthy();
-    const r = new Run(load(l.id), walk);
+  // the chase gate (Task 23) no longer ships this level, so its file is read directly, from the game's data or the pipeline's
+  const reported = '2825047-g5-2604-thanatos-pit';
+  const reportedFile = [path.join(DATA, 'levels'), path.join(__dirname, '..', 'pipeline', 'out', 'levels')]
+    .map(dir => path.join(dir, reported + '.json')).find(f => fs.existsSync(f));
+  if (!hasData || !reportedFile) it.skip(`the reported case needs walk.bin and ${reported}.json in web/public/data or pipeline/out (pipeline/run_data.sh)`, () => {});
+  else it('the reported case: Thanatos at 26:04, Down+Left held from the start moves at least 300 units in 3 s', () => {
+    const r = new Run(JSON.parse(fs.readFileSync(reportedFile, 'utf8')), walk);
     let moved = 0;
     for (let f = 0; f < 90 && !r.outcome; f++) {
       const [px, py] = [r.x, r.y];
