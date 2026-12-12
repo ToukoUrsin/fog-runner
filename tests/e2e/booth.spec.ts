@@ -409,6 +409,37 @@ test.describe('one look at the result on every shipped level at 844x390', () => 
   });
 });
 
+// Task 28.4: "On the level 2 result screen the red catch X sits on top of the 'Isles' label". Every shipped level,
+// held one arrow at a time up to its first catch, at 1920x1080: no word drawn over the map (the goal's name, the pros'
+// name tags, the line tags) touches an X mark's box as drawn.
+test.describe('the X marks on the result keep every label off them at 1920x1080', () => {
+  test.skip(!SHIPPED.length, 'no level data in the test build');
+  test.use({ viewport: { width: 1920, height: 1080 } });
+
+  test('no label box overlaps a catch or death X', async ({ page }) => {
+    test.setTimeout(15 * 60000);
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    const overlap = (a: number[], b: number[]) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+    let caught = 0, marks = 0;
+    for (const id of SHIPPED) {
+      for (const hold of HOLDS) {
+        const r = await playResult(page, id, hold);
+        const words: { s: string; box: number[] }[] = await page.evaluate(() => (window as any).__fog.labels().words);
+        const crosses: number[][] = r.view.crosses;
+        if (r.kind === 'caught') expect(crosses.length, `${id} holding ${hold}: the catch has its X`).toBeGreaterThan(0);
+        marks += crosses.length;
+        for (const w of [...words, ...r.view.tags as { s: string; box: number[] }[]]) {
+          crosses.forEach((x, i) => expect(overlap(w.box, x), `${id} holding ${hold}: "${w.s}" off X ${i}`).toBe(false));
+        }
+        if (r.kind === 'caught') { caught++; break; }
+      }
+    }
+    expect(caught, 'caught results checked').toBeGreaterThan(0);
+    expect(marks, 'X marks checked').toBeGreaterThan(0);
+  });
+});
+
 // Task 23: "Result screen: enemy name labels sit on the route lines". On each of today's three levels, held right to
 // its result at 1920x1080: the pros' name tags as drawn, measured against the gold, white and green lines as drawn.
 // A tag may only sit on a line when every free spot around its dot does, so nearly all are clear.

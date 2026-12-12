@@ -907,23 +907,24 @@ function onScreen(x: number, y: number) { return slab ? onSlab(x, y, 0) : toScre
 // frozen at the end of the level: every actor where it stood, the paths up to that moment
 function drawResult() {
   const r = run!, o = r.outcome!, view = resultView!;
+  const crosses = resultCrosses(r);
+  const xs = crosses.map(c => crossBox(c.at));
   if (slab) {
     // straight down, so the fitted camera keeps the paths beside the panel; the paths glow on the slab
     drawSlab(cam, 0, 0, r, o.t, false, null, stateT);
-    lineTags = placeLineTags(r, view);
-    drawSlabOverlay(g, onSlab, H / cam.span, r, o.t, PUCK_H, [view.box, ...lineTags.map(t => t.box)], null, stateT, null, null, resultLines(r));
+    lineTags = placeLineTags(r, view, xs);
+    drawSlabOverlay(g, onSlab, H / cam.span, r, o.t, PUCK_H, [view.box, ...xs, ...lineTags.map(t => t.box)], null, stateT, null, null, resultLines(r));
   } else {
     drawMap(g, cam);
-    lineTags = placeLineTags(r, view);
-    drawWorld(g, cam, r, o.t, { circles: false, labels: true, avoid: [view.box, ...lineTags.map(t => t.box)], lines: resultLines(r) });
+    lineTags = placeLineTags(r, view, xs);
+    drawWorld(g, cam, r, o.t, { circles: false, labels: true, avoid: [view.box, ...xs, ...lineTags.map(t => t.box)], lines: resultLines(r) });
     // the fan's path (gold), the real pro's path (white), then the route that existed on top (green, narrower)
     g.lineCap = 'round'; g.lineJoin = 'round';
     g.lineWidth = 9; g.strokeStyle = 'rgba(255,214,102,0.95)'; stroke(goldPath(r));
     g.lineWidth = 4; g.strokeStyle = 'rgba(255,255,255,0.85)'; g.setLineDash([10, 8]); stroke(realPath(r)); g.setLineDash([]);
     if (shownRoute) { g.lineWidth = 5; g.strokeStyle = 'rgb(125,255,176)'; stroke(shownRoute.route.pts); }
   }
-  if (o.kind === 'caught') { const [x, y] = toScreen(cam, o.x, o.y); cross(x, y, COL.gold); }
-  for (const e of r.L.events) if (e.t <= o.t && e.kind === 'death' && e.x != null) { const [x, y] = toScreen(cam, e.x, e.y!); cross(x, y, COL.enemy); }
+  for (const c of crosses) cross(c.at[0], c.at[1], c.color);
   vignette(g, 0);
   const [x0, y0, x1, y1] = view.box;
   panel(g, x0, y0, x1 - x0, y1 - y0, 0.88);
@@ -944,12 +945,12 @@ function lineEnds(r: Run): { s: string; color: string; at: [number, number] }[] 
   if (green && green.length > 1) ends.push({ s: 'unseen route', color: LINE_TAG_COLOR.green, at: green[green.length - 1] });
   return ends;
 }
-function placeLineTags(r: Run, view: ResultView) {
+function placeLineTags(r: Run, view: ResultView, crosses: Box[]) {
   const size = LINE_TAG_SIZE * view.k;
   g.font = `800 ${size}px ${FONT.ui}`;
   const ends = lineEnds(r);
   const tags: Tag[] = ends.map(e => { const [x, y] = onScreen(e.at[0], e.at[1]); return { s: e.s, x, y, w: g.measureText(e.s).width }; });
-  const placed = placeTags(tags, 14 * view.k, size, [view.box], { w: W, h: H, margin: 12 }, resultLines(r));
+  const placed = placeTags(tags, 14 * view.k, size, [view.box, ...crosses], { w: W, h: H, margin: 12 }, resultLines(r));
   return placed.map(p => ({ ...p, color: ends.find(e => e.s === p.s)!.color }));
 }
 function drawLineTags(k: number) {
@@ -983,8 +984,26 @@ function stroke(pts: [number, number][]) {
   pts.forEach(([px, py], i) => { const [x, y] = toScreen(cam, px, py); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
   g.stroke();
 }
+// The X marks on the result (Task 28.4): gold where the fan was caught, red where pros died up to that moment, at the
+// points the paths are drawn through (onScreen, so the slab's too); every name tag and line tag keeps off their boxes.
+const CROSS_R = 14;
+const CROSS_W = 6;
+function resultCrosses(r: Run): { at: [number, number]; color: string }[] {
+  const o = r.outcome!;
+  const deaths = r.L.events.filter(e => e.t <= o.t && e.kind === 'death' && e.x != null && e.y != null);
+  return [
+    ...(o.kind === 'caught' ? [{ at: onScreen(o.x, o.y), color: COL.gold }] : []),
+    ...deaths.map(e => ({ at: onScreen(e.x!, e.y!), color: COL.enemy })),
+  ];
+}
+// an X's box as drawn: its arms reach CROSS_R each way, and the stroke's ends at most half its width further
+const crossBox = ([x, y]: [number, number]): Box => {
+  const e = CROSS_R + CROSS_W / 2;
+  return [x - e, y - e, x + e, y + e];
+};
 function cross(x: number, y: number, col: string) {
-  g.strokeStyle = col; g.lineWidth = 6; g.beginPath(); g.moveTo(x - 14, y - 14); g.lineTo(x + 14, y + 14); g.moveTo(x + 14, y - 14); g.lineTo(x - 14, y + 14); g.stroke();
+  const d = CROSS_R;
+  g.strokeStyle = col; g.lineWidth = CROSS_W; g.beginPath(); g.moveTo(x - d, y - d); g.lineTo(x + d, y + d); g.moveTo(x + d, y - d); g.lineTo(x - d, y + d); g.stroke();
 }
 function drawFinal() {
   drawMap(g, { cx: 7500, cy: 7500, span: 15600 }, 0.5);
@@ -1067,6 +1086,8 @@ if (TEST) {
       // Task 27.1: the line tags on the map as drawn, the panel's text sizes, and its words (the prompt's included)
       tags: lineTags.map(t => ({ s: t.s, box: t.box })), sizes: [...resultView.lines.map(l => l.size), ...promptLines().map(p => p.size * resultView!.k)],
       words: [...resultView.lines.map(l => l.s), ...promptLines().map(p => p.s)].reduce((n, s) => n + countWords(s), 0),
+      // Task 28.4: the X marks' boxes as drawn (the catch first when caught)
+      crosses: resultCrosses(run).map(c => crossBox(c.at)),
     } : null,
     // a key press from a test acts at once, as if a frame had passed
     press: (code: string) => { press(code); actOnPresses(); }, release: (code: string) => release(code),
