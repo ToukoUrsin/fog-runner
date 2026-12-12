@@ -129,7 +129,7 @@ async function boot() {
   const att = index.find(l => l.id === ix.attract) || index[0];
   const first = loadLevel(slab && featured ? featured : att.id);   // the slab orbits the featured level
   for (const id of pickLevels()) prefetch(id);
-  await Promise.all([document.fonts.load('600 20px "Inter"'), document.fonts.load('700 20px "Inter"'), document.fonts.load('500 20px "Plex Mono"')]).catch(() => {});
+  await Promise.all([document.fonts.load('600 20px "Inter"'), document.fonts.load('700 20px "Inter"'), document.fonts.load('500 20px "Fog Mono"')]).catch(() => {});
   attractRun = new Run(await first, walk);
   keepSending();
   if (import.meta.env.PROD && !TEST) keepForOffline();

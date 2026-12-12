@@ -97,6 +97,6 @@ No GRID data? Skip `pipeline/run_data.sh`: with no `web/public/data/index.json` 
 
 ## Licence and data
 
-Fog Runner is a free, non-commercial fan game. Code: MIT (see LICENSE). Fonts: Inter and IBM Plex Mono, SIL Open Font License. GRID data and anything derived from it are not in this repository (data licence); the game shows only the levels built from it. All art is original, and the game uses its own names for map objectives; no Riot Games art or icons are used.
+Fog Runner is a free, non-commercial fan game. Code: MIT (see LICENSE). Fonts: Inter and IBM Plex Mono (shipped as Latin subsets; the subset of Plex Mono is renamed Fog Mono, as the licence asks of modified copies), SIL Open Font License. GRID data and anything derived from it are not in this repository (data licence); the game shows only the levels built from it. All art is original, and the game uses its own names for map objectives; no Riot Games art or icons are used.
 
 Built by AI agents (Claude) run by Touko Ursin.

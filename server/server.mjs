@@ -20,7 +20,7 @@ const HOST = process.env.HOST || undefined;
 // Fly's proxy sets fly-client-ip; anywhere else that header is just the client's own claim.
 const TRUST_FLY_IP = !!process.env.FLY_APP_NAME;
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png',
-  '.ttf': 'font/ttf', '.bin': 'application/octet-stream', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webp': 'image/webp', '.mp4': 'video/mp4' };
+  '.woff2': 'font/woff2', '.bin': 'application/octet-stream', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webp': 'image/webp', '.mp4': 'video/mp4' };
 const MAX_BODY_BYTES = 20 * 1024;   // three recorded levels (record.ts MAX_INPUT_CHARS each) and the rest
 const BOARD_SIZE = 10;
 const KEPT_PER_DAY = 200;

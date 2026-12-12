@@ -5,10 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fog Runner: stay unseen inside real Cloud9 games</title>
 <meta name="description" content="A booth game: steer one light through real moments of Cloud9 Kia pro games while all ten pros move exactly as they did. Arrow keys or a gamepad.">
+<!-- the three faces the game draws with (Inter 600 and 700, Fog Mono 500), subset to Latin, asked for with the page
+     so they arrive beside the script, not after it (Task 27.4) -->
+<link rel="preload" href="fonts/Inter-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/Inter-Bold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/FogMono-Medium.woff2" as="font" type="font/woff2" crossorigin>
 <style>
-@font-face { font-family: "Inter"; src: url(fonts/InterTT-SemiBold.ttf) format("truetype"); font-weight: 400 650; font-display: block; }
-@font-face { font-family: "Inter"; src: url(fonts/InterTT-Bold.ttf) format("truetype"); font-weight: 651 900; font-display: block; }
-@font-face { font-family: "Plex Mono"; src: url(fonts/IBMPlexMono-Medium.ttf) format("truetype"); font-weight: 100 900; font-display: block; }
+@font-face { font-family: "Inter"; src: url(fonts/Inter-SemiBold.woff2) format("woff2"); font-weight: 400 650; font-display: block; }
+@font-face { font-family: "Inter"; src: url(fonts/Inter-Bold.woff2) format("woff2"); font-weight: 651 900; font-display: block; }
+@font-face { font-family: "Fog Mono"; src: url(fonts/FogMono-Medium.woff2) format("woff2"); font-weight: 100 900; font-display: block; }
 html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
 body { display: grid; place-items: center; }
 canvas { display: block; background: #03050a; touch-action: none; user-select: none; -webkit-user-select: none; }

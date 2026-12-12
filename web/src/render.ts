@@ -11,7 +11,7 @@ export const COL = {
   bg: '#03050a', ally: '#58c8ff', enemy: '#ff2a1f', fan: '#ffe6c8', fanGlow: 'rgba(255,158,56,', goal: '#40ffcc',
   text: '#eef3ff', dim: 'rgba(225,235,255,0.62)', faint: 'rgba(225,235,255,0.35)', gold: '#ffd666',
 };
-export const FONT = { ui: '"Inter", system-ui, sans-serif', mono: '"Plex Mono", ui-monospace, monospace' };
+export const FONT = { ui: '"Inter", system-ui, sans-serif', mono: '"Fog Mono", ui-monospace, monospace' };
 
 export interface Cam { cx: number; cy: number; span: number }   // span = map units shown across the screen height
 
