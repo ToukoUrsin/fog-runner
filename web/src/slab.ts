@@ -25,6 +25,7 @@ export const SHADOW_MAP = 2048;
 const PUCK_R = 120, TOWER_R = 80, TOWER_H = 240, GLOW_R = 2.6;   // the glow under a puck, in puck radii
 const MAX_PIECES = 48, MAX_DOMES = 32;
 const PATH_CORE_PX = 8, PATH_PX = 36;   // path on screen (1080p): the solid core, and the whole width with its glow
+const GREEN_CORE_PX = 6, GREEN_PX = 22; // the green route, drawn last: narrower, so the gold under it still shows
 // the film's light, linear RGB
 const KEY = new Color(0.75, 0.85, 1.0), KEY_I = 3, KEY_DIR = new Vector3(0.45, 0.3, 0.84).normalize();
 const RIM = new Color(1.0, 0.72, 0.45), RIM_I = 1.1, RIM_DIR = new Vector3(-0.55, 0.7, 0.45).normalize();
@@ -73,7 +74,7 @@ export class Slab {
   private goal: Mesh;
   private goalLook: MeshBasicMaterial;
   private goalLight: PointLight;
-  private paths: Mesh[];               // green (under), white, gold
+  private paths: Mesh[];               // gold, white, green (on top)
   private rest: Object3D[];            // everything but the domes, hidden while a ring is probed
   private focus: Focus | null = null;
   private probe: [number, number] | null = null;
@@ -105,8 +106,8 @@ export class Slab {
     this.goalLook = new MeshBasicMaterial({ color: MINT, transparent: true, blending: AdditiveBlending, depthWrite: false });
     this.goal = new Mesh(new RingGeometry(GOALR - 45, GOALR, 96), this.goalLook);
     this.goalLight = new PointLight(MINT, GOAL_I, GOAL_RANGE, 2);
-    this.paths = [COL.goal, '#ffffff', COL.gold].map((c, i) => {
-      const p = new Mesh(new BufferGeometry(), ribbonMaterial(c, PATH_CORE_PX / PATH_PX));
+    this.paths = [COL.gold, '#ffffff', COL.goal].map((c, i) => {
+      const p = new Mesh(new BufferGeometry(), ribbonMaterial(c, i === 2 ? GREEN_CORE_PX / GREEN_PX : PATH_CORE_PX / PATH_PX));
       p.renderOrder = 10 + i; p.visible = false; p.frustumCulled = false;
       return p;
     });
@@ -183,19 +184,15 @@ export class Slab {
     return [(v.x + 1) / 2 * W, (1 - v.y) / 2 * H];
   }
 
-  // the result screen's paths as glowing tubes (null clears them); grow() draws the green one up to a fraction
+  // the result screen's paths as glowing tubes, each whole from the first frame (null clears them)
   setPaths(p: SlabPaths | null) {
-    const pts = p ? [p.green, p.white, p.gold] : [null, null, null];
+    const pts = p ? [p.gold, p.white, p.green] : [null, null, null];
     this.paths.forEach((mesh, i) => {
       mesh.geometry.dispose();
       const line = pts[i];
-      mesh.geometry = line && line.length > 1 ? ribbonGeometry(line, PATH_PX * p!.span / H) : new BufferGeometry();
+      mesh.geometry = line && line.length > 1 ? ribbonGeometry(line, (i === 2 ? GREEN_PX : PATH_PX) * p!.span / H) : new BufferGeometry();
       mesh.visible = !!line && line.length > 1;
     });
-  }
-  grow(fraction: number) {
-    const g = this.paths[0].geometry, n = g.index?.count ?? 0;
-    g.setDrawRange(0, Math.round(n / 6 * Math.max(0, Math.min(1, fraction))) * 6);
   }
 
   private aim(c: Cam, tilt: number, yaw: number) {

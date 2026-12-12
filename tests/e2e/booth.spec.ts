@@ -288,6 +288,49 @@ for (const [width, height] of [[1366, 768], [1280, 720]]) {
   });
 }
 
+// Task 22: "the green route was often only a short dashed stub", "the camera crops the pit ring at the edge"
+const SCREEN_MARGIN = 24;   // canvas units (1920x1080) from the screen's edges and the panel
+for (const [width, height] of [[1920, 1080], [1280, 720]]) {
+  test.describe(`the result screen frames the route at ${width}x${height}`, () => {
+    test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+    test.use({ viewport: { width, height } });
+
+    test('the goal ring, the start and the green route are whole on screen, the legend names them', async ({ page }) => {
+      await page.goto('/');
+      await waitState(page, 'attract', 30000);
+      await tap(page);
+      await waitState(page, 'intro');
+      // on the film-capture clock: hold the right arrow until the level ends, then draw two frames of the result
+      const r = await page.evaluate(() => {
+        const f = (window as any).__fog;
+        f.manual(true);
+        f.tick(60);
+        f.press('ArrowRight');
+        while (f.state().state === 'play') f.tick(5);
+        f.release('ArrowRight');
+        f.tick(2);
+        return { state: f.state().state, view: f.result() };
+      });
+      expect(r.state).toBe('result');
+      const v = r.view;
+      expect(v.green.length, 'the level ships with a route, shown after any run').toBeGreaterThan(1);
+      const [, , panelRight] = v.box;
+      const points: [string, number[]][] = [
+        ['start', v.start], ['route start', v.green[0]], ['route end', v.green[v.green.length - 1]],
+        ...v.ring.map((p: number[], i: number) => [`goal ring ${['left', 'right', 'bottom', 'top'][i]}`, p] as [string, number[]]),
+      ];
+      for (const [name, [x, y]] of points) {
+        expect(x, `${name} clear of the panel`).toBeGreaterThanOrEqual(panelRight + SCREEN_MARGIN);
+        expect(x, `${name} inside the right edge`).toBeLessThanOrEqual(1920 - SCREEN_MARGIN);
+        expect(y, `${name} inside the top edge`).toBeGreaterThanOrEqual(SCREEN_MARGIN);
+        expect(y, `${name} inside the bottom edge`).toBeLessThanOrEqual(1080 - SCREEN_MARGIN);
+      }
+      expect(v.lines.some((l: string) => l.includes('Green: an unseen route to the goal')), 'the legend names the green line').toBe(true);
+      expect(v.lines.some((l: string) => l.includes('Green: the fastest route')), 'no claim the line does not make').toBe(false);
+    });
+  });
+}
+
 test.describe('result prompt', () => {
   test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
   test('the next level is one arrow away within 1 s of the result', async ({ page }) => {

@@ -1,4 +1,4 @@
-import { LevelData, EventData, Run, Walk, FPS, RC, MAPN, UNSEEN_BONUS, NEAR_POINTS, downhill, wayPath, danger, alertLevel } from './engine';
+import { LevelData, EventData, Run, Walk, FPS, RC, MAPN, GOALR, UNSEEN_BONUS, NEAR_POINTS, downhill, wayPath, danger, alertLevel } from './engine';
 import { W, H, COL, FONT, Cam, Box, Project, EdgeArrow, Warning, drawMap, drawWorld, drawBump, drawClose, drawSlabOverlay, drawGoalArrow, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnTagSize } from './render';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, HUD_SMALLEST } from './hud';
 import { Slab, createSlab, PUCK_H } from './slab';
@@ -65,7 +65,7 @@ let cam: Cam = { cx: 7500, cy: 7500, span: 15600 };
 let acc = 0;
 let initials = ['A', 'A', 'A']; let initPos = 0; let initChanged = false;
 // the unseen route the level search found, drawn green on the result screen (see routeToShow)
-let shownRoute: { route: Route; label: string; legend: string } | null = null;
+let shownRoute: { route: Route; label: string } | null = null;
 let bump: Bump | null = null;   // the last time a wall stopped the light (see bump.ts)
 let closeAt = -1;   // the level time the last near miss was counted (engine.ts), -1 if none: "CLOSE!" shows from then
 let resultView: ResultView | null = null;   // the result panel, laid out once when the level ends
@@ -497,14 +497,22 @@ function slabAim() { return lookAhead(cam.cx, cam.cy, cam.span, slabLook); }
 const slabCam = (): Cam => { const [cx, cy] = slabAim(); return { cx, cy, span: cam.span }; };
 
 // ---------- the route that existed ----------
-// after a catch or time running out, the unseen route the level was shipped with; after a win, only when it was faster
+// after any run, the unseen route the level was shipped with, drawn whole; the label compares it with the run
 function routeToShow(r: Run, route: Route | null) {
   const o = r.outcome!;
   if (!route) return null;
   const s = route.arrival.toFixed(1);
-  if (o.kind !== 'reached') return { route, label: `A route existed: ${s} s, unseen.`, legend: 'Green: the route that existed' };
-  if (Math.round(o.t * 10) > Math.round(route.arrival * 10)) return { route, label: `The fastest route: ${s} s.`, legend: 'Green: the fastest route' };
-  return null;
+  if (o.kind !== 'reached') return { route, label: `A route existed: ${s} s, unseen.` };
+  const yours = Math.round(o.t * 10), its = Math.round(route.arrival * 10);
+  if (yours > its) return { route, label: `The level's route: ${s} s.` };
+  return { route, label: yours < its ? `Faster than the level's route: ${s} s.` : `As fast as the level's route: ${s} s.` };
+}
+// the legend names exactly the lines on the map
+function legendLine(r: Run) {
+  const parts = ['Gold: you'];
+  if (realPath(r).length > 1) parts.push(`White: the real ${r.L.fan}`);
+  if (shownRoute) parts.push('Green: an unseen route to the goal');
+  return parts.join('   ');
 }
 
 // ---------- result screen ----------
@@ -552,7 +560,7 @@ function layoutResult(r: Run, route: Route | null): ResultView {
   if (shownRoute) add(shownRoute.label, 28, COL.goal);
   const teach = lesson(r, route);
   if (teach) add(teach, Math.max(LESSON_MIN, fitSize(g, teach, TEXT_W, 28)), COL.text);
-  add('Gold: you   White: the real one' + (shownRoute ? '   ' + shownRoute.legend : ''), 22, COL.dim, 500);
+  add(legendLine(r), 22, COL.dim, 500);
   const promptY = y + 50;
   y += PROMPT_H;
   add('WHAT REALLY HAPPENED', 24, COL.goal, 800, 40);
@@ -605,9 +613,15 @@ function realPath(r: Run): [number, number][] {
   return pts;
 }
 function resultFree(box: Box): Box { return [box[2] + FREE_GAP, 40, W - 40, H - 40]; }
-// all paths and the catch mark (the light's last point) inside the free area beside the panel
+// the goal ring's left, right, bottom and top points (map units)
+function goalRingPoints(L: LevelData): [number, number][] {
+  const [gx, gy] = L.goal;
+  return [[gx - GOALR, gy], [gx + GOALR, gy], [gx, gy - GOALR], [gx, gy + GOALR]];
+}
+// the start, all paths, the catch mark (the light's last point) and the whole goal ring inside the free area beside
+// the panel, FIT_PAD map units in from its edges
 function fitResult(r: Run, box: Box): Cam {
-  const pts = [...goldPath(r), ...realPath(r), ...(shownRoute?.route.pts ?? [])];
+  const pts = [r.L.start, ...goalRingPoints(r.L), ...goldPath(r), ...realPath(r), ...(shownRoute?.route.pts ?? [])];
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
   const bw = Math.max(FIT_MIN, x1 - x0 + 2 * FIT_PAD), bh = Math.max(FIT_MIN, y1 - y0 + 2 * FIT_PAD);
@@ -829,16 +843,16 @@ function drawResult() {
   const r = run!, o = r.outcome!, view = resultView!;
   if (slab) {
     // straight down, so the fitted camera keeps the paths beside the panel; the paths glow on the slab
-    slab.grow(stateT / ROUTE_GROW_S);
     drawSlab(cam, 0, 0, r, o.t, false, null, stateT);
     drawSlabOverlay(g, onSlab, H / cam.span, r, o.t, PUCK_H, [view.box], null, stateT);
   } else {
     drawMap(g, cam);
     drawWorld(g, cam, r, o.t, { circles: false, labels: true, avoid: [view.box] });
-    // the route that existed (green, under the others), the fan's path (gold) and the real pro's path (white)
-    if (shownRoute) drawRoute(shownRoute.route);
-    g.lineWidth = 5; g.strokeStyle = 'rgba(255,214,102,0.95)'; stroke(goldPath(r));
+    // the fan's path (gold), the real pro's path (white), then the route that existed on top (green, narrower)
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    g.lineWidth = 9; g.strokeStyle = 'rgba(255,214,102,0.95)'; stroke(goldPath(r));
     g.lineWidth = 4; g.strokeStyle = 'rgba(255,255,255,0.85)'; g.setLineDash([10, 8]); stroke(realPath(r)); g.setLineDash([]);
+    if (shownRoute) { g.lineWidth = 5; g.strokeStyle = 'rgb(125,255,176)'; stroke(shownRoute.route.pts); }
   }
   if (o.kind === 'caught') { const [x, y] = toScreen(cam, o.x, o.y); cross(x, y, COL.gold); }
   for (const e of r.L.events) if (e.t <= o.t && e.kind === 'death' && e.x != null) { const [x, y] = toScreen(cam, e.x, e.y!); cross(x, y, COL.enemy); }
@@ -880,14 +894,6 @@ function short(s: string) {
   if (!m) return s;
   const who = m[2].split(', ');
   return who.length > 2 ? `${m[1]}${who[0]} and ${who.length - 1} more` : s;
-}
-// a green dashed line that grows from the start to the goal over ROUTE_GROW_S, then stays whole
-const ROUTE_GROW_S = 0.6;
-function drawRoute(rt: Route) {
-  const n = Math.max(2, Math.ceil(rt.pts.length * Math.min(1, stateT / ROUTE_GROW_S)));
-  g.lineWidth = 5; g.lineCap = 'round'; g.strokeStyle = 'rgba(125,255,176,0.95)'; g.setLineDash([16, 12]); g.beginPath();
-  rt.pts.slice(0, n).forEach(([px, py], i) => { const [x, y] = toScreen(cam, px, py); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
-  g.stroke(); g.setLineDash([]);
 }
 function cross(x: number, y: number, col: string) {
   g.strokeStyle = col; g.lineWidth = 6; g.beginPath(); g.moveTo(x - 14, y - 14); g.lineTo(x + 14, y + 14); g.moveTo(x + 14, y - 14); g.lineTo(x - 14, y + 14); g.stroke();
@@ -958,8 +964,14 @@ if (TEST) {
     // counting: the intro's countdown is on; stale: arrows held from the level before, not steering; data: the level
     // data folder (sample/ without GRID data)
     state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText(), words, route: shownRoute?.label ?? '', asking, offline: boardOffline, initials: initials.join(''), hint: initialsHint(), counting: countFrom !== null, stale: [...stale], data: dataDir }),
-    // the result panel's box and lines, and the gold path on screen (1920x1080 canvas units)
-    result: () => resultView && run?.outcome ? { box: resultView.box, lines: resultView.lines.map(l => l.s), gold: goldPath(run).map(([x, y]) => toScreen(cam, x, y)) } : null,
+    // the result panel's box and lines, the gold path, and the start, the green route and the goal ring's left, right,
+    // bottom and top points as drawn (1920x1080 canvas units)
+    result: () => resultView && run?.outcome ? {
+      box: resultView.box, lines: resultView.lines.map(l => l.s), gold: goldPath(run).map(([x, y]) => toScreen(cam, x, y)),
+      start: onScreen(run.L.start[0], run.L.start[1]),
+      green: (shownRoute?.route.pts ?? []).map(([x, y]) => onScreen(x, y)),
+      ring: goalRingPoints(run.L).map(([x, y]) => onScreen(x, y)),
+    } : null,
     // a key press from a test acts at once, as if a frame had passed
     press: (code: string) => { press(code); actOnPresses(); }, release: (code: string) => release(code),
     setSpeed: (s: number) => { speed = s; },
