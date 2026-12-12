@@ -2,9 +2,10 @@
 // closest call. Checked on a small hand-made level (a room of floor, a game clock that starts at 28:40).
 import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
-import { Run, Walk, LevelData, PlayerData, EventData, NWC, MAPN } from '../web/src/engine';
-import { Route } from '../web/src/route';
-import { lesson, place, compass, clockAt, whoLine, WHO_WORDS } from '../web/src/lesson';
+import { Run, Walk, LevelData, PlayerData, EventData, Outcome, NWC, MAPN, FPS } from '../web/src/engine';
+import { Route, replayRoute } from '../web/src/route';
+import { lesson, place, compass, clockAt, whoLine, nearestFrame, WHO_WORDS, PASS_NEAR } from '../web/src/lesson';
+import { playLevel, random } from '../scripts/bots';
 
 // walk cells x, y 2000..8000
 function room(): Walk {
@@ -70,6 +71,14 @@ describe('lesson after a catch', () => {
 
   it('stops after the place when the level has no route', () => {
     expect(lesson(r, null)).toBe("Quid's sight covered the west jungle at 28:41.");
+  });
+
+  // Task 26.3: "the route went east of it" while the green route ran through the X
+  it('says when the route passed the spot when it came within PASS_NEAR units of the catch point', () => {
+    // the catch point is (3632.5, 5000); the route stands 100 units below it from the start
+    const s = lesson(r, route(Array.from({ length: 60 }, () => [3640, 4900] as [number, number]), 2));
+    expect(s).toBe("The route passed this spot at 28:40, 2 s before Quid's sight reached it.");
+    expect(words(s, ['Quid'])).toBeLessThanOrEqual(12);
   });
 });
 
@@ -146,3 +155,50 @@ describe('plain words for the map', () => {
     expect(compass(-600, -2200)).toBe('south');
   });
 });
+
+// Task 26.3: on every shipped level, catches taken from the casual bot's lost runs; the lesson's place word must agree
+// with the side of the catch point (the gold X) the green route was on at the catch, as the result screen draws them
+const WORD_ANGLE: Record<string, number> = {
+  east: 0, 'north-east': 45, north: 90, 'north-west': 135, west: 180, 'south-west': -135, south: -90, 'south-east': -45,
+};
+const DATA = 'web/public/data';
+const hasData = existsSync(`${DATA}/index.json`) && existsSync(`${DATA}/walk.bin`);
+const SEEDS = 6;
+
+describe('the lesson agrees with the map on every shipped level', () => {
+  it.skipIf(!hasData)("every place word matches the route's side of the catch point", () => {
+    const index = JSON.parse(readFileSync(`${DATA}/index.json`, 'utf8'));
+    const walk = new Walk(new Uint8Array(readFileSync(`${DATA}/walk.bin`)));
+    const ids: string[] = [...index.levels.map((l: { id: string }) => l.id), ...(index.featured ? [index.featured] : [])];
+    let checked = 0;
+    for (const id of ids) {
+      const L: LevelData = JSON.parse(readFileSync(`${DATA}/levels/${id}.json`, 'utf8'));
+      const route = replayRoute(L, walk);
+      for (let seed = 1; seed <= SEEDS; seed++) {
+        const r = playLevel(L, walk, 'casual', random(seed));
+        if (r.outcome!.kind !== 'caught') continue;
+        checkLesson(`${id} seed ${seed}`, r, r.outcome as Extract<Outcome, { kind: 'caught' }>, route);
+        checked++;
+      }
+    }
+    expect(checked, 'lost runs checked').toBeGreaterThan(0);
+  });
+});
+
+function checkLesson(at: string, r: Run, o: Extract<Outcome, { kind: 'caught' }>, route: Route | null) {
+  const s = lesson(r, route);
+  if (!route) { expect(s, `${at}: no route, no route words`).not.toMatch(/route/); return; }
+  const near = nearestFrame(route.pts, o.x, o.y);
+  if (near.d <= PASS_NEAR) {
+    expect(s, `${at}: the route passed the X`).toMatch(/^The route passed this spot at \d+:\d\d, /);
+    return;
+  }
+  const word = s.match(/the route went ([a-z-]+) of it/)?.[1];
+  const f = Math.round(o.t * FPS);
+  if (f >= route.pts.length) { expect(word, `${at}: the route had arrived`).toBeUndefined(); return; }
+  expect(word, `${at}: ${s}`).toBeDefined();
+  const [x, y] = route.pts[f];
+  const side = Math.atan2(y - o.y, x - o.x) * 180 / Math.PI;
+  const off = Math.abs(((side - WORD_ANGLE[word!]) % 360 + 540) % 360 - 180);
+  expect(off, `${at}: "${word}" for a route at ${Math.round(side)} degrees from the X`).toBeLessThanOrEqual(22.5 + 1e-9);
+}
