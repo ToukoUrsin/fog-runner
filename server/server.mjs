@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { Walk } from '../web/src/engine.ts';
 import { replay, isInput } from '../web/src/record.ts';
 import { LEVELS_PER_RUN, pickLevels, today } from '../web/src/daily.ts';
+import { bestPerInitials } from '../web/src/rows.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(process.env.WEB_ROOT || path.join(HERE, '..', 'web', 'dist'));
@@ -56,10 +57,12 @@ function save(day, s) {
     fs.renameSync(tmp, scoreFile(day));
   } catch (e) { console.error('save', e.message); }
 }
+// every run is kept on disk; the board lists each initials once, at its best score (rows.ts, as the game does)
 function boardNow() {
   const day = today();
-  return { day, scores: load(day).slice(0, BOARD_SIZE).map(({ initials, score, at }) => ({ initials, score, at })) };
+  return { day, scores: bestPerInitials(load(day)).slice(0, BOARD_SIZE).map(({ initials, score, at }) => ({ initials, score, at })) };
 }
+const rankOf = (rows, initials) => bestPerInitials(rows).findIndex(e => e.initials === initials) + 1;
 
 // ---------- runs: { initials, levels: today's three ids, inputs: one record.ts string per level, id? } ----------
 const isList = (v, ok) => Array.isArray(v) && v.length === LEVELS_PER_RUN && v.every(ok);
@@ -100,12 +103,12 @@ function replayedScore(run, day) {
 function storeRun(day, run, score) {
   const kept = load(day);
   const seen = run.id && kept.find(e => e.run === run.id);
-  if (seen) return { ok: true, rank: kept.indexOf(seen) + 1, score: seen.score };
+  if (seen) return { ok: true, rank: rankOf(kept, seen.initials), score: seen.score };
   const row = { initials: run.initials, score, at: Date.now(), ...(run.id ? { run: run.id } : {}) };
   const s = [...kept, row].sort(byScore);
   save(day, s.slice(0, KEPT_PER_DAY));
   pushToWatchers();
-  return { ok: true, rank: s.indexOf(row) + 1, score };
+  return { ok: true, rank: rankOf(s, row.initials), score };
 }
 
 // ---------- live board: Server-Sent Events, the list on connect, on each new score and every PUSH_EVERY_MS ----------

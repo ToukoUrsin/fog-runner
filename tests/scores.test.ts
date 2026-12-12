@@ -77,6 +77,17 @@ describe('the board after signing', () => {
     const server = [{ initials: 'AAA', score: 900 }, { initials: 'ZZZ', score: 700, at: 5 }];
     expect(S.mergeSigned(server, row)).toBe(server);
   });
+  it('lists each initials once, at its best score', () => {
+    const list = [{ initials: 'ZZZ', score: 2472 }, { initials: 'AAA', score: 900 }];
+    expect(S.withRow(list, { initials: 'ZZZ', score: 2450 })).toEqual(list);
+    expect(S.withRow(list, { initials: 'AAA', score: 3000 }).map(e => [e.initials, e.score])).toEqual([['AAA', 3000], ['ZZZ', 2472]]);
+  });
+  it('an offline board lists each initials once too', async () => {
+    store.set(LAST_SEEN, JSON.stringify({ day: today(), at: 1000, scores: [{ initials: 'ZZZ', score: 2472 }] }));
+    store.set(localKey(), JSON.stringify([{ initials: 'ZZZ', score: 2450, at: 2000 }, { initials: 'ZZZ', score: 2600, at: 3000 }]));
+    serverGone();
+    expect((await S.loadBoard()).scores).toEqual([{ initials: 'ZZZ', score: 2600, at: 3000 }]);
+  });
   it("keeps the row on a server board that does not list it yet, or on an empty answer", () => {
     expect(S.mergeSigned([{ initials: 'AAA', score: 900 }], row).map(e => e.initials)).toEqual(['AAA', 'ZZZ']);
     expect(S.mergeSigned([], row)).toEqual([row]);

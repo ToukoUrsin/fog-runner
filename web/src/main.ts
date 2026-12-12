@@ -182,7 +182,7 @@ async function submitScore(ini: string, score: number) {
 }
 function showBoard(list: Entry[], row: Entry) {
   board = list;
-  lastRank = list.findIndex(b => b.initials === row.initials && b.score === row.score) + 1;
+  lastRank = list.findIndex(b => b.initials === row.initials) + 1;   // one row per initials (rows.ts)
 }
 
 // the service worker keeps the game and today's level files; the test build starts it only when a test asks (offline)
