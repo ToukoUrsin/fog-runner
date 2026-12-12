@@ -17,7 +17,7 @@ import { cacheForOffline } from './offline';
 import { lessonIn, countWords, reallyLine, clockAt, whoLine } from './lesson';
 import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
 import { introCam, frameAll, introPoints, followCam, blendCam, playSpan, edgeArrow, clearOfSight, Circle, vignetteStrength, warningsOn, FRAME_BOX } from './guide';
-import { INTRO_S, WALK_OFF_S, INITIALS_DEAF_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
+import { INTRO_S, INTRO_DEAF_S, WALK_OFF_S, INITIALS_DEAF_S, RESULT_DEAF_S, RESULT_WAIT_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
 
 type IndexEntry = DailyEntry & { title: string };
 type State = 'loading' | 'attract' | 'intro' | 'play' | 'result' | 'final' | 'initials' | 'unsigned' | 'board';
@@ -322,10 +322,11 @@ function act(k: Press) {
   if (state === 'board' && stateT > 1.5) { go('attract'); }
 }
 // level 1: a press on the intro card starts the level at once; an arrow also moves the light, however short the tap.
-// After a result: a press starts the countdown, and presses during it do nothing (play starts when it ends).
+// After a result: a press starts the countdown, and presses during it do nothing (play starts when it ends). Presses
+// in its first INTRO_DEAF_S are a second tap meant for the result: the countdown waits for one of its own.
 function introPress(k: Press) {
   if (session!.i === 0) startNow(k);
-  else if (countFrom === null) { countFrom = stateT; sfx.blip(); }
+  else if (countFrom === null && stateT >= INTRO_DEAF_S) { countFrom = stateT; sfx.blip(); }
 }
 function startNow(k: Press) {
   nudge = k === 'a' ? null : k;
@@ -527,7 +528,8 @@ function update(dt: number) {
       showResult(run);
     }
   }
-  if (state === 'result' && !asking && stateT > RESULT_NEXT_S) next();
+  // the result waits for the fan; only one who walked off (no press for RESULT_WAIT_S) is moved on
+  if (state === 'result' && !asking && idleT > RESULT_WAIT_S) next();
   // nobody touched anything for a whole level: ask, then free the booth
   if (state === 'result' && asking && stateT > STILL_S) go('attract');
   // a fan who walks off after the last level keeps the run: the final screen moves on, the initials screen signs
@@ -581,8 +583,6 @@ function routeToShow(r: Run, route: Route | null) {
 type Line = { s: string; x: number; y: number; size: number; color: string; weight: number };
 interface ResultView { box: Box; lines: Line[]; promptY: number; k: number }
 const PANEL_X = 28, PANEL_Y = 26, PANEL_W = 780, PANEL_PAD = 28, PANEL_MAX_W = 1150;
-const RESULT_READY_S = 0.8;   // "ARROW KEY FOR NEXT" shows, and works, this soon
-const RESULT_NEXT_S = 12;     // then the next level starts by itself
 const STILL_S = 10;           // "Still playing?" counts down this long, then back to attract
 const PANEL_WORDS = 25;
 const VERDICT_SIZE = 64, LESSON_SIZE = 48, SMALL_SIZE = 30;   // canvas units at full size; SMALL_SIZE is the smallest
@@ -601,8 +601,8 @@ function showResult(r: Run) {
   slab?.setPaths({ gold: goldPath(r), white: realPath(r), green: shownRoute?.route.pts ?? null, span: cam.span });
 }
 function resultPress() {
-  if (asking) { asking = false; stateT = RESULT_READY_S; sfx.blip(); return; }   // the run goes on where it was
-  if (stateT > RESULT_READY_S) next();
+  if (asking) { asking = false; stateT = RESULT_DEAF_S; sfx.blip(); return; }   // the run goes on where it was
+  if (stateT > RESULT_DEAF_S) next();   // "ARROW KEY FOR NEXT" shows, and works, from then on
 }
 
 function layoutResult(r: Run, route: Route | null): ResultView {
@@ -975,7 +975,7 @@ function promptLines(): { s: string; size: number; color: string; font: string }
   ];
 }
 function drawResultPrompt(view: ResultView) {
-  if (!asking && !(stateT > RESULT_READY_S && Math.floor(stateT * 2) % 2 === 0)) return;
+  if (!asking && !(stateT > RESULT_DEAF_S && Math.floor(stateT * 2) % 2 === 0)) return;
   promptLines().forEach((p, i) => text(g, p.s, PANEL_X + PANEL_PAD, view.promptY + i * Math.round(42 * view.k), p.size * view.k, p.color, 800, 'left', p.font));
 }
 function stroke(pts: [number, number][]) {

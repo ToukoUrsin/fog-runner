@@ -524,10 +524,80 @@ test.describe('no input bleed', () => {
       while (f.state().state === 'play') f.tick(5);
       f.tick(Math.ceil((0.9 - f.state().stateT) * 60));
       f.press(leave); f.release(leave);
-      f.tick(12);   // 0.2 s: the next press is not part of this one's chord
+      f.tick(36);   // 0.6 s: past the intro's deaf half second, so the next press is the intro's own
       return f.state();
     }, [hold, leave]);
   }
+  // level 1 played holding the right arrow (after the first second, so the fan touched it): its result, not asking
+  async function toFirstResult(page: Page) {
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    await tap(page);
+    await waitState(page, 'intro');
+    const s = await page.evaluate(() => {
+      const f = (window as any).__fog;
+      f.manual(true);
+      f.tick(60);
+      f.press('ArrowRight');
+      while (f.state().state === 'play') f.tick(5);
+      f.release('ArrowRight');
+      return f.state();
+    });
+    expect([s.state, s.level, s.asking]).toEqual(['result', 0, false]);
+  }
+
+  // Task 28: "The result screen moves on by itself about 3 s after a loss with no input"
+  test('the result waits for the fan: presses in its first 0.8 s do nothing, and it moves on only after 20 s with no input', async ({ page }) => {
+    await toFirstResult(page);
+    const s = await page.evaluate(() => {
+      const f = (window as any).__fog;
+      f.tick(Math.max(0, Math.round((0.5 - f.state().stateT) * 60)));
+      f.press('ArrowLeft'); f.release('ArrowLeft'); f.tick(1);
+      const early = f.state();
+      f.tick(Math.round(19.5 * 60));
+      const waiting = f.state();
+      f.tick(60);
+      return { early, waiting, after: f.state() };
+    });
+    expect([s.early.state, s.early.level], 'a press inside the first 0.8 s is ignored').toEqual(['result', 0]);
+    expect([s.waiting.state, s.waiting.level], 'still on the result 19.5 s after the last press').toEqual(['result', 0]);
+    expect([s.after.state, s.after.level, s.after.counting], 'then the next intro, waiting for its own press').toEqual(['intro', 1, false]);
+  });
+
+  test('a press on the result after 0.8 s leaves it at once', async ({ page }) => {
+    await toFirstResult(page);
+    const s = await page.evaluate(() => {
+      const f = (window as any).__fog;
+      f.tick(Math.max(0, Math.round((10 - f.state().stateT) * 60)));
+      const read = f.state();
+      f.press('ArrowUp'); f.release('ArrowUp'); f.tick(1);
+      return { read, after: f.state() };
+    });
+    expect(s.read.state, 'a fan may read the result for 10 s').toBe('result');
+    expect([s.after.state, s.after.level, s.after.counting]).toEqual(['intro', 1, false]);
+  });
+
+  // Task 28: "One tap on a result screen sometimes went straight into the next level's 'GO IN 2' countdown"
+  test('a double tap on a result leaves it and nothing more: the next intro waits for its own press', async ({ page }) => {
+    await toFirstResult(page);
+    const s = await page.evaluate(() => {
+      const f = (window as any).__fog;
+      f.tick(60);
+      const tapOnce = () => { f.press('ArrowRight'); f.release('ArrowRight'); };
+      tapOnce(); f.tick(1);
+      const left = f.state();
+      f.tick(17); tapOnce(); f.tick(1);                // the second tap 0.3 s after the first: past one chord
+      const doubled = f.state();
+      f.tick(60);
+      const waiting = f.state();
+      tapOnce(); f.tick(1);
+      return { left, doubled, waiting, own: f.state() };
+    });
+    expect([s.left.state, s.left.level, s.left.counting]).toEqual(['intro', 1, false]);
+    expect([s.doubled.state, s.doubled.counting], 'the second tap did not start the countdown').toEqual(['intro', false]);
+    expect([s.waiting.state, s.waiting.counting], 'the intro still waits').toEqual(['intro', false]);
+    expect([s.own.state, s.own.counting], 'its own press starts the countdown').toEqual(['intro', true]);
+  });
 
   test('after a result the next intro waits for a press, and no press cuts its countdown short', async ({ page }) => {
     const intro = await toSecondIntro(page, 'ArrowRight', 'ArrowLeft');
@@ -947,6 +1017,21 @@ test.describe('YOUR RUN keeps its word', () => {
     const after = await st(page);
     expect(opened.state).toBe('initials');
     expect([after.state, after.cursor, after.initials]).toEqual(['initials', 0, 'AAA']);
+  });
+
+  // Task 28: "The press that opened the initials screen also changed the first letter from A to B."
+  test('a double tap on YOUR RUN opens the initials and changes no letter', async ({ page }) => {
+    await toFinal(page);
+    const s = await page.evaluate(() => {
+      const f = (window as any).__fog;
+      f.tick(60);                                                 // 1 s: past YOUR RUN's deaf half second
+      f.press('ArrowUp'); f.release('ArrowUp'); f.tick(1);
+      const opened = f.state();
+      f.tick(17); f.press('ArrowUp'); f.release('ArrowUp'); f.tick(1);   // 0.3 s later: past one chord
+      return { opened, after: f.state() };
+    });
+    expect(s.opened.state).toBe('initials');
+    expect([s.after.state, s.after.cursor, s.after.initials, s.after.hint !== '']).toEqual(['initials', 0, 'AAA', true]);
   });
 
   test('a key held from YOUR RUN does nothing on the initials', async ({ page }) => {

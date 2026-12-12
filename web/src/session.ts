@@ -7,9 +7,13 @@ export const INTRO_S = 3;         // the intro counts down and starts the level 
                                   // after a result, the next level's intro waits for a press with no time limit, then
                                   // counts down; no press cuts the countdown short, and the level clock starts after it
 export const INTRO_PRESS_S = 1;   // a fan presses about 1 s into such a waiting intro
+export const INTRO_DEAF_S = 0.5;  // such an intro ignores presses this long after it opens (a double tap meant for the
+                                  // result, or a bouncing key or button, never also starts the countdown)
 export const WALK_OFF_S = 45;     // no press, held arrow or finger anywhere in a run this long: the run is let go
 export const INITIALS_DEAF_S = 0.5;   // the initials screen ignores presses this long after it opens
+export const RESULT_DEAF_S = 0.8;  // the result screen ignores presses this long after it opens (its prompt shows then)
 export const RESULT_PRESS_S = 3;  // a fan presses for the next level about 3 s into the result screen
+export const RESULT_WAIT_S = 20;  // the result waits for a press, or this long with no input (a fan who walked off)
 export const FINAL_WAIT_S = 6;    // YOUR RUN waits for a press, or this long (a fan who walked off), before the initials
 export const FINAL_PRESS_S = 3;   // a fan reads the score and presses about 3 s into it
 export const FINAL_DEAF_S = 0.5;  // YOUR RUN ignores presses this long after it opens (a double tap meant for the result)

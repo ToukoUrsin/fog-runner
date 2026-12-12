@@ -2,7 +2,7 @@
 // (web/src/session.ts), as scripts/runlength.mjs adds them up. A tiny hand-made level, so no level data is needed.
 import { describe, it, expect } from 'vitest';
 import { Walk, NWC, SPEED, GOALR, FPS, LevelData } from '../web/src/engine';
-import { sessionSeconds, introSeconds, runLine, frameSeconds, INTRO_S, WALK_OFF_S, INTRO_PRESS_S, INITIALS_DEAF_S, RESULT_PRESS_S, FINAL_WAIT_S, FINAL_PRESS_S, FINAL_DEAF_S, INITIALS_S, MAX_FRAME_S, SPED_FRAME_S } from '../web/src/session';
+import { sessionSeconds, introSeconds, runLine, frameSeconds, INTRO_S, WALK_OFF_S, INTRO_PRESS_S, INTRO_DEAF_S, INITIALS_DEAF_S, RESULT_DEAF_S, RESULT_PRESS_S, RESULT_WAIT_S, FINAL_WAIT_S, FINAL_PRESS_S, FINAL_DEAF_S, INITIALS_S, MAX_FRAME_S, SPED_FRAME_S } from '../web/src/session';
 import { playLevel, random } from '../scripts/bots';
 
 const open = new Walk(new Uint8Array(NWC * NWC).fill(1));
@@ -41,6 +41,14 @@ describe('session length', () => {
     expect(WALK_OFF_S).toBe(45);
     expect(INTRO_PRESS_S).toBeLessThan(WALK_OFF_S);
     expect(INITIALS_DEAF_S).toBe(0.5);
+  });
+
+  // Task 28: the result waits for the fan, and one press never both leaves it and starts the next countdown
+  it('keeps the result 20 s for a fan who never presses, deaf for 0.8 s; the next intro deaf for 0.5 s', () => {
+    expect([RESULT_DEAF_S, RESULT_WAIT_S, INTRO_DEAF_S]).toEqual([0.8, 20, 0.5]);
+    expect(RESULT_DEAF_S).toBeLessThan(RESULT_PRESS_S);
+    expect(INTRO_DEAF_S).toBeLessThan(INTRO_PRESS_S);
+    expect(RESULT_WAIT_S).toBeLessThan(WALK_OFF_S);
   });
 
   it('counts a sharp bot walking straight to the goal of a hand-made level', () => {
