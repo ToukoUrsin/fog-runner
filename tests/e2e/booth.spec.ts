@@ -981,6 +981,7 @@ test.describe('the board after signing', () => {
     });
     await toInitials(page);
     await tap(page, 'ArrowUp');                   // B
+    await page.waitForTimeout(APART_MS);          // another key within CHORD_MS would be part of the same chord
     for (let i = 0; i < 3; i++) await tap(page, 'ArrowRight');
     await page.waitForFunction(() => (window as any).__fog.state().state === 'board', null, { timeout: 2000 });
     const rows = async () => (await page.evaluate(() => (window as any).__fog.boardList())) as string[];
