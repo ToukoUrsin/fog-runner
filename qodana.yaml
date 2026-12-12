@@ -1,0 +1,33 @@
+# Qodana for Python on the level pipeline (Task 25). Run: scripts/qodana.sh
+# Only pipeline/ and scripts/ are scanned: the TypeScript is checked by tsc and vitest.
+version: "1.0"
+linter: jetbrains/qodana-python-community:2024.3
+profile:
+  name: qodana.recommended
+failThreshold: 0
+exclude:
+  - name: All
+    paths:
+      - .junie
+      - .run
+      - docs
+      - node_modules
+      - pipeline/out
+      - server
+      - tests
+      - web
+  # PyPep8Naming is excluded only in the files that write the maths' own single capital letters for arrays and levels:
+  # P positions, E enemy tracks, A alive masks, T X Y sample arrays, W wall steps, H headings, F goal fields,
+  # G a game, L a level, D a duration, S series, and the like. Spelled out (positions, enemy_tracks, ...) the vector
+  # formulas stop reading like the maths they implement. Every multi-letter name in these files is lowercase, and
+  # pipeline/tests/test_names.py fails on any non-lowercase name in pipeline/ or scripts/ that is not one capital letter
+  # (with an optional digit), so the exclusion cannot hide any other naming problem.
+  - name: PyPep8NamingInspection
+    paths:
+      - pipeline/levels.py
+      - pipeline/lib.py
+      - pipeline/publish.py
+      - pipeline/rebot.py
+      - pipeline/tests/test_levels.py
+      - pipeline/tests/test_move.py
+      - pipeline/tests/test_publish.py
