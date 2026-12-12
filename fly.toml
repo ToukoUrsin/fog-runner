@@ -6,7 +6,7 @@ primary_region = "arn"
 [http_service]
   internal_port = 8080
   force_https = true
-  auto_stop_machines = "stop"
+  auto_stop_machines = "suspend"   # an idle machine is suspended, not stopped: it wakes in about a second with today's board still on its disk
   auto_start_machines = true
   min_machines_running = 0
 
