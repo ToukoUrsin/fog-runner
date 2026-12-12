@@ -64,6 +64,33 @@ def test_route_min_gap_is_the_closest_sight_edge_in_the_first_8_s():
     assert publish.route_min_gap(route_level([standing(12000, 5000)])) == round(12000 - 7415 - 1150)
     assert publish.route_min_gap(dict(start=[0, 0], oracle_path=None, players=[], towers=[])) is None
 
+def opener(lid, casual=0.7, hold=0.0, close=150, enemy_y=6400, arrival=10.0):
+    """A rookie level whose route passes enemy_y - 6150 units from an enemy's sight in its first 8 s (250 by default)."""
+    L = dict(summary(lid, casual, hold=hold, close=close), **route_level([standing(6000, enemy_y)]))
+    L['stats']['oracle']['arrival_s'] = arrival
+    return L
+
+def test_openers_ship_on_hold_alone_while_fewer_than_eight_chases_are_openers():
+    chosen = publish.choose_levels([opener('chase'), opener('near', close=900, hold=0.1), opener('held', close=900, hold=0.11),
+                                    opener('far-miss', close=900, enemy_y=7000), opener('slow', close=900, arrival=14.5),
+                                    opener('pro', casual=0.4, close=900)])
+    assert [c['id'] for c in chosen] == ['chase', 'near']
+    assert all(publish.is_opener(c) for c in chosen)
+
+def test_no_opener_ships_on_hold_alone_once_eight_chases_are_openers():
+    chases = [opener('chase-%d' % k) for k in range(publish.OPENERS_MIN)]
+    assert [c['id'] for c in publish.choose_levels(chases + [opener('near', close=900)])] == [L['id'] for L in chases]
+
+def test_openers_by_hold_fill_up_to_eight_nearest_miss_first():
+    chosen = publish.choose_levels([opener('chase')] + [opener('near-%d' % k, close=900, enemy_y=6500 - 10 * k) for k in range(9)])
+    assert [c['id'] for c in chosen] == ['chase'] + ['near-%d' % k for k in range(8, 1, -1)]
+
+def test_tension_names_the_openers_that_ship_on_hold_alone():
+    levels = [opener('chase'), opener('near', close=900)]
+    lines = publish.opener_lines(publish.choose_levels(levels), {L['id']: L for L in levels})
+    assert lines[0].endswith(': 2 shipped, 1 through the chase gate')
+    assert lines[2:] == ['  near']
+
 def test_a_level_without_an_exact_start_oracle_win_is_never_chosen():
     assert publish.choose_levels([summary('lucky', 0.4, exact=False)]) == []
 

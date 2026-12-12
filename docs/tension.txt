@@ -61,7 +61,7 @@ level                                    ship     hold casual close    hold casu
 2842357-g3-3316-blaber-home              dropped 0.033 0.323   725       -     -     -
 2842357-g5-2123-vulcan-home              dropped 0.015 0.512  1614       -     -     -
 2842357-g5-3235-thanatos-home            dropped 0.004 0.835  2633       -     -     -
-2885340-g1-3635-vulcan-pit               dropped 0.012 0.828   498       -     -     -
+2885340-g1-3635-vulcan-pit               kept    0.012 0.828   498   0.012 0.828   498
 2885340-g1-3654-apa-pit                  dropped 0.105 0.848   295       -     -     -
 2885344-g2-3651-blaber-home              dropped  0.01   0.3  1117       -     -     -
 2885349-g2-1030-blaber-pit               dropped 0.109 0.233   945       -     -     -
@@ -131,6 +131,10 @@ level                                    ship     hold casual close    hold casu
 3000378-g2-3451-blaber-home              dropped 0.014  0.43  2326       -     -     -
 3000378-g3-3647-loki-home                dropped 0.069  0.68  1225       -     -     -
 3000378-g3-3654-blaber-home              kept    0.016 0.675   143   0.016 0.675   143
-3000378-g4-2728-tactical-pit             dropped 0.012 0.723   600       -     -     -
+3000378-g4-2728-tactical-pit             kept    0.012 0.723   600   0.012 0.723   600
 featured 2825047-g5-2831-loki-pit: goal [9866, 4414] -> [9866, 4414], time limit 60 -> 33 s
-shipped before 130, after 34
+shipped before 130, after 36
+openers (tier 1, arrival <= 14 s, near miss <= 600 units in the first 8 s): 2 shipped, 0 through the chase gate
+fewer than 8, so these ship as openers on hold <= 0.10 alone (the near miss in the first 8 s is their tension):
+  2885340-g1-3635-vulcan-pit
+  3000378-g4-2728-tactical-pit

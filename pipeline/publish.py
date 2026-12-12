@@ -48,19 +48,38 @@ HOLD_MAX, CLOSE_MAX = 0.10, 300
 def real_chase(s):
     """s: a level's stats, with hold and close_median as rebot.py writes them."""
     close = (s.get('casual') or {}).get('close_median')
-    return s.get('hold') is not None and s['hold']['rate'] <= HOLD_MAX and close is not None and close <= CLOSE_MAX
+    return held_rarely(s) and close is not None and close <= CLOSE_MAX
+
+def held_rarely(s):
+    return s.get('hold') is not None and s['hold']['rate'] <= HOLD_MAX
+
+# the daily pick opens each day on an opener (web/src/daily.ts isOpener: a rookie level, so casual >= 0.55 >= its
+# QUICK_CASUAL, a proven route within QUICK_ARRIVAL_S and within NEAR_GAP of a sight edge in its first 8 s), and
+# needs enough of them to vary from day to day
+OPENER_ARRIVAL_S, OPENER_GAP, OPENERS_MIN = 14, 600, 8
+
+def is_opener(c):
+    """c: an index entry as entry_of makes it."""
+    return c['tier'] == 1 and c['arrival'] <= OPENER_ARRIVAL_S and c['route_min_gap_8s'] is not None and c['route_min_gap_8s'] <= OPENER_GAP
+
+def entry_of(L):
+    return dict(id=L['id'], tier=tier_of(L['stats']['casual']['rate']), title='%s G%d %s' % (L['teams'], L['game'], L['clock_start']),
+                kind=L['kind'], series=L['series'], **daily_fields(L))
 
 def choose_levels(levels):
-    chosen = []
-    for L in levels:
-        if not exact_start(L) or not real_chase(L['stats']):
-            continue
-        r = L['stats']['casual']['rate']
-        tier = tier_of(r)
-        if tier:
-            chosen.append(dict(id=L['id'], tier=tier, title='%s G%d %s' % (L['teams'], L['game'], L['clock_start']),
-                               kind=L['kind'], series=L['series'], **daily_fields(L)))
-    return chosen
+    """The real chases with a tier, then openers_by_hold."""
+    tiered = [L for L in levels if exact_start(L) and tier_of(L['stats']['casual']['rate'])]
+    chosen = [entry_of(L) for L in tiered if real_chase(L['stats'])]
+    return chosen + openers_by_hold([L for L in tiered if not real_chase(L['stats'])], chosen)
+
+def openers_by_hold(rest, chosen):
+    """While fewer than OPENERS_MIN of chosen are openers: the openers in rest that two held arrows rarely clear, the
+    nearest near miss first, up to OPENERS_MIN in all. Their near miss in the first 8 s is their tension."""
+    need = OPENERS_MIN - sum(1 for c in chosen if is_opener(c))
+    if need <= 0:
+        return []
+    found = [c for c in (entry_of(L) for L in rest if held_rarely(L['stats'])) if is_opener(c)]
+    return sorted(found, key=lambda c: (c['route_min_gap_8s'], c['id']))[:need]
 
 def daily_fields(L):
     """What the game's daily pick (web/src/daily.ts) reads to open each day on a quick level."""
@@ -225,8 +244,9 @@ def retune_featured(L):
     return None
 
 def chase(web):
-    """Task 23 from DATA alone (no out/ needed): ships only the real chases among DATA's level files, keeps the three
-    tiers by the casual rate, retunes the featured level, and writes the before/after numbers to docs/tension.txt.
+    """Task 23 from DATA alone (no out/ needed): ships only the real chases among DATA's level files (and openers_by_hold
+    while the chases hold too few openers), keeps the three tiers by the casual rate, retunes the featured level, and
+    writes the before/after numbers and the openers to docs/tension.txt.
     Run rebot.py first so every level file has stats.hold and casual.close_median."""
     from rebot import walk_of
     lib.set_walk(walk_of(web))
@@ -240,7 +260,7 @@ def chase(web):
     chosen = choose_levels([L for lid, L in before.items() if lid != featured])
     new = build_index(chosen, featured)
     json.dump(new, open(web + '/index.json', 'w'), indent=1)
-    write_tension(index, new, before, {featured: tuned} if tuned else {})
+    write_tension(index, new, before, {featured: tuned} if tuned else {}, opener_lines(chosen, before))
     print('levels', len(new['levels']), {t: sum(1 for c in new['levels'] if c['tier'] == t) for t in (1, 2, 3)},
           'featured', featured, 'retuned' if tuned else 'NOT retuned')
 
@@ -249,8 +269,21 @@ def numbers_of(L):
     return '%5s %5s %5s' % (s.get('hold', {}).get('rate', '-'), (s.get('casual') or {}).get('rate', '-'),
                             (s.get('casual') or {}).get('close_median', '-'))
 
-def write_tension(old, new, before, after):
-    """One line a level that was or is shipped: hold rate, casual rate and close_median before and after."""
+def opener_lines(chosen, before):
+    """How many shipped levels the daily pick can open on, and which of them ship outside the chase gate."""
+    openers = [c['id'] for c in chosen if is_opener(c)]
+    by_hold = [lid for lid in openers if not real_chase(before[lid]['stats'])]
+    lines = ['openers (tier 1, arrival <= %d s, near miss <= %d units in the first 8 s): %d shipped, %d through the chase gate'
+             % (OPENER_ARRIVAL_S, OPENER_GAP, len(openers), len(openers) - len(by_hold))]
+    if by_hold:
+        lines.append('fewer than %d, so these ship as openers on hold <= %.2f alone (the near miss in the first 8 s is their tension):'
+                     % (OPENERS_MIN, HOLD_MAX))
+        lines += ['  %s' % lid for lid in by_hold]
+    return lines
+
+def write_tension(old, new, before, after, openers):
+    """One line a level that was or is shipped: hold rate, casual rate and close_median before and after; then the
+    featured level's retune and the opener_lines."""
     was = {l['id'] for l in old['levels']} | {old.get('featured')}
     now = {l['id'] for l in new['levels']} | {new.get('featured')}
     lines = ['Task 23: hold rate, casual rate, casual close_median (units) of every level shipped before or after.',
@@ -265,6 +298,7 @@ def write_tension(old, new, before, after):
     for lid, T in after.items():
         lines.append('featured %s: goal %s -> %s, time limit %s -> %s s' % (lid, before[lid]['goal'], T['goal'], before[lid]['dur'], T['dur']))
     lines.append('shipped before %d, after %d' % (len(was - {None}), len(now - {None})))
+    lines += openers
     open(TENSION, 'w').write('\n'.join(lines) + '\n')
 
 if __name__ == '__main__':
