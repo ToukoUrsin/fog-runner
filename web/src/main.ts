@@ -1,5 +1,5 @@
 import { LevelData, EventData, Run, Walk, FPS, RC, MAPN, GOALR, UNSEEN_BONUS, NEAR_POINTS, downhill, wayPath, danger, alertLevel } from './engine';
-import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, drawMap, drawWorld, drawBump, drawClose, drawSlabOverlay, drawGoalArrow, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnTagSize, setTagMin, TAG_MIN } from './render';
+import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, drawMap, drawWorld, drawBump, drawClose, drawSlabOverlay, drawGoalArrow, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN } from './render';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, tagMin, HUD_SMALLEST } from './hud';
 import { Slab, createSlab, PUCK_H } from './slab';
 import { fairTilt, lookAhead, sightCircles, FAIR_TILT_MIN } from './slabgeo';
@@ -1044,15 +1044,17 @@ if (TEST) {
     project: (x: number, y: number, z = 0) => (slab ? slab.project(x, y, z) : toScreen(cam, x, y)),
     // the slab view: draw once with only the ground circle of the sight dome centred at (x, y) on the slab canvas
     ring: (x: number, y: number) => { slab?.probeRing([x, y]); draw(); slab?.probeRing(null); },
-    levels: () => pickLevels(),
+    // the daily levels of a day (YYYY-MM-DD, UTC), today's by default
+    levels: (day?: string) => pickLevels(day),
     // start a session whose first level is this one (the day's others after it), as a fan pressing on the attract loop
     playFirst: (id: string) => newSession([id, ...pickLevels().filter(x => x !== id)].slice(0, LEVELS_PER_RUN)),
     run: () => run,
     // the screen direction the gold goal arrow points (also while the goal is on screen and the arrow is not drawn)
     goalWay: () => (run ? goalWay(run) : null),
-    // the words drawn over the map in the last frame (YOU, the goal's name, name tags) and the play HUD's boxes
-    // tagPx: the pros' name tags as last drawn, in CSS px
-    labels: () => ({ words: drawnLabels(), hud: playHud(), tagPx: drawnTagSize() * cv.getBoundingClientRect().width / W }),
+    // the words drawn over the map in the last frame (YOU, the goal's name, name tags), the dots YOU and the tags keep
+    // off (s: the actor's tag, or YOU for the light) and the play HUD's boxes; tagPx: the pros' name tags as last
+    // drawn, in CSS px
+    labels: () => ({ words: drawnLabels(), dots: drawnDotBoxes(), hud: playHud(), tagPx: drawnTagSize() * cv.getBoundingClientRect().width / W }),
     // the play HUD's smallest text in CSS px, and the minimap's size in CSS px (0 when hidden)
     hudSizes: () => {
       const css = cv.getBoundingClientRect().height / H;

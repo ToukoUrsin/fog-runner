@@ -1,7 +1,8 @@
-// Where words go on the 1920x1080 screen, in this order: "YOU" (always shown, above the light or else below it), the
-// goal's name (over its ring, or beside the edge arrow while the goal is off the screen), the nearest enemy's tag, then
-// the other tags nearest the light first. None sits on another or on the boxes to avoid (HUD panels, the minimap, the
-// intro card's text), and all stay inside the screen by a margin. A word with no free spot hides (its dot stays).
+// Where words go on the 1920x1080 screen, in this order: "YOU" (always shown, above the light or else below or beside
+// it), the goal's name (over its ring, or beside the edge arrow while the goal is off the screen), the nearest enemy's
+// tag, then the other tags nearest the light first. None sits on another or on the boxes to avoid (HUD panels, the
+// minimap, the intro card's text); "YOU" and the tags keep off the actors' dots and the light too. All stay inside the
+// screen by a margin. A word with no free spot hides (its dot stays).
 // Pure (no DOM): render.ts measures the text and draws what comes back.
 export type Box = [number, number, number, number];   // screen x0, y0, x1, y1
 export interface Screen { w: number; h: number; margin: number }
@@ -29,12 +30,20 @@ function keptInside(s: string, x: number, y: number, w: number, h: number, sc: S
 }
 
 // "YOU", centred on the light with its baseline at y, kept inside the screen; nothing when the light is off it.
-// below: a second baseline (under the light), used when the first spot sits on a box to avoid
-export function placeYou(lightX: number, lightY: number, y: number, w: number, h: number, sc: Screen, taken: Box[] = [], below = y): Placed | null {
+// below: a second baseline (under the light), used when the first spot sits on a box to avoid (a word, an actor's
+// dot); around: when both do, "YOU" tries above, below, right and left of the light, its nearest edge each of these
+// distances from the light's centre, nearest first. With no free spot it stays above the light: it is always shown.
+export function placeYou(lightX: number, lightY: number, y: number, w: number, h: number, sc: Screen, taken: Box[] = [], below = y, around: number[] = []): Placed | null {
   if (!onScreen(lightX, lightY, sc)) return null;
-  const spots = [y, below].map(b => keptInside('YOU', lightX - w / 2, b, w, h, sc));
+  const spots = [[lightX - w / 2, y], [lightX - w / 2, below], ...around.flatMap(d => [
+    [lightX - w / 2, lightY - d - 0.25 * h - EDGE], [lightX - w / 2, lightY + d + h],
+    [lightX + d + EDGE, lightY + h / 3], [lightX - d - EDGE - w, lightY + h / 3]])]
+    .map(([x, b]) => keptInside('YOU', x, b, w, h, sc));
   return spots.find(p => free(p, taken)) ?? spots[0];
 }
+
+// an actor's dot (radius r on screen) as a box words keep off
+export const dotBox = (x: number, y: number, r: number): Box => [x - r, y - r, x + r, y + r];
 
 // the goal's name above its ring (top: the ring's top on screen), else below it (bottom), each moved inside the screen
 // if it must; nothing when the goal is off the screen or both spots are taken

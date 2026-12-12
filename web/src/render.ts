@@ -1,7 +1,7 @@
 import { LevelData, Run, RC, RT, MAPN, GOALR, NWC, Threat, Alert, warns } from './engine';
 import { wallContours, Loop } from './walls';
 import { Bump, bumpAge } from './bump';
-import { Box, Placed, Screen, Seg, Tag, placeYou, placeGoal, placeArrowLabel, placeTags, byPriority } from './labels';
+import { Box, Placed, Screen, Seg, Tag, placeYou, placeGoal, placeArrowLabel, placeTags, byPriority, dotBox } from './labels';
 export type { Box, Seg };
 
 export const W = 1920, H = 1080;
@@ -21,6 +21,9 @@ export function setEdgeMargin(m: number) { screen.margin = m; }
 // the words of the last drawn frame, for the test build's checks
 let drawnWords: Placed[] = [];
 export function drawnLabels() { return drawnWords.map(p => ({ s: p.s, box: p.box })); }
+// the dots "YOU" and the tags keep off in the last drawn frame: each actor's (s: its tag) and the light's (s: 'YOU')
+let drawnDots: { s: string; box: Box }[] = [];
+export function drawnDotBoxes() { return drawnDots; }
 // the pros' name tags (canvas units): larger as the camera zooms in, never under the smallest size main.ts sets from
 // the window (hud.ts tagMin()): TAG_MIN, which is 14 CSS px on a 1280x720 screen and grows with the screen (21 px on
 // the 1080p booth), or more on a short screen so a tag is never under 12 CSS px (a phone held sideways)
@@ -251,7 +254,7 @@ export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: numb
   }
   const light = opts.runner ? toScreen(c, opts.runner[0], opts.runner[1]) : null;
   if (opts.runner) drawFan(g, c, run, opts.runner[0], opts.runner[1], opts.pulse ?? t, warned(opts.warning));
-  if (!labels && !light) { drawnWords = []; arrowWord = null; return; }
+  if (!labels && !light) { drawnWords = []; drawnDots = []; arrowWord = null; return; }
   const goal = { x: gx, y: gy, top: gy - GOALR * s, bottom: gy + GOALR * s };
   drawLabels(g, s, L, goal, light, labels ? tags : [], opts.avoid ?? [], opts.arrow ?? null, opts.lines ?? []);
 }
@@ -287,7 +290,11 @@ let arrowWord: Placed | null = null;
 function drawLabels(g: CanvasRenderingContext2D, s: number, L: LevelData, goal: GoalOnScreen, light: [number, number] | null, tags: Omit<Tag, 'w'>[], avoid: Box[], arrow: EdgeArrow | null, lines: Seg[]) {
   const taken = [...avoid];
   if (arrow) taken.push(arrowBox(arrow));
-  const you = light ? youSpot(g, light[0], light[1], taken) : null;
+  const r = Math.max(7, 120 * s);
+  drawnDots = tags.map(t => ({ s: t.s, box: dotBox(t.x, t.y, r) }));
+  if (light) drawnDots.push({ s: 'YOU', box: dotBox(light[0], light[1], RUNNER_R) });
+  const dots = drawnDots.map(d => d.box);
+  const you = light ? youSpot(g, light[0], light[1], r, [...taken, ...dots]) : null;
   if (you) { taken.push(you.box); drawYou(g, you); }
   const name = goalLabel(L);
   const gp = placeGoalName(g, s, name, goal, arrow, taken);
@@ -298,7 +305,7 @@ function drawLabels(g: CanvasRenderingContext2D, s: number, L: LevelData, goal: 
   drawnTagFont = fs;
   g.font = `600 ${fs}px ${FONT.ui}`;
   const ordered = byPriority(tags.map(t => ({ ...t, w: g.measureText(t.s).width })), light);
-  const placed = placeTags(ordered, Math.max(7, 120 * s), fs, taken, screen, lines);
+  const placed = placeTags(ordered, r, fs, [...taken, ...dots], screen, lines);
   placed.forEach(p => nameTag(g, p));
   g.textAlign = 'center';
   drawnWords = [...(you ? [you] : []), ...(gp ? [gp] : []), ...placed];
@@ -332,11 +339,13 @@ function runnerCore(g: CanvasRenderingContext2D, x: number, y: number, flick: nu
   g.fillStyle = COL.gold; g.beginPath(); g.arc(x, y, RUNNER_R, 0, Math.PI * 2); g.fill();
   g.fillStyle = '#fffbea'; g.beginPath(); g.arc(x, y, RUNNER_R * 0.55, 0, Math.PI * 2); g.fill();
 }
-// "YOU" above the light at (sx, sy) on screen, else under it if the spot above is taken; its font is set
-function youSpot(g: CanvasRenderingContext2D, sx: number, sy: number, taken: Box[]) {
+// "YOU" above the light at (sx, sy) on screen, else under it, else beside it or a dot (radius r) further out, where
+// the spot is not taken (the fan's real pro starts on the light, another pro may stand next to it); its font is set
+function youSpot(g: CanvasRenderingContext2D, sx: number, sy: number, r: number, taken: Box[]) {
   g.font = `800 ${YOU_FONT}px ${FONT.ui}`;
   const gap = RUNNER_R + 12;
-  return placeYou(sx, sy, sy - gap - 0.25 * YOU_FONT, g.measureText('YOU').width, YOU_FONT, screen, taken, sy + gap + YOU_FONT);
+  const around = [gap, gap + r, gap + 2 * r + 8];
+  return placeYou(sx, sy, sy - gap - 0.25 * YOU_FONT, g.measureText('YOU').width, YOU_FONT, screen, taken, sy + gap + YOU_FONT, around);
 }
 function drawYou(g: CanvasRenderingContext2D, p: Placed) {
   g.lineJoin = 'round'; g.lineWidth = 7; g.strokeStyle = 'rgba(3,6,12,0.9)'; g.textAlign = 'left';

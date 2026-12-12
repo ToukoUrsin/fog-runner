@@ -1205,22 +1205,27 @@ test.describe('phone landscape', () => {
   });
 });
 
-// Words over the map in the first seconds of every daily level: sampled every 0.5 s through the intro card and the
-// first 5 s of play (nobody steering), on the booth screen, a 1280x720 laptop and a phone held sideways. No two words'
-// boxes intersect, and in play none sits on a HUD panel or the minimap. The name tags are at least 14 CSS px at
-// 1280x720 (and in step with the screen above it) and at least 12 CSS px on the phone.
+// Words over the map in the first seconds of every daily level of today and the next 7 days (Task 24): sampled every
+// 0.5 s through the intro card and the first 5 s of play (nobody steering), on the booth screen, a 1280x720 laptop
+// and a phone held sideways. No two words' boxes intersect, YOU and the name tags sit on no other actor's dot nor on
+// the light, and in play no word sits on a HUD panel or the minimap. The name tags are at least 14 CSS px at 1280x720
+// (and in step with the screen above it) and at least 12 CSS px on the phone.
 for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
   test.describe(`labels in the first seconds at ${width}x${height}`, () => {
     test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
     test.use({ viewport: { width, height } });
     const overlap = (a: number[], b: number[]) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
 
-    test('no two labels intersect, and none sits on the HUD, on all three daily levels', async ({ page }) => {
-      test.setTimeout(180000);
+    test('no two labels intersect, none sits on a dot or the HUD, on the daily levels of today and the next 7 days', async ({ page }) => {
+      test.setTimeout(900000);
       await page.goto('/');
       await waitState(page, 'attract', 30000);
-      const ids: string[] = await page.evaluate(() => (window as any).__fog.levels());
-      expect(ids.length).toBe(3);
+      const days = Array.from({ length: 8 }, (_, k) => new Date(Date.now() + k * 86400000).toISOString().slice(0, 10));
+      const ids: string[] = await page.evaluate(days => {
+        const f = (window as any).__fog;
+        return [...new Set(days.flatMap((d: string) => f.levels(d) as string[]))];
+      }, days);
+      expect(ids.length).toBeGreaterThanOrEqual(3);
       let samples = 0;
       for (const id of ids) {
         await page.evaluate(async id => {
@@ -1249,6 +1254,10 @@ for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
           s.words.forEach((a: any, i: number) => s.words.forEach((b: any, j: number) => {
             if (i < j) expect(overlap(a.box, b.box), `${at}: "${a.s}" and "${b.s}" overlap`).toBe(false);
           }));
+          const dotted = new Set(s.dots.map((d: any) => d.s));
+          for (const w of s.words.filter((w: any) => dotted.has(w.s))) for (const d of s.dots) {
+            if (d.s !== w.s) expect(overlap(w.box, d.box), `${at}: "${w.s}" on ${d.s}'s dot`).toBe(false);
+          }
           if (s.state === 'play') for (const w of s.words) for (const b of s.hud) expect(overlap(w.box, b), `${at}: "${w.s}" on the HUD`).toBe(false);
           expect(s.tagPx, `${at}: name tags in CSS px`).toBeGreaterThanOrEqual(width >= 1280 ? 14 * width / 1280 - 0.01 : 12 - 0.05);
         }
@@ -1257,7 +1266,7 @@ for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
         await operatorCombo(page);
         await waitState(page, 'attract', 5000);
       }
-      expect(samples).toBeGreaterThanOrEqual(3 * 12);
+      expect(samples).toBeGreaterThanOrEqual(ids.length * 12);
     });
   });
 }

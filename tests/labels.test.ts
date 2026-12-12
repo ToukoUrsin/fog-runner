@@ -1,7 +1,7 @@
 // Words over the map never sit on each other: YOU keeps its spot, the goal's name and the name tags move or hide,
 // and everything stays inside the screen by a margin.
 import { describe, it, expect } from 'vitest';
-import { Box, Screen, Seg, overlaps, placeYou, placeGoal, placeTags, placeArrowLabel, byPriority, lineCover } from '../web/src/labels';
+import { Box, Screen, Seg, overlaps, placeYou, placeGoal, placeTags, placeArrowLabel, byPriority, lineCover, dotBox } from '../web/src/labels';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, tagMin, MIN_TEXT_CSS, HUD_SMALLEST, MINI_MIN_CSS } from '../web/src/hud';
 import { tagFont, TAG_MIN } from '../web/src/render';
 
@@ -100,6 +100,25 @@ describe('YOU and the name tags', () => {
   it('YOU stays inside the screen when the light is at an edge, and is not drawn off the screen', () => {
     expect(insideScreen(placeYou(5, 1070, 1110, 60, H, SC)!.box)).toBe(true);
     expect(placeYou(-50, 500, 560, 60, H, SC)).toBeNull();
+  });
+
+  // Task 24: "'YOU' on top of 'Vulcan', 'Tactical (real)' running into Vulcan's dot" at 844x390
+  it("YOU moves out past a pro's dot on the light (the fan's real pro at the start), still above it", () => {
+    const r = 43, gap = 29, ghost = dotBox(960, 540, r);
+    const you = placeYou(960, 540, 540 - gap - 0.25 * H, 60, H, SC, [ghost], 540 + gap + H, [gap, gap + r, gap + 2 * r + 8])!;
+    expect(overlaps(you.box, ghost)).toBe(false);
+    expect(you.box[3]).toBeLessThanOrEqual(540 - r);
+  });
+  it('YOU goes beside the light when pros stand above and below it', () => {
+    const r = 20, gap = 29, dots = [dotBox(960, 480, r), dotBox(960, 600, r)];
+    const you = placeYou(960, 540, 540 - gap - 0.25 * H, 60, H, SC, dots, 540 + gap + H, [gap, gap + r, gap + 2 * r + 8])!;
+    for (const d of dots) expect(overlaps(you.box, d)).toBe(false);
+    expect(you.box[0] >= 960 + gap || you.box[2] <= 960 - gap).toBe(true);
+  });
+  it("a tag keeps off another actor's dot", () => {
+    const vulcan = dotBox(960, 500, R);
+    const [t] = placeTags([{ s: 'Tactical (real)', x: 960, y: 540, w: 140 }], R, H, [vulcan, dotBox(960, 540, R)], SC);
+    expect(overlaps(t.box, vulcan)).toBe(false);
   });
 });
 
