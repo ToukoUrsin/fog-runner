@@ -259,22 +259,26 @@ let shownScreen = 0;
 // leaves it and never also starts the next intro's countdown (Task 24)
 const chords = new Chords();
 let tickedMs = 0;   // test builds: the time __fog.tick stepped, so presses a test spaces by ticks are apart
-function pressNow() { return performance.now() + tickedMs; }
-function press(code: string) {
+// a press is timed when it was made (the event's own time), not when the page got round to it: keys pressed apart
+// behind one slow frame arrive together, and are still apart
+function pressNow(at = performance.now()) { return at + tickedMs; }
+function press(code: string, at?: number) {
   const k = DIRK[code];
   if (!k) return;
   words = 'keys';
   keys.add(k);
-  queuePress(k);
+  queuePress(k, at);
 }
 // what the browser only allows inside an input event (sound, the Back guard) happens now; the screen's answer next frame
-function queuePress(p: Press) {
+function queuePress(p: Press, at?: number) {
   unlock();
   guardBackOnce();
   if (p !== 'a') stale.delete(p);   // pressed again: it steers
-  const filed = chords.file(p, pressNow(), shownScreen);
+  const filed = chords.file(p, pressNow(at), shownScreen, lettersShown());
   if (filed) presses.push(filed);
 }
+// the initials' letters are on display: every arrow there is a letter step of its own, however quick (Task 27)
+function lettersShown() { return state === 'initials' && shownScreen === screen; }
 function actOnPresses() { for (const s of presses.take()) if (pressedOn(s, screen)) act(s.p); }
 // one press from any device; 'a' is the pad's A button or a tap, which only counts where a screen just needs a press
 function act(k: Press) {
@@ -311,7 +315,7 @@ window.addEventListener('keydown', e => {
   if (e.repeat) return;
   if (e.code === 'KeyR' && e.shiftKey) operatorR(performance.now());
   else if (e.code === 'KeyL' && e.shiftKey) loadAllLevels();
-  else if (DIRK[e.code]) press(e.code);
+  else if (DIRK[e.code]) press(e.code, e.timeStamp || undefined);
   else if (asking) queuePress('a');   // "Still playing? Press any key": any key at all
 });
 window.addEventListener('keyup', e => { if (e.code === 'KeyR' || e.key === 'Shift') operatorRelease(); release(e.code); });

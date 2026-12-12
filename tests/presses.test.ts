@@ -72,6 +72,27 @@ describe('chords', () => {
   });
 });
 
+// Task 27: on the initials every arrow is a letter step, at any spacing, also two in one frame
+describe('presses filed apart (the initials)', () => {
+  const initials = 9;
+  it('Down, Right, Down, Right, Down, Right 120 ms apart are six presses', () => {
+    const c = new Chords();
+    const got = (['d', 'r', 'd', 'r', 'd', 'r'] as const).map((p, i) => c.file(p, i * 120, initials, true));
+    expect(got.map(s => s?.p)).toEqual(['d', 'r', 'd', 'r', 'd', 'r']);
+    expect(got.every(s => s?.screen === initials)).toBe(true);
+  });
+  it('two presses at the same moment are two presses', () => {
+    const c = new Chords();
+    expect(c.file('d', 500, initials, true)).toEqual({ p: 'd', screen: initials });
+    expect(c.file('r', 500, initials, true)).toEqual({ p: 'r', screen: initials });
+  });
+  it('a chord begun on the screen before still swallows a press that comes on the initials', () => {
+    const c = new Chords();
+    c.file('r', 0, initials - 1);   // the press that leaves YOUR RUN
+    expect(c.file('d', 40, initials, true)).toBeNull();
+  });
+});
+
 describe('pad presses between two readings', () => {
   it('a direction that went down is one press', () => {
     expect(padPresses(padState(), padState(['u']))).toEqual(['u']);

@@ -949,7 +949,49 @@ test.describe('quick presses', () => {
     await page.waitForTimeout(300);              // and no press is counted twice
     expect((await st(page)).initials).toBe('DAA');
   });
+
+  // Task 27: "Down, Right, Down, Right, Down, Right at about 350 ms spacing once landed only two presses"
+  const DOWN_RIGHT = ['ArrowDown', 'ArrowRight', 'ArrowDown', 'ArrowRight', 'ArrowDown', 'ArrowRight'];
+  for (const gap of [250, 120]) {
+    test(`Down, Right three times ${gap} ms apart sign the letters exactly as pressed`, async ({ page }) => {
+      await toInitials(page);
+      const start = await st(page);
+      for (const key of DOWN_RIGHT) { await tap(page, key); await page.waitForTimeout(gap); }
+      await waitState(page, 'board', 5000);
+      expect((await st(page)).initials).toBe(lettersAfter(start.initials, start.cursor, DOWN_RIGHT).initials);
+    });
+  }
+
+  test('two presses that arrive in the same frame both land', async ({ page }) => {
+    await toInitials(page);
+    const start = await st(page);
+    await page.evaluate(() => {
+      for (const code of ['ArrowDown', 'ArrowRight']) {
+        window.dispatchEvent(new KeyboardEvent('keydown', { code }));
+        window.dispatchEvent(new KeyboardEvent('keyup', { code }));
+      }
+    });
+    await settle(page);
+    const s = await st(page);
+    const want = lettersAfter(start.initials, start.cursor, ['ArrowDown', 'ArrowRight']);
+    expect([s.initials, s.cursor]).toEqual([want.initials, want.cursor]);
+  });
 });
+
+// the initials screen's rule (main.ts act): Up/Down step the letter with wrap-around, Right moves on (and signs on the
+// last letter), Left moves back
+function lettersAfter(initials: string, cursor: number, keys: string[]) {
+  const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  const ch = [...initials];
+  let at = cursor;
+  for (const k of keys) {
+    if (k === 'ArrowUp' || k === 'ArrowDown') ch[at] = A[(A.indexOf(ch[at]) + (k === 'ArrowUp' ? 1 : A.length - 1)) % A.length];
+    if (k === 'ArrowRight' && at < 2) at++;
+    else if (k === 'ArrowRight') break;   // signed
+    if (k === 'ArrowLeft' && at > 0) at--;
+  }
+  return { initials: ch.join(''), cursor: at };
+}
 
 // first load: only the index, the walk grid, the map, the attract level and today's three before the attract screen;
 // the other levels come only when staff press Shift+L

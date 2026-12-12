@@ -24,13 +24,15 @@ export function pressedOn(press: SeenPress, screen: number): boolean {
 // on a diagonal): the chord is one press, on the screen that was on display when its first press came. Another key in
 // it adds nothing. The same key again is a quick tap, a press of its own (fans tap fast on the initials screen), but
 // still on the chord's screen, so it never lands on the screen the first press opened.
+// On a screen where every arrow is its own action (the initials' letters), `apart` files each press on its own, at
+// any spacing (Task 27): only a chord begun on the screen before still swallows it.
 export const CHORD_MS = 150;
 export class Chords {
   private first: { p: Press; at: number; screen: number } | null = null;
   // the press as it counts (on which screen), or null when it is part of the chord already counted
-  file(p: Press, at: number, screen: number): SeenPress | null {
+  file(p: Press, at: number, screen: number, apart = false): SeenPress | null {
     const c = this.first;
-    if (!c || at - c.at >= CHORD_MS) { this.first = { p, at, screen }; return { p, screen }; }
+    if (!c || at - c.at >= CHORD_MS || (apart && c.screen === screen)) { this.first = { p, at, screen }; return { p, screen }; }
     return p === c.p ? { p, screen: c.screen } : null;
   }
 }
