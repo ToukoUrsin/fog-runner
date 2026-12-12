@@ -1,0 +1,89 @@
+> fog-runner@0.1.0 build:test
+> VITE_TEST=1 vite build web --outDir dist-test
+
+vite v5.4.21 building for production...
+transforming...
+
+fonts/InterTT-SemiBold.ttf referenced in fonts/InterTT-SemiBold.ttf didn't resolve at build time, it will remain unchanged to be resolved at runtime
+
+fonts/InterTT-Bold.ttf referenced in fonts/InterTT-Bold.ttf didn't resolve at build time, it will remain unchanged to be resolved at runtime
+
+fonts/IBMPlexMono-Medium.ttf referenced in fonts/IBMPlexMono-Medium.ttf didn't resolve at build time, it will remain unchanged to be resolved at runtime
+✓ 32 modules transformed.
+rendering chunks...
+computing gzip size...
+dist-test/board.html                   1.06 kB │ gzip:   0.54 kB
+dist-test/index.html                   1.81 kB │ gzip:   0.90 kB
+dist-test/sw.js                        1.21 kB │ gzip:   0.61 kB
+dist-test/assets/board-BhWbwpTL.js     2.38 kB │ gzip:   1.37 kB
+dist-test/assets/scores-B8rnSpQ6.js   30.12 kB │ gzip:  11.61 kB
+dist-test/assets/main-COcNJmM5.js    547.48 kB │ gzip: 146.18 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 1.50s
+
+ RUN  v2.1.9 /home/sandbox/w
+
+ ✓ tests/server.test.ts (99 tests) 4661ms
+   ✓ persistence > writes DATA_DIR/scores-YYYY-MM-DD.json and survives a restart 430ms
+
+ Test Files  1 passed (1)
+      Tests  99 passed (99)
+   Start at  05:51:37
+   Duration  5.11s (transform 127ms, setup 0ms, collect 168ms, tests 4.66s, environment 0ms, prepare 60ms)
+
+...................................................FF..........FF        [100%]
+=================================== FAILURES ===================================
+____________ test_chosen_levels_carry_their_tier_and_drop_the_rest _____________
+
+    def test_chosen_levels_carry_their_tier_and_drop_the_rest():
+        chosen = publish.choose_levels([summary('easy', 0.7), summary('mid', 0.4), summary('hard', 0.1),
+                                        summary('trivial', 0.95), summary('impossible', 0.02)])
+>       assert [(c['id'], c['tier']) for c in chosen] == [('easy', 1), ('mid', 2), ('hard', 3)]
+E       AssertionError: assert [] == [('easy', 1),..., ('hard', 3)]
+E         
+E         Right contains 3 more items, first extra item: ('easy', 1)
+E         Use -v to get more diff
+
+pipeline/tests/test_publish.py:25: AssertionError
+______________ test_chosen_levels_carry_what_the_daily_pick_reads ______________
+
+    def test_chosen_levels_carry_what_the_daily_pick_reads():
+        chosen = publish.choose_levels([summary('easy', 0.7)])
+>       assert (chosen[0]['casual'], chosen[0]['arrival']) == (0.7, 10.0)
+                ^^^^^^^^^
+E       IndexError: list index out of range
+
+pipeline/tests/test_publish.py:30: IndexError
+_____________ test_index_moves_the_featured_level_out_of_the_tiers _____________
+
+    def test_index_moves_the_featured_level_out_of_the_tiers():
+        levels = [summary('easy', 0.7), game5('g5', 0.25)]
+        chosen = publish.choose_levels(levels)
+        index = publish.build_index(chosen, publish.featured_pick(levels))
+        assert index['featured'] == 'g5' and index['attract'] == 'g5'
+>       assert [c['id'] for c in index['levels']] == ['easy']
+E       AssertionError: assert [] == ['easy']
+E         
+E         Right contains one more item: 'easy'
+E         Use -v to get more diff
+
+pipeline/tests/test_publish.py:93: AssertionError
+______ test_index_without_a_featured_level_attracts_with_the_first_level _______
+
+    def test_index_without_a_featured_level_attracts_with_the_first_level():
+        index = publish.build_index(publish.choose_levels([summary('easy', 0.7)]), None)
+>       assert index['featured'] is None and index['attract'] == 'easy'
+E       AssertionError: assert (None is None and None == 'easy')
+
+pipeline/tests/test_publish.py:97: AssertionError
+=========================== short test summary info ============================
+FAILED pipeline/tests/test_publish.py::test_chosen_levels_carry_their_tier_and_drop_the_rest
+FAILED pipeline/tests/test_publish.py::test_chosen_levels_carry_what_the_daily_pick_reads
+FAILED pipeline/tests/test_publish.py::test_index_moves_the_featured_level_out_of_the_tiers
+FAILED pipeline/tests/test_publish.py::test_index_without_a_featured_level_attracts_with_the_first_level
+4 failed, 61 passed in 12.40s
+remote runner: exit 1

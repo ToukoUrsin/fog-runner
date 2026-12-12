@@ -1,5 +1,5 @@
 {
- "commit": "def04e6",
+ "commit": "8bef1d8",
  "grid": {
   "lol_series": 745,
   "lol_games": 1741,
@@ -10,19 +10,23 @@
   "finalists": 173
  },
  "levels": {
-  "shipped": 129,
+  "shipped": 35,
   "featured": "2825047-g5-2831-loki-pit",
-  "playable": 130,
+  "playable": 36,
   "by_tier": {
-   "1": 40,
-   "2": 40,
-   "3": 49
+   "3": 9,
+   "1": 12,
+   "2": 14
   },
-  "series": 41,
-  "with_oracle_route": 130,
-  "oracle_exact_start": 130,
-  "casual_bot_win_rate_median": 0.46,
-  "random_bot_win_rate_median": 0.2,
+  "series": 22,
+  "with_oracle_route": 36,
+  "oracle_exact_start": 36,
+  "casual_bot_win_rate_median": 0.455,
+  "random_bot_win_rate_median": 0.022,
+  "hold_rate_median": 0.003,
+  "hold_rate_max": 0.016,
+  "casual_close_median_units": 212,
+  "casual_close_max_units": 600,
   "players_per_level": 10,
   "run_levels": 3,
   "level_seconds_max": 60
@@ -42,51 +46,64 @@
   "oracle_arrival_s": 20.366666666666667,
   "casual": {
    "n": 400,
-   "wins": 248,
-   "rate": 0.62,
+   "wins": 173,
+   "rate": 0.432,
    "wilson95": [
-    0.572,
-    0.666
+    0.385,
+    0.481
    ],
-   "median_time_s": 32.46666666666667
+   "median_time_s": 32.2,
+   "close_median": 244
   },
   "sharp": {
    "n": 200,
-   "wins": 126,
-   "rate": 0.63,
+   "wins": 122,
+   "rate": 0.61,
    "wilson95": [
-    0.561,
-    0.694
+    0.541,
+    0.675
    ],
-   "median_time_s": 24.833333333333332
+   "median_time_s": 19.65,
+   "close_median": 395
   },
   "random": {
    "n": 400,
-   "wins": 41,
-   "rate": 0.102,
+   "wins": 15,
+   "rate": 0.037,
    "wilson95": [
-    0.076,
-    0.136
+    0.023,
+    0.061
    ],
-   "median_time_s": 40.1
-  }
+   "median_time_s": 27.366666666666667,
+   "close_median": 453
+  },
+  "hold": {
+   "n": 3640,
+   "wins": 17,
+   "rate": 0.005
+  },
+  "level_seconds": 33,
+  "goal": [
+   9866,
+   4414
+  ]
  },
  "run_length_s": {
   "first_day": "2027-01-01",
   "days": 60,
   "casual": {
-   "median": 129.6,
-   "p90": 174,
+   "median": 124.9,
+   "p90": 157.5,
    "sessions": 600
   },
   "sharp": {
-   "median": 167.3,
-   "p90": 205,
+   "median": 152.5,
+   "p90": 176,
    "sessions": 600
   },
   "random": {
-   "median": 119.5,
-   "p90": 161.8,
+   "median": 103.7,
+   "p90": 140.8,
    "sessions": 600
   }
  }

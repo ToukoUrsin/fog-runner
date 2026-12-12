@@ -1,0 +1,89 @@
+  ✓  24 [flat] › tests/e2e/booth.spec.ts:112:1 › a fan who walks away: the booth returns to attract by itself (2.8s)
+  ✓  25 [flat] › tests/e2e/booth.spec.ts:127:3 › signing › a fan who walks off after picking a letter keeps the run: it signs itself (15.3s)
+  ✓  26 [flat] › tests/e2e/booth.spec.ts:142:3 › signing › a fan who walks off without picking a letter: not signed, back to attract (13.9s)
+  ✓  27 [flat] › tests/e2e/booth.spec.ts:159:3 › operator keys › Shift+R twice returns to attract from any screen (2.0s)
+  ✓  28 [flat] › tests/e2e/booth.spec.ts:177:3 › operator keys › held for three seconds on attract clears today's board on this device only (7.5s)
+  ✓  29 [flat] › tests/e2e/booth.spec.ts:221:3 › the route that existed › a caught level shows the route label in the verdict panel (1.6s)
+  ✓  30 [flat] › tests/e2e/booth.spec.ts:270:5 › result screen at 1366x768 › wraps every line, keeps the panel off the gold path, and fits the window (2.8s)
+  ✓  31 [flat] › tests/e2e/booth.spec.ts:270:5 › result screen at 1280x720 › wraps every line, keeps the panel off the gold path, and fits the window (2.7s)
+  ✓  32 [flat] › tests/e2e/booth.spec.ts:299:5 › the result screen frames the route at 1920x1080 › the goal ring, the start and the green route are whole on screen, the legend names them (9.4s)
+  ✓  33 [flat] › tests/e2e/booth.spec.ts:299:5 › the result screen frames the route at 1280x720 › the goal ring, the start and the green route are whole on screen, the legend names them (5.2s)
+RESULT TAGS ON LINES [{"level":"3000378-g4-2728-tactical-pit","tag":"Inspired","px":109}]
+  ✓  34 [flat] › tests/e2e/booth.spec.ts:342:3 › result screen name tags off the route lines at 1920x1080 › the tags of today's three levels keep off the gold, white and green lines (19.0s)
+  ✓  35 [flat] › tests/e2e/booth.spec.ts:380:3 › result prompt › the next level is one arrow away within 1 s of the result (9.3s)
+  ✓  36 [flat] › tests/e2e/booth.spec.ts:409:3 › a calm start › when the countdown ends no warning ring and no red edge show, until the runner moves or 2 s pass (586ms)
+  ✓  37 [flat] › tests/e2e/booth.spec.ts:455:3 › no input bleed › after a result the next intro waits for a press, and no press cuts its countdown short (11.1s)
+  ✓  38 [flat] › tests/e2e/booth.spec.ts:478:3 › no input bleed › a waiting intro never starts by itself; 45 s with no input ends the run unsigned, then attract (11.1s)
+  ✓  39 [flat] › tests/e2e/booth.spec.ts:496:3 › no input bleed › an arrow held from the level before does not steer until it is released (11.1s)
+  ✓  40 [flat] › tests/e2e/booth.spec.ts:519:3 › no input bleed › the initials screen ignores presses for its first 0.5 s (12.2s)
+  ✓  41 [flat] › tests/e2e/booth.spec.ts:550:3 › intro press › an arrow on the intro card starts play at once and moves the light that way (510ms)
+  ✓  42 [flat] › tests/e2e/booth.spec.ts:602:3 › still playing? › nobody answers: back to attract after 10 s, not before (2.1s)
+  ✓  43 [flat] › tests/e2e/booth.spec.ts:612:3 › still playing? › the staff combo on "Still playing?" leaves no press behind (2.4s)
+  ✓  44 [flat] › tests/e2e/booth.spec.ts:627:3 › still playing? › any key continues the run where it was (2.1s)
+  ✓  45 [flat] › tests/e2e/booth.spec.ts:646:3 › still playing? › a fan who presses to skip the intro and then nothing is asked (2.0s)
+  ✓  46 [flat] › tests/e2e/booth.spec.ts:669:3 › still playing? › one start press, then nothing: "Still playing?" at the end of level 1 (2.2s)
+  ✓  47 [flat] › tests/e2e/booth.spec.ts:694:3 › still playing? after a tap that only started the level › asked, then back to attract, never the next level (743ms)
+  ✓  48 [flat] › tests/e2e/booth.spec.ts:741:3 › the first press counts › a press within 200 ms of load, while the data is still loading, starts one run once the game is ready (1.9s)
+  ✓  49 [flat] › tests/e2e/booth.spec.ts:754:3 › the first press counts › a press on the attract screen the moment it shows starts the run (490ms)
+  ✓  50 [flat] › tests/e2e/booth.spec.ts:767:3 › YOUR RUN keeps its word › waits for a press; the press opens the initials and moves no letter (8.0s)
+  ✓  51 [flat] › tests/e2e/booth.spec.ts:785:3 › YOUR RUN keeps its word › moves on to the initials by itself after 6 s for the booth (8.0s)
+  ✓  52 [flat] › tests/e2e/booth.spec.ts:800:3 › YOUR RUN keeps its word › one real key press on YOUR RUN opens the initials with the cursor on letter 1 (8.0s)
+  ✓  53 [flat] › tests/e2e/booth.spec.ts:813:3 › YOUR RUN keeps its word › a key held from YOUR RUN does nothing on the initials (8.0s)
+  ✓  54 [flat] › tests/e2e/booth.spec.ts:826:3 › YOUR RUN keeps its word › a double tap meant for the last result does not skip it (8.0s)
+  ✓  55 [flat] › tests/e2e/booth.spec.ts:865:3 › quick presses › 3 presses of 20 ms each move the letter 3 times (5.6s)
+  ✓  56 [flat] › tests/e2e/booth.spec.ts:883:3 › first load › at most 8 data requests before the attract screen (1.5s)
+  ✓  57 [flat] › tests/e2e/booth.spec.ts:903:3 › the board after signing › the signed row shows at once and is never lost to a slow server (9.2s)
+  ✓  58 [flat] › tests/e2e/booth.spec.ts:923:3 › kiosk › browser Back does not leave the game (1.6s)
+  ✓  59 [flat] › tests/e2e/booth.spec.ts:939:3 › kiosk › with the server gone, TODAY'S BEST shows the last board it saw, marked offline (444ms)
+  ✓  60 [flat] › tests/e2e/booth.spec.ts:984:3 › gamepad › a pad alone plays from attract into level 1 (2.4s)
+  ✓  61 [flat] › tests/e2e/booth.spec.ts:1020:3 › gamepad › 3 d-pad presses of 20 ms each move the letter 3 times (5.6s)
+  ✓  62 [flat] › tests/e2e/booth.spec.ts:1039:3 › touch › a touch-first device says TAP / SWIPE from the first screen, before any touch (393ms)
+  ✓  63 [flat] › tests/e2e/booth.spec.ts:1046:3 › touch › taps start the game and a held finger steers the light (1.6s)
+  ✓  64 [flat] › tests/e2e/booth.spec.ts:1077:3 › touch › the stick knob never covers the runner (573ms)
+  ✓  65 [flat] › tests/e2e/booth.spec.ts:1102:3 › keyboard booth › a desk with a mouse and keys says ARROW KEY, not TAP (414ms)
+  ✓  66 [flat] › tests/e2e/booth.spec.ts:1134:3 › phone landscape › labels and HUD fit the screen on the intro card and at the start of play (733ms)
+  ✓  67 [flat] › tests/e2e/booth.spec.ts:1151:3 › phone landscape › no HUD text under 12 CSS px; the minimap has no legend and is at least 110 CSS px (361ms)
+  ✓  68 [flat] › tests/e2e/booth.spec.ts:1172:5 › labels in the first seconds at 1920x1080 › no two labels intersect, and none sits on the HUD, on all three daily levels (2.0s)
+  ✓  69 [flat] › tests/e2e/booth.spec.ts:1172:5 › labels in the first seconds at 1280x720 › no two labels intersect, and none sits on the HUD, on all three daily levels (1.4s)
+  ✓  70 [flat] › tests/e2e/booth.spec.ts:1172:5 › labels in the first seconds at 844x390 › no two labels intersect, and none sits on the HUD, on all three daily levels (1.3s)
+  ✓  71 [flat] › tests/e2e/booth.spec.ts:1223:3 › the runner on the screen › the flat view draws the runner at least 28 px across (1.1s)
+  ✓  72 [flat] › tests/e2e/booth.spec.ts:1239:3 › initials hint › "Pick a letter to keep your score" until a letter is picked (5.1s)
+  ✓  73 [flat] › tests/e2e/booth.spec.ts:1250:3 › portrait phone › asks to turn the phone sideways (165ms)
+  ✓  74 [slab] › tests/e2e/slab.spec.ts:30:1 › the slab view renders: a lit board, and the runner brighter than the stone around it (17.8s)
+  ✓  76 [slab] › tests/e2e/slab.spec.ts:59:1 › the slab view draws the runner at least 28 px across at 1080p, with YOU above it (17.0s)
+  ✓  77 [slab] › tests/e2e/slab.spec.ts:73:1 › the slab view draws a dome's ground circle within one cell of the engine radius (14.6s)
+  ✘  78 [slab] › tests/e2e/slab.spec.ts:129:1 › the slab view draws every floor cell clearly brighter than every stone top (18.0s)
+  ✓  79 [slab] › tests/e2e/slab.spec.ts:182:1 › the slab view boots at the full tier and draws a play frame in at most 40 draw calls (4.9s)
+SOAK {"sessions":3,"seconds":86,"heap_after_2":5547612,"heap_end":5557800,"heap_samples":[],"errors":[]}
+  ✓  75 [slab] › tests/e2e/booth.spec.ts:81:1 › booth loop: clean reset across sessions, no leaks (1.5m)
+  ✓  80 [slab] › tests/e2e/slab.spec.ts:200:1 › the slab view on a slow device: full, then lite, then flat; a reload starts at full again (46.4s)
+  ✓  81 [slab] › tests/e2e/slab.spec.ts:237:1 › ?view=flat keeps the 2D drawing in the slab view project (3.3s)
+
+
+  1) [slab] › tests/e2e/slab.spec.ts:129:1 › the slab view draws every floor cell clearly brighter than every stone top 
+
+    Error: darkest floor vs brightest stone top 59.4174
+
+    expect(received).toBeGreaterThan(expected)
+
+    Expected: > 84.4174
+    Received:   84.1878
+
+      177 |   expect(floor.length, 'floor cells sampled').toBeGreaterThan(50);
+      178 |   expect(stone.length, 'stone tops sampled').toBeGreaterThan(20);
+    > 179 |   expect(Math.min(...floor), `darkest floor vs brightest stone top ${Math.max(...stone)}`).toBeGreaterThan(Math.max(...stone) + FLOOR_OVER_STONE);
+          |                                                                                            ^
+      180 | });
+      181 |
+      182 | test('the slab view boots at the full tier and draws a play frame in at most 40 draw calls', async ({ page }) => {
+        at /home/sandbox/w/tests/e2e/slab.spec.ts:179:92
+
+    Error Context: test-results/slab-the-slab-view-draws-e-a49ef-ighter-than-every-stone-top-slab/error-context.md
+
+  Slow test file: [flat] › tests/e2e/booth.spec.ts (5.2m)
+  Consider running tests from slow files in parallel. See: https://playwright.dev/docs/test-parallel
+  1 failed
+    [slab] › tests/e2e/slab.spec.ts:129:1 › the slab view draws every floor cell clearly brighter than every stone top 
+  1 skipped
+  79 passed (7.3m)
+remote runner: exit 1

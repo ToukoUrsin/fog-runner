@@ -1,0 +1,89 @@
+ ✓ tests/walls.test.ts (16 tests) 516ms
+ ✓ tests/speed.test.ts (20 tests) 211ms
+ ❯ tests/daily.test.ts (11 tests | 2 failed) 37ms
+   × the daily pick on the shipped index > opens 60 consecutive days on a quick level, never the same one two days running 7ms
+     → 3000378-g3-3654-blaber-home: expected 19.467 to be less than or equal to 14
+   × the daily pick on the shipped index > every first level of 60 days meets all limits, the near miss included 3ms
+     → 2026-12-11 3000378-g3-3654-blaber-home: expected false to be true // Object.is equality
+ ✓ tests/scores.test.ts (14 tests) 39ms
+ ✓ tests/lesson.test.ts (9 tests) 33ms
+ ✓ tests/session.test.ts (10 tests) 48ms
+ ✓ tests/touch.test.ts (13 tests) 9ms
+ ✓ tests/danger.test.ts (6 tests) 8ms
+ ✓ tests/record.test.ts (9 tests) 46ms
+ ✓ tests/route.test.ts (7 tests) 819ms
+   ✓ the route that existed, on every shipped level > starts at the start, stays on the floor and unseen, and ends in the goal ring 788ms
+ ✓ tests/goalring.test.ts (4 tests) 34ms
+ ✓ tests/pad.test.ts (10 tests) 7ms
+ ✓ tests/presses.test.ts (10 tests) 8ms
+ ✓ tests/text.test.ts (9 tests) 7ms
+ ✓ tests/bump.test.ts (5 tests) 16ms
+ ✓ tests/sample.test.ts (4 tests) 40ms
+ ✓ tests/server.test.ts (99 tests) 5968ms
+   ✓ GET /api/scores > returns today's top 10, high to low 472ms
+   ✓ persistence > writes DATA_DIR/scores-YYYY-MM-DD.json and survives a restart 563ms
+   ✓ persistence > starts an empty board when the UTC day changes, keeping yesterday on disk 316ms
+ ✓ tests/parity.test.ts (37 tests) 24030ms
+   ✓ pipeline and engine agree on the hold player > 2825047-g5-2831-loki-pit: holdRate matches stats.hold 4281ms
+   ✓ pipeline and engine agree on the hold player > 2764759-g1-3227-vulcan-home: holdRate matches stats.hold 3972ms
+   ✓ pipeline and engine agree on the hold player > 2764759-g3-2820-thanatos-pit: holdRate matches stats.hold 15562ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/daily.test.ts > the daily pick on the shipped index > opens 60 consecutive days on a quick level, never the same one two days running
+AssertionError: 3000378-g3-3654-blaber-home: expected 19.467 to be less than or equal to 14
+ ❯ expectQuickFirstLevels tests/daily.test.ts:32:27
+     30|   for (const id of firsts) {
+     31|     const l = byId.get(id)!;
+     32|     expect(l.arrival, id).toBeLessThanOrEqual(QUICK_ARRIVAL_S);
+       |                           ^
+     33|     expect(l.casual, id).toBeGreaterThanOrEqual(QUICK_CASUAL);
+     34|   }
+ ❯ tests/daily.test.ts:118:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  tests/daily.test.ts > the daily pick on the shipped index > every first level of 60 days meets all limits, the near miss included
+AssertionError: 2026-12-11 3000378-g3-3654-blaber-home: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/daily.test.ts:127:43
+    125|       const l = byId.get(pickLevels(ix.levels, ix.featured, d)[0])!;
+    126|       expect(l.tier, `${d} ${l.id}`).toBe(1);
+    127|       expect(isOpener(l), `${d} ${l.id}`).toBe(true);
+       |                                           ^
+    128|       expect(l.route_min_gap_8s, `${d} ${l.id}`).toBeLessThanOrEqual(N…
+    129|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  tests/engine.test.ts > diagonals slide > the reported case: Thanatos at 26:04, Down+Left held from the start moves at least 300 units in 3 s
+AssertionError: the Thanatos 26:04 level in the index: expected undefined to be truthy
+
+- Expected: 
+true
+
++ Received: 
+undefined
+
+ ❯ tests/engine.test.ts:292:56
+    290|   it.skipIf(!hasData)('the reported case: Thanatos at 26:04, Down+Left…
+    291|     const l = index.levels.find((l: any) => /thanatos/.test(l.id) && /…
+    292|     expect(l, 'the Thanatos 26:04 level in the index').toBeTruthy();
+       |                                                        ^
+    293|     const r = new Run(load(l.id), walk);
+    294|     let moved = 0;
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+ Test Files  2 failed | 20 passed (22)
+      Tests  3 failed | 468 passed (471)
+   Start at  05:53:08
+   Duration  28.09s (transform 691ms, setup 0ms, collect 1.44s, tests 32.57s, environment 5ms, prepare 1.69s)
+
+remote runner: exit 1
