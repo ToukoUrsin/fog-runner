@@ -1,8 +1,9 @@
 #!/bin/bash
 # Runs on a remote machine: clones the public GRID starter data (never on the dev box), extracts Cloud9 Kia games,
-# builds the footprint map from every game, finds and tunes the levels, then publishes the game's data folder.
+# builds the footprint map from every game, finds and tunes the levels, re-runs the bots and the chase gate (Tasks 23
+# and 24), then installs the game's data folder in web/public/data. Run from anywhere: pipeline/run_data.sh
 set -e
-HERE=$PWD
+cd "$(dirname "$0")"
 pip -q install zstandard numpy scipy pillow >/dev/null 2>&1 || true
 if [ ! -d /tmp/g ]; then
   git clone -q --filter=blob:none --sparse https://github.com/cloud9esports/stl-hackathon-2026-grid-starter.git /tmp/g
@@ -20,4 +21,7 @@ python3 extract.py /tmp/g/meta/games.csv $C9FILES
 rm -rf out/levels
 python3 levels.py
 rm -rf web_data && python3 publish.py web_data
+python3 rebot.py web_data
+python3 publish.py --chase web_data
 du -sh out web_data
+rm -rf ../web/public/data && cp -r web_data ../web/public/data
