@@ -1526,6 +1526,8 @@ for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
 // Task 26.1: every intro card shows the runner and the goal together. On each daily level of today and the next 7
 // days (the featured level among them), on its first frame and 1.5 s in: the runner and the goal ring's points are on
 // the screen and off the card's text band and prompt, and the goal's name is drawn inside the screen, clear of both.
+// Task 28.4: every line of the card, the league line last, sits in the band's solid part 12 units under the line
+// before it, and no line touches the goal's ring or name.
 // Run by both projects ("slab view" in the title): the flat view, and the slab view at the lite tier.
 for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
   test.describe(`intro cards at ${width}x${height}`, () => {
@@ -1559,7 +1561,7 @@ for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
         for (const s of shots) {
           const at = `${id} at ${s.t.toFixed(1)} s`;
           expect(s.intro, `${at}: on the intro card`).not.toBeNull();
-          const { runner, ring, goal, band, prompt } = s.intro;
+          const { runner, ring, goal, band, prompt, lines, solid } = s.intro;
           for (const [what, p] of [['the runner', runner], ...ring.map((q: number[], i: number) => [`ring point ${i}`, q])]) {
             expect(inBox(p, [0, 0, 1920, 1080]), `${at}: ${what} on the screen`).toBe(true);
             expect(inBox(p, band) || inBox(p, prompt), `${at}: ${what} under the card's text`).toBe(false);
@@ -1568,6 +1570,12 @@ for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
           expect(name, `${at}: "${goal}" drawn`).toBeTruthy();
           expect(inBox([name.box[0], name.box[1]], [0, 0, 1920, 1080]) && inBox([name.box[2], name.box[3]], [0, 0, 1920, 1080]), `${at}: "${goal}" on the screen`).toBe(true);
           expect(overlap(name.box, band) || overlap(name.box, prompt), `${at}: "${goal}" under the card's text`).toBe(false);
+          (lines as { s: string; box: number[] }[]).forEach((l, i) => {
+            expect(l.box[1] >= solid[0] - 0.01 && l.box[3] <= solid[1] + 0.01, `${at}: "${l.s}" on the card's solid band`).toBe(true);
+            if (i) expect(l.box[1] - lines[i - 1].box[3], `${at}: "${l.s}" with the line above`).toBeCloseTo(12, 1);
+            expect(overlap(l.box, name.box), `${at}: "${l.s}" over "${goal}"`).toBe(false);
+            for (const p of ring) expect(inBox(p, l.box), `${at}: "${l.s}" over the goal ring`).toBe(false);
+          });
         }
         await page.evaluate(() => { const f = (window as any).__fog; f.manual(false); });
         await operatorCombo(page);

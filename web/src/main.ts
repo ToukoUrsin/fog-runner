@@ -2,6 +2,7 @@ import { LevelData, Run, Walk, FPS, RC, MAPN, GOALR, downhill, wayPath, danger, 
 import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, RUNNER_Z, drawMap, drawWorld, drawBump, drawClose, drawSlabOverlay, drawGoalArrow, arrowFootprint, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN } from './render';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, tagMin, resultScale, HUD_SMALLEST } from './hud';
 import { Placed, Tag, placeTags } from './labels';
+import { stackLines, lineBox } from './card';
 import { Slab, createSlab, PUCK_H } from './slab';
 import { fairTilt, lookAhead, runnerSpan, sightCircles, slabFrame, FAIR_TILT_MIN } from './slabgeo';
 import { sfx, unlock, startDrone, stopDrone } from './audio';
@@ -755,7 +756,7 @@ function drawAttract() {
 const INTRO_BAND: Box = [0, 130, W, 460];
 const INTRO_PROMPT: Box = [W / 2 - 560, 930, W / 2 + 560, 1000];
 function drawIntro() {
-  const r = run!; const L = r.L;
+  const r = run!;
   if (slab) {
     drawSlab(cam, FAIR_TILT_MIN, 0, r, 0, stateT > 1.5, [r.x, r.y], stateT);
     drawSlabOverlay(g, onSlab, H / cam.span, r, 0, PUCK_H, [INTRO_BAND, INTRO_PROMPT], [r.x, r.y], stateT);
@@ -765,19 +766,39 @@ function drawIntro() {
   }
   vignette(g, 0, vignetteStrength(0));
   g.fillStyle = `rgba(3,5,10,${Math.max(0, 0.45 - stateT * 0.3).toFixed(3)})`; g.fillRect(0, 0, W, H);
-  const band = g.createLinearGradient(0, 130, 0, 460);
-  band.addColorStop(0, 'rgba(3,5,10,0)'); band.addColorStop(0.15, 'rgba(3,5,10,0.82)'); band.addColorStop(0.9, 'rgba(3,5,10,0.82)'); band.addColorStop(1, 'rgba(3,5,10,0)');
-  g.fillStyle = band; g.fillRect(0, 130, W, 330);
-  const tier = ['', 'ROOKIE', 'PRO', 'THE REAL MOMENT'][Math.min(3, session!.i + 1)];
-  text(g, `LEVEL ${session!.i + 1} / ${LEVELS_PER_RUN} · ${tier}`, W / 2, 200, 36, COL.goal, 800, 'center');
-  const match = `${L.teams} · Game ${L.game} · ${L.date}`;
-  text(g, match, W / 2, 265, fitSize(g, match, W - 160, 44, 800), COL.text, 800, 'center');
-  if (L.event) text(g, L.event.replace(' - ', ' · '), W / 2, 445, 26, COL.dim, 600, 'center');
-  const task = `Start where ${L.fan} stood at ${L.clock_start}. Reach the ${goalLabel(L).toLowerCase()} unseen.`;
-  text(g, task, W / 2, 335, fitSize(g, task, W - 160, 40, 600), COL.text, 600, 'center');
-  const who = introWho();
-  if (who) text(g, who, W / 2, 392, fitSize(g, who, W - 160, 34, 600), COL.gold, 600, 'center');
+  const [, b0, , b1] = INTRO_BAND;
+  const band = g.createLinearGradient(0, b0, 0, b1);
+  band.addColorStop(0, 'rgba(3,5,10,0)'); band.addColorStop(BAND_FADE[0], 'rgba(3,5,10,0.82)'); band.addColorStop(BAND_FADE[1], 'rgba(3,5,10,0.82)'); band.addColorStop(1, 'rgba(3,5,10,0)');
+  g.fillStyle = band; g.fillRect(0, b0, W, b1 - b0);
+  for (const l of introLines()) text(g, l.s, W / 2, l.y, l.size, l.color, l.weight, 'center');
   text(g, introPrompt(), W / 2, 980, 40, COL.gold, 800, 'center');
+}
+// The card's lines, the league line with them (Task 28.4: it sat 53 px under the others, on the band's faded edge,
+// over the map by the goal's ring and name): stacked from the top, centred in the band's solid part (card.ts)
+const BAND_FADE = [0.15, 0.9];   // the band is solid between these fractions of its height
+const cardSolid = (): [number, number] => {
+  const [, y0, , y1] = INTRO_BAND;
+  return [y0 + (y1 - y0) * BAND_FADE[0], y0 + (y1 - y0) * BAND_FADE[1]];
+};
+const INTRO_GAP = 12;
+function introLines(): { s: string; size: number; color: string; weight: number; y: number; box: Box }[] {
+  const L = run!.L;
+  const tier = ['', 'ROOKIE', 'PRO', 'THE REAL MOMENT'][Math.min(3, session!.i + 1)];
+  const task = `Start where ${L.fan} stood at ${L.clock_start}. Reach the ${goalLabel(L).toLowerCase()} unseen.`;
+  const who = introWho();
+  const lines = [
+    { s: `LEVEL ${session!.i + 1} / ${LEVELS_PER_RUN} · ${tier}`, size: 36, color: COL.goal, weight: 800 },
+    { s: `${L.teams} · Game ${L.game} · ${L.date}`, size: 44, color: COL.text, weight: 800 },
+    { s: task, size: 40, color: COL.text, weight: 600 },
+    ...(who ? [{ s: who, size: 34, color: COL.gold, weight: 600 }] : []),
+    ...(L.event ? [{ s: L.event.replace(' - ', ' · '), size: 26, color: COL.dim, weight: 600 }] : []),
+  ].map(l => ({ ...l, size: fitSize(g, l.s, W - 160, l.size, l.weight) }));
+  const [top, bottom] = cardSolid();
+  const ys = stackLines(lines.map(l => l.size), top, bottom, INTRO_GAP);
+  return lines.map((l, i) => {
+    g.font = `${l.weight} ${l.size}px ${FONT.ui}`;
+    return { ...l, y: ys[i], box: lineBox(W / 2, ys[i], l.size, g.measureText(l.s).width) };
+  });
 }
 // on the featured level, who the player is (Task 24: "a non-fan won't know who Loki is")
 function introWho() { return run && run.L.id === featured ? whoLine(run.L) : ''; }
@@ -1131,6 +1152,8 @@ if (TEST) {
       runner: onScreen(run.x, run.y),
       ring: goalRingPoints(run.L).map(([x, y]) => (slab ? onSlab(x, y, RUNNER_Z) : toScreen(cam, x, y))),
       goal: goalLabel(run.L), band: INTRO_BAND, prompt: INTRO_PROMPT, counting: countFrom !== null,
+      // Task 28.4: the card's lines as drawn (text and box, top to bottom) and the band's solid part (y top, bottom)
+      lines: introLines().map(l => ({ s: l.s, box: l.box })), solid: cardSolid(),
     } : null),
     // the words drawn over the map in the last frame (YOU, the goal's name, name tags), the dots YOU and the tags keep
     // off (s: the actor's tag, or YOU for the light) and the play HUD's boxes; tagPx: the pros' name tags as last
