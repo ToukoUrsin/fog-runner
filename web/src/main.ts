@@ -15,7 +15,7 @@ import { Bump, nextBump } from './bump';
 import { Route, replayRoute } from './route';
 import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, mergeSigned, rankOf } from './scores';
 import { cacheForOffline } from './offline';
-import { lessonIn, countWords, reallyLine, clockAt, whoLine } from './lesson';
+import { lessonIn, countWords, reallyLine, clockAt, whoLine, taskLine, madeItLine } from './lesson';
 import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
 import { introCam, frameAll, introPoints, followCam, blendCam, playSpan, edgeArrow, clearOfSight, Circle, vignetteStrength, warningsOn, introLayout, ontoMap, IntroLayout, TOP_LAYOUT, BAND_FADE } from './guide';
 import { INTRO_S, INTRO_DEAF_S, WALK_OFF_S, INITIALS_DEAF_S, RESULT_DEAF_S, RESULT_WAIT_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
@@ -640,10 +640,10 @@ function layoutResult(r: Run, route: Route | null): ResultView {
   y = promptY + promptLines().length * Math.round(42 * k);
   return { box: [PANEL_X, PANEL_Y, PANEL_X + textW + 2 * PANEL_PAD, y + PANEL_PAD], lines, promptY, k };
 }
-// one line; the featured level's win sets the fan against the real moment ("You made it. Loki didn't.")
+// one line; a catch level's win is the rescue ("You got Loki out.", lesson.ts madeItLine)
 function verdict(r: Run) {
   const o = r.outcome!;
-  if (o.kind === 'reached') return r.L.id === featured ? `You made it. ${r.L.fan} didn't.` : 'YOU MADE IT';
+  if (o.kind === 'reached') return madeItLine(r.L);
   return o.kind === 'caught' ? `SEEN BY ${o.by.toUpperCase()}` : "TIME'S UP";
 }
 // the level's score with its close calls (each one is in the score)
@@ -824,7 +824,7 @@ const INTRO_GAP = 12;
 function introLines(): { s: string; size: number; color: string; weight: number; x: number; y: number; box: Box }[] {
   const L = run!.L;
   const tier = ['', 'ROOKIE', 'PRO', 'THE REAL MOMENT'][Math.min(3, session!.i + 1)];
-  const task = `Start where ${L.fan} stood at ${L.clock_start}. Reach the ${goalLabel(L).toLowerCase()} unseen.`;
+  const task = taskLine(L, goalLabel(L));
   const who = introWho();
   const lines = [
     { s: `LEVEL ${session!.i + 1} / ${LEVELS_PER_RUN} · ${tier}`, size: 36, color: COL.goal, weight: 800 },

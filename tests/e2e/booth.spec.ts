@@ -283,7 +283,7 @@ for (const [width, height] of [[1366, 768], [1280, 720]]) {
       expect(r.lines.length).toBeGreaterThan(3);
       for (const l of r.lines) expect(l, 'no ellipsis').not.toContain('\u2026');
       // Task 27.1: the verdict leads; what really happened is one line; the points line says the close calls
-      expect(r.lines[0], 'the verdict leads').toMatch(/^(YOU MADE IT|You made it\. .+ didn't\.|SEEN BY .+|TIME'S UP)$/);
+      expect(r.lines[0], 'the verdict leads').toMatch(/^(YOU MADE IT|You got .+ out\.|SEEN BY .+|TIME'S UP)$/);
       expect(r.lines.filter((l: string) => l.startsWith('Really: ')), 'one line of what really happened').toHaveLength(1);
       const near = await page.evaluate(() => { const run = (window as any).__fog.run(); return { moved: run.moved, n: run.nearMisses.length }; });
       const points = r.lines.find((l: string) => /^\+\d+ POINTS/.test(l));
@@ -406,6 +406,29 @@ test.describe('one look at the result on every shipped level at 844x390', () => 
       }
     }
     expect(caught, 'caught results checked').toBeGreaterThan(0);
+  });
+});
+
+// Task 28.6: the featured level is told as a rescue, on its intro card and on its made-it result; no screen says
+// "Loki didn't"
+const FEATURED: string = existsSync('web/dist-test/data/index.json')
+  ? JSON.parse(readFileSync('web/dist-test/data/index.json', 'utf8')).featured ?? '' : '';
+test.describe('the featured level is a rescue', () => {
+  test.skip(!FEATURED, 'no featured level in the test build');
+  test.use({ viewport: { width: 1920, height: 1080 } });
+
+  test('the intro asks to get him out, the made-it result says he is out', async ({ page }) => {
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    await page.evaluate(x => (window as any).__fog.playFirst(x), FEATURED);
+    await waitState(page, 'intro');
+    const card: string = await page.evaluate(() => (window as any).__fog.intro().lines.map((l: { s: string }) => l.s).join(' '));
+    expect(card).toContain('Loki was caught at 29:29. Get him out: reach the south pit unseen.');
+    expect(card).not.toContain("didn't");
+    const made = await playResult(page, FEATURED, null);
+    expect(made.kind, 'the shipped route makes it').toBe('reached');
+    expect(made.view.lines[0]).toBe('You got Loki out.');
+    for (const l of made.view.lines) expect(l).not.toContain("didn't");
   });
 });
 

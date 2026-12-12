@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { Run, Walk, LevelData, PlayerData, EventData, Outcome, NWC, MAPN, FPS } from '../web/src/engine';
 import { Route, replayRoute } from '../web/src/route';
-import { lesson, lessonIn, countWords, reallyLine, place, compass, clockAt, whoLine, nearestFrame, WHO_WORDS, PASS_NEAR } from '../web/src/lesson';
+import { lesson, lessonIn, countWords, reallyLine, place, compass, clockAt, whoLine, taskLine, madeItLine, nearestFrame, WHO_WORDS, PASS_NEAR } from '../web/src/lesson';
 import { playLevel, random } from '../scripts/bots';
 
 // walk cells x, y 2000..8000
@@ -110,28 +110,56 @@ describe("who the featured level's player is", () => {
   const at = (fan: string, team: string, events: EventData[]) => ({ ...level([]), fan, fan_team: team, events }) as LevelData;
   const death = (text: string): EventData => ({ t: 58, clock: '29:29', kind: 'death', text });
 
-  it('says his team, how many caught him and when', () => {
+  it('says his team and how many caught him (the task line beside it says when)', () => {
     const s = whoLine(at('Loki', 'Cloud9 Kia', [death('Blaber caught by Quid'), death('Loki caught by Quid, River, FBI, Eyla')]));
-    expect(s).toBe('Loki of Cloud9 Kia was caught by four enemies at 29:29.');
+    expect(s).toBe('Loki played for Cloud9 Kia; four enemies caught him.');
     expect(count(s)).toBeLessThanOrEqual(WHO_WORDS);
   });
   it('names a lone catcher', () => {
-    expect(whoLine(at('Zven', 'Cloud9 Kia', [death('Zven caught by Eyla')]))).toBe('Zven of Cloud9 Kia was caught by Eyla at 29:29.');
+    expect(whoLine(at('Zven', 'Cloud9 Kia', [death('Zven caught by Eyla')]))).toBe('Zven played for Cloud9 Kia; Eyla caught him.');
   });
   it('says only his team when he was not caught', () => {
     expect(whoLine(at('Blaber', 'Cloud9 Kia', []))).toBe('Blaber played for Cloud9 Kia.');
   });
   it('drops the team before going over the word limit', () => {
     const s = whoLine(at('Loki', 'The Very Long Named Esports Club', [death('Loki caught by Quid, River, FBI, Eyla')]));
-    expect(s).toBe('Loki was caught by four enemies at 29:29.');
+    expect(s).toBe('Four enemies caught Loki.');
   });
   const ix = 'web/public/data/index.json';
   it.skipIf(!existsSync(ix))('on the shipped featured level: one line of at most 12 words, with his name', () => {
     const { featured } = JSON.parse(readFileSync(ix, 'utf8'));
     const L = JSON.parse(readFileSync(`web/public/data/levels/${featured}.json`, 'utf8')) as LevelData;
     const s = whoLine(L);
-    expect(s.startsWith(L.fan + ' ')).toBe(true);
+    expect(s).toContain(L.fan);
     expect(count(s)).toBeLessThanOrEqual(WHO_WORDS);
+  });
+});
+
+// Task 28.6: a catch level is told as a rescue, on the intro and on a win; nothing says "Loki didn't"
+describe('a catch level is a rescue', () => {
+  const at = (events: EventData[]) => ({ ...level([]), fan: 'Loki', clock_start: '28:31', events }) as LevelData;
+  const caught = at([{ t: 58, clock: '29:29', kind: 'death', text: 'Loki caught by Quid, River, FBI, Eyla' }]);
+
+  it('the intro asks the fan to get him out, the win says it was done', () => {
+    expect(taskLine(caught, 'SOUTH PIT')).toBe('Loki was caught at 29:29. Get him out: reach the south pit unseen.');
+    expect(madeItLine(caught)).toBe('You got Loki out.');
+  });
+  it('a level whose player was never caught keeps the plain task and verdict', () => {
+    expect(taskLine(at([]), 'NORTH PIT')).toBe('Start where Loki stood at 28:31. Reach the north pit unseen.');
+    expect(madeItLine(at([]))).toBe('YOU MADE IT');
+  });
+  it.skipIf(!existsSync('web/public/data/index.json'))('on every shipped level, by the caught player\'s name', () => {
+    const index = JSON.parse(readFileSync('web/public/data/index.json', 'utf8'));
+    const ids: string[] = [...index.levels.map((l: { id: string }) => l.id), ...(index.featured ? [index.featured] : [])];
+    for (const id of ids) {
+      const L = JSON.parse(readFileSync(`web/public/data/levels/${id}.json`, 'utf8')) as LevelData;
+      const death = L.events.find(e => e.kind === 'death' && e.text.startsWith(`${L.fan} caught by `));
+      const lines = [taskLine(L, 'SOUTH PIT'), madeItLine(L), whoLine(L)];
+      for (const s of lines) expect(s, id).not.toMatch(/didn't/);
+      if (!death) continue;
+      expect(lines[0], id).toBe(`${L.fan} was caught at ${death.clock}. Get him out: reach the south pit unseen.`);
+      expect(lines[1], id).toBe(`You got ${L.fan} out.`);
+    }
   });
 });
 

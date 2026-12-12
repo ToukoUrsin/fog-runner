@@ -12,17 +12,34 @@ export function clockAt(L: LevelData, t: number) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
+// the level's player's own catch in the real game, from the level file; undefined when he was never caught in it
+function fanDeath(L: LevelData) {
+  return L.events.find(e => e.kind === 'death' && e.text.startsWith(`${L.fan} caught by `));
+}
+
+// A catch level is told as a rescue (Task 28.6): the intro's task, "Loki was caught at 29:29. Get him out: reach the
+// south pit unseen.", and the made-it verdict, "You got Loki out."; a level whose player was never caught keeps the
+// plain task and verdict. goal: the goal's name as the map shows it.
+export function taskLine(L: LevelData, goal: string): string {
+  const death = fanDeath(L), reach = `reach the ${goal.toLowerCase()} unseen.`;
+  if (!death) return `Start where ${L.fan} stood at ${L.clock_start}. ${reach[0].toUpperCase()}${reach.slice(1)}`;
+  return `${L.fan} was caught at ${death.clock}. Get him out: ${reach}`;
+}
+export function madeItLine(L: LevelData): string {
+  return fanDeath(L) ? `You got ${L.fan} out.` : 'YOU MADE IT';
+}
+
 // Who the featured level's player is, for a fan who does not know him, from the level file: at most WHO_WORDS words,
-// "Loki of Cloud9 Kia was caught by four enemies at 29:29." The level file has no role (GRID's series state names
-// players but gives no role), so none is said.
+// "Loki played for Cloud9 Kia; four enemies caught him." When he was caught the task line beside it already says when
+// (taskLine), so this line does not repeat the clock. The level file has no role (GRID's series state names players
+// but gives no role), so none is said.
 export const WHO_WORDS = 12;
 const COUNT = ['', 'one', 'two', 'three', 'four', 'five'];
 export function whoLine(L: LevelData): string {
-  const head = `${L.fan} caught by `;
-  const death = L.events.find(e => e.kind === 'death' && e.text.startsWith(head));
+  const death = fanDeath(L);
   if (!death) return fewWords([`${L.fan} played for ${L.fan_team}.`]);
-  const what = `was caught by ${caughtBy(death.text.slice(head.length).split(', '))} at ${death.clock}.`;
-  return fewWords([`${L.fan} of ${L.fan_team} ${what}`, `${L.fan} ${what}`]);
+  const by = caughtBy(death.text.slice(`${L.fan} caught by `.length).split(', '));
+  return fewWords([`${L.fan} played for ${L.fan_team}; ${by} caught him.`, `${by[0].toUpperCase()}${by.slice(1)} caught ${L.fan}.`]);
 }
 function caughtBy(names: string[]) { return names.length === 1 ? names[0] : `${COUNT[names.length] ?? names.length} enemies`; }
 // the first line of at most WHO_WORDS words, else nothing
@@ -60,7 +77,7 @@ function lessons(r: Run, route: Route | null): string[] {
 // "Really: Loki caught at 29:29": what the real player met, from the level file; the game's end when he was never
 // caught in it
 export function reallyLine(L: LevelData): string {
-  const death = L.events.find(e => e.kind === 'death' && e.text.startsWith(`${L.fan} caught by `));
+  const death = fanDeath(L);
   return death ? `Really: ${L.fan} caught at ${death.clock}` : `Really: ${L.winner} won at ${L.game_end}`;
 }
 
