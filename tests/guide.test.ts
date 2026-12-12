@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest';
 import { introCam, frameBoth, frameAll, introPoints, followCam, blendCam, playSpan, edgeArrow, clearOfSight, boxInCircle, Arrow, Circle, vignetteStrength, warningsOn, CALM_WARN_S, FRAME_BOX, FRAME_S, EASE_S, ARROW_BOX, FOLLOW_SPAN, OPEN_CLOSER, OPEN_S } from '../web/src/guide';
 import { toScreen, W, H, Box } from '../web/src/render';
 import { INTRO_S } from '../web/src/session';
-import { GOALR } from '../web/src/engine';
+import { GOALR, MAPN } from '../web/src/engine';
 import { slabFrame, cameraPose, screenPoint, SLAB_FOV, FAIR_TILT_MIN } from '../web/src/slabgeo';
 
 const inside = ([x, y]: [number, number], [x0, y0, x1, y1]: Box, slack = 1e-6) =>
@@ -48,6 +48,23 @@ describe('the intro camera', () => {
   it('keeps the follow camera inside the map near its edges', () => {
     const c = followCam(100, 14900);
     expect(c.cx).toBeGreaterThan(100); expect(c.cy).toBeLessThan(14900);
+  });
+
+  // Task 26.4: no black strip. The screen's corners, in map units, stay on the map wherever the runner is.
+  it('never shows past the map: the view stops at its edges, and a span wider than the map is narrowed', () => {
+    const corners = (c: { cx: number; cy: number; span: number }) => {
+      const hw = c.span / 2 * (W / H), hh = c.span / 2;
+      return [c.cx - hw, c.cy - hh, c.cx + hw, c.cy + hh];
+    };
+    for (const span of [FOLLOW_SPAN, playSpan(0, 0), 9000, 20000]) {
+      for (const x of [0, 300, 4000, 7500, 11000, 14700, MAPN]) for (const y of [0, 300, 7500, 14700, MAPN]) {
+        const [x0, y0, x1, y1] = corners(followCam(x, y, span));
+        expect(x0 >= -1e-6 && y0 >= -1e-6 && x1 <= MAPN + 1e-6 && y1 <= MAPN + 1e-6, `span ${span} at ${x},${y}`).toBe(true);
+      }
+    }
+    expect(followCam(7500, 7500).span).toBe(FOLLOW_SPAN);                           // the play camera fits: unchanged
+    expect(followCam(7500, 7500, 20000).span).toBeCloseTo(MAPN * H / W, 6);          // wider than the map: narrowed to it
+    expect(followCam(7500, 7500)).toEqual({ cx: 7500, cy: 7500, span: FOLLOW_SPAN });  // mid-map: on the runner
   });
 
   it('opens level 1 15% closer and eases out to the play span over 3 s; the other levels keep the play span', () => {

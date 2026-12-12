@@ -718,12 +718,16 @@ function drawScreen() {
   if (state === 'unsigned') return drawUnsigned();
   if (state === 'board') return drawBoard();
 }
+// The level panel in the top-left corner: the teams (on two lines when long), the game and its clock. At most 22% of
+// the screen's width at 1280x720, where the HUD is drawn at full size (Task 26.4); the event and the date are on the
+// intro card.
+const LEVEL_PANEL: Box = [28, 26, 418, 176];
 function hudLevel(L: LevelData, gameClock: string) {
-  panel(g, 28, 26, 640, 150);
-  text(g, `${L.event?.replace(' - ', ' · ') ?? ''}`, 52, 66, 24, COL.dim, 600);
-  text(g, `${L.teams} · Game ${L.game}`, 52, 104, 30, COL.text, 700);
-  text(g, gameClock, 52, 156, 40, COL.gold, 500, 'left', FONT.mono);
-  text(g, L.date, 260, 154, 24, COL.faint, 500, 'left', FONT.mono);
+  const [x0, y0, x1, y1] = LEVEL_PANEL;
+  panel(g, x0, y0, x1 - x0, y1 - y0);
+  wrapText(g, L.teams, x1 - x0 - 44, 26).slice(0, 2).forEach((s, i) => text(g, s, x0 + 24, y0 + 36 + i * 32, 26, COL.text, 700));
+  text(g, `Game ${L.game}`, x0 + 24, y1 - 20, 24, COL.dim, 600);
+  text(g, gameClock, x1 - 20, y1 - 18, 40, COL.gold, 500, 'right', FONT.mono);
 }
 // the slab under the 2D canvas, which is cleared so the slab shows; the HUD is drawn on top as before
 function drawSlab(c: Cam, tilt: number, yaw: number, r: Run, t: number, circles: boolean, runner: [number, number] | null, pulse: number) {
@@ -772,7 +776,9 @@ function drawIntro() {
   g.fillStyle = band; g.fillRect(0, 130, W, 330);
   const tier = ['', 'ROOKIE', 'PRO', 'THE REAL MOMENT'][Math.min(3, session!.i + 1)];
   text(g, `LEVEL ${session!.i + 1} / ${LEVELS_PER_RUN} · ${tier}`, W / 2, 200, 36, COL.goal, 800, 'center');
-  text(g, `${L.teams} · Game ${L.game} · ${L.date}`, W / 2, 265, 44, COL.text, 800, 'center');
+  const match = `${L.teams} · Game ${L.game} · ${L.date}`;
+  text(g, match, W / 2, 265, fitSize(g, match, W - 160, 44, 800), COL.text, 800, 'center');
+  if (L.event) text(g, L.event.replace(' - ', ' · '), W / 2, 445, 26, COL.dim, 600, 'center');
   const task = `Start where ${L.fan} stood at ${L.clock_start}. Reach the ${goalLabel(L).toLowerCase()} unseen.`;
   text(g, task, W / 2, 335, fitSize(g, task, W - 160, 40, 600), COL.text, 600, 'center');
   const who = introWho();
@@ -797,7 +803,7 @@ let hudMini = true;    // the minimap is drawn (fit)
 const goalLift = () => (hudK > 1 ? (H - SCORE_LINE[1]) * hudK + 8 : 0);
 function playHud(): Box[] {
   const parts: { box: Box; at: [number, number]; lift?: number }[] = [
-    { box: [28, 26, 668, 176], at: [0, 0] },
+    { box: LEVEL_PANEL, at: [0, 0] },
     { box: [W - 330, 26, W - 28, 184], at: [W, 0] },
     { box: [W / 2 - 380, 1014, W / 2 + 380, 1064], at: [W / 2, H], lift: goalLift() },
     { box: SCORE_LINE, at: [W, H] },

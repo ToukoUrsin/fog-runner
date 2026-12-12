@@ -1202,7 +1202,7 @@ test.describe('phone landscape', () => {
     }));
     if (screen === 'play') {
       for (const w of words) for (const b of hud) expect(overlap(w.box, b), `"${w.s}" on the HUD`).toBe(false);
-      expect(hud[0][2], 'the level panel is larger than on the booth screen').toBeGreaterThan(668);
+      expect(hud[0][2], 'the level panel is larger than on the booth screen').toBeGreaterThan(418);
     }
   }
 
@@ -1349,6 +1349,47 @@ for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
         await page.evaluate(() => { const f = (window as any).__fog; f.manual(false); });
         await operatorCombo(page);
         await waitState(page, 'attract', 5000);
+      }
+    });
+  });
+}
+
+// Task 26.4: no black strip. On today's level 1 at 1280x720 and on a phone held sideways, through the first 5 s of
+// play (nobody steering), every column of the canvas has a pixel brighter than the dark off-map fill (COL.bg #03050a
+// under the vignette); at 1280x720 the level panel takes at most 22% of the screen's width.
+for (const [width, height] of [[1280, 720], [844, 390]]) {
+  test.describe(`the map fills the screen at ${width}x${height}`, () => {
+    test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+    test.use({ viewport: { width, height } });
+
+    test('no screen column is all black on level 1', async ({ page }, info) => {
+      await page.goto('/');
+      await waitState(page, 'attract', 30000);
+      await page.evaluate(async () => {
+        const f = (window as any).__fog;
+        f.manual(true);
+        await f.playFirst(f.levels()[0]);
+        f.tick(200);   // level 1's intro counts down by itself and eases into the play camera: 3.3 s
+      });
+      expect((await st(page)).state).toBe('play');
+      for (let s = 0; s <= 5; s++) {
+        const dark = await page.evaluate(() => {
+          const c = document.getElementById('c') as HTMLCanvasElement;
+          const { data, width: w, height: h } = c.getContext('2d')!.getImageData(0, 0, c.width, c.height);
+          const lit = new Uint8Array(w);
+          for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+            const i = (y * w + x) * 4;
+            if (Math.max(data[i], data[i + 1], data[i + 2]) > 16) lit[x] = 1;
+          }
+          return { black: lit.reduce((n, v) => n + (v ? 0 : 1), 0), w };
+        });
+        if (dark.black) await page.screenshot({ path: info.outputPath(`black-${s}s.png`) });
+        expect(dark.black, `${s} s into play: all-black columns of ${dark.w}`).toBe(0);
+        if (await page.evaluate(() => (window as any).__fog.tick(60)) !== 'play') break;
+      }
+      if (width === 1280) {
+        const hud = await page.evaluate(() => (window as any).__fog.labels().hud);
+        expect(hud[0][2] / 1920, 'the level panel, share of the screen width').toBeLessThanOrEqual(0.22);
       }
     });
   });

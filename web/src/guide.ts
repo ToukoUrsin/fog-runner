@@ -20,13 +20,15 @@ const CALM_S = 3;                          // seconds of play over which the vig
 const CALM_MIN = 0.35;                     // its strength at the very start
 export const CALM_WARN_S = 2;              // the danger warning waits this long into play for a runner who has not moved
 
-// the play camera on the runner, kept from showing much past the map's edges
+// the play camera on the runner, never showing past the map's edges (Task 26.4: no black strip): at an edge the view
+// stops and the runner moves off its centre; a span wider than the map is narrowed until the map fills the screen
 export function followCam(x: number, y: number, span = FOLLOW_SPAN): Cam {
-  const half = span / 2 * (W / H);
+  const s = Math.min(span, MAPN * H / W);
+  const halfW = s / 2 * (W / H), halfH = s / 2;
   return {
-    cx: Math.max(half * 0.55, Math.min(MAPN - half * 0.55, x)),
-    cy: Math.max(span * 0.3, Math.min(MAPN - span * 0.3, y)),
-    span,
+    cx: Math.max(halfW, Math.min(MAPN - halfW, x)),
+    cy: Math.max(halfH, Math.min(MAPN - halfH, y)),
+    span: s,
   };
 }
 
