@@ -1057,23 +1057,23 @@ function lettersAfter(initials: string, cursor: number, keys: string[]) {
   return { initials: ch.join(''), cursor: at };
 }
 
-// first load: only the index, the walk grid, the map, the attract level and today's three before the attract screen;
-// the other levels come only when staff press Shift+L
+// first load (Task 27.4): only the index, the walk grid and the map before the attract screen; the attract level and
+// today's three right after it; the other levels only when staff press Shift+L
 test.describe('first load', () => {
   test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
-  test('at most 8 data requests before the attract screen', async ({ page }) => {
+  test('3 data requests before the attract screen, at most 4 levels after it', async ({ page }) => {
     const data: string[] = [];
     page.on('request', r => { const p = new URL(r.url()).pathname; if (p.includes('/data/')) data.push(p); });
     await page.goto('/');
     await waitState(page, 'attract', 30000);
-    const before = data.length;
-    expect(before, data.join('\n')).toBeLessThanOrEqual(8);
+    expect(data.filter(p => !p.includes('/levels/')).map(p => p.split('/').pop()).sort(), data.join('\n')).toEqual(['index.json', 'map.webp', 'walk.bin']);
     await page.waitForTimeout(1000);
-    expect(data.filter(p => p.includes('/levels/')).length, 'no other level fetched by itself').toBeLessThanOrEqual(4);
+    const levels = data.filter(p => p.includes('/levels/')).length;
+    expect(levels, 'no other level fetched by itself').toBeLessThanOrEqual(4);
     await page.keyboard.down('Shift');
     await page.keyboard.press('KeyL');
     await page.keyboard.up('Shift');
-    await expect.poll(() => data.length, { timeout: 10000 }).toBeGreaterThan(before + 4);
+    await expect.poll(() => data.length, { timeout: 10000 }).toBeGreaterThan(3 + levels);
   });
 });
 

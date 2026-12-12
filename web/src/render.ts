@@ -71,7 +71,7 @@ function buildMapLayer() {
   mapLayer = c;
 }
 // The film's table: a dark-to-teal ramp, TABLE where no pro walked up to TEAL on the most worn paths (the footprint
-// art's brightness, map.png, tinted teal), never darker than TABLE.
+// art's brightness, map.webp or map.png, tinted teal), never darker than TABLE.
 function tealTable(w: CanvasRenderingContext2D, img: HTMLImageElement, side: number) {
   const tint = document.createElement('canvas');
   tint.width = tint.height = side;
