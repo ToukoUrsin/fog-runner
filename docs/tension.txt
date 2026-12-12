@@ -1,46 +1,49 @@
-Task 23: hold rate, casual rate, casual close_median (units) of every level shipped before or after.
-ship: kept / dropped / added. Gate: hold <= 0.10 and close_median <= 300; featured casual 0.25-0.45.
+Tasks 23-24: hold rate, casual rate, casual close_median (units), share of casual runs caught in the first 3 s (early) and start margin (units) of every level shipped before or after.
+ship: kept / dropped / added. Gate: hold <= 0.10, close_median <= 300, early <= 0.05 and start margin >= 150; featured casual 0.25-0.45.
 
-level                                    ship     hold casual close    hold casual close
-2764759-g1-3227-vulcan-home              kept    0.012  0.24   223   0.012  0.24   223
-2764759-g3-2820-thanatos-pit             kept      0.0  0.61   264     0.0  0.61   264
-2796171-g2-2345-loki-pit                 kept    0.001 0.677   241   0.001 0.677   241
-2796178-g1-2659-loki-pit                 kept    0.003 0.365   299   0.003 0.365   299
-2796178-g2-2238-loki-pit                 kept      0.0  0.45   168     0.0  0.45   168
-2796178-g3-2941-zven-pit                 kept    0.003 0.182    99   0.003 0.182    99
-2796184-g2-2240-thanatos-pit             kept    0.001 0.207   270   0.001 0.207   270
-2796222-g1-3406-vulcan-pit               kept    0.003 0.367   282   0.003 0.367   282
-2825034-g2-735-blaber-pit                kept    0.001  0.45   102   0.001  0.45   102
-2825038-g2-1858-thanatos-home            kept    0.009  0.21   140   0.009  0.21   140
-2825044-g4-2404-thanatos-pit             kept    0.006  0.69   192   0.006  0.69   192
-2825047-g1-2150-zven-pit                 kept    0.002 0.355   168   0.002 0.355   168
-2825047-g2-2618-zven-pit                 kept      0.0 0.133   273     0.0 0.133   273
-2825047-g3-2113-blaber-pit               kept    0.005 0.825   289   0.005 0.825   289
-2825047-g4-2515-blaber-pit               kept      0.0 0.578   158     0.0 0.578   158
-2825047-g5-2831-loki-pit                 kept    0.005 0.432   244   0.005 0.432   244
-2842357-g2-2807-vulcan-home              kept    0.014 0.237    31   0.014 0.237    31
-2885340-g1-3635-vulcan-pit               added   0.012 0.828   498   0.012 0.828   498
-2911104-g1-2337-blaber-pit               kept    0.004 0.492   257   0.004 0.492   257
-2911104-g1-2350-thanatos-pit             kept    0.001 0.398   265   0.001 0.398   265
-2911104-g2-2325-blaber-pit               kept    0.006  0.62    84   0.006  0.62    84
-2911126-g1-3449-blaber-home              kept      0.0 0.502    68     0.0 0.502    68
-2953533-g2-2652-thanatos-pit             kept    0.001 0.455   144   0.001 0.455   144
-2953533-g4-1316-thanatos-pit             kept      0.0 0.475   154     0.0 0.475   154
-2953533-g4-2904-thanatos-pit             kept    0.002 0.455   151   0.002 0.455   151
-2958257-g2-3326-apa-home                 kept    0.009 0.682   248   0.009 0.682   248
-2958259-g3-2341-thanatos-pit             kept    0.001 0.305   271   0.001 0.305   271
-2964593-g1-3605-vulcan-home              kept    0.003 0.507   242   0.003 0.507   242
-2964616-g2-2216-loki-pit                 kept      0.0  0.12   242     0.0  0.12   242
-2980509-g2-2304-loki-pit                 kept    0.007  0.71   122   0.007  0.71   122
-3000372-g1-1511-loki-pit                 kept    0.008 0.223   122   0.008 0.223   122
-3000374-g2-2331-loki-pit                 kept    0.015 0.412    19   0.015 0.412    19
-3000374-g2-2539-tactical-home            kept    0.013 0.217   212   0.013 0.217   212
-3000378-g2-3235-tactical-pit             kept    0.005  0.56   266   0.005  0.56   266
-3000378-g3-3654-blaber-home              kept    0.016 0.675   143   0.016 0.675   143
-3000378-g4-2728-tactical-pit             added   0.012 0.723   600   0.012 0.723   600
+level                                    ship     hold casual close early start    hold casual close early start
+2764759-g1-3227-vulcan-home              kept    0.012  0.24   223   0.0   211   0.012  0.24   223   0.0   211
+2764759-g3-2820-thanatos-pit             kept      0.0  0.61   264   0.0  5868     0.0  0.61   264   0.0  5868
+2796171-g2-2345-loki-pit                 kept    0.001 0.677   241   0.0  3267   0.001 0.677   241   0.0  3267
+2796178-g1-2659-loki-pit                 kept    0.003 0.365   299   0.0  3315   0.003 0.365   299   0.0  3315
+2796178-g2-2238-loki-pit                 dropped   0.0  0.45   168   0.0   123       -     -     -     -     -
+2796178-g3-2941-zven-pit                 kept    0.003 0.182    99   0.0  1239   0.003 0.182    99   0.0  1239
+2796184-g2-2240-thanatos-pit             kept    0.001 0.207   270   0.0  1880   0.001 0.207   270   0.0  1880
+2796218-g1-3351-thanatos-home            added   0.023  0.79   305   0.0   466   0.023  0.79   305   0.0   466
+2796222-g1-3406-vulcan-pit               kept    0.003 0.367   282   0.0  1190   0.003 0.367   282   0.0  1190
+2825034-g2-735-blaber-pit                kept    0.001  0.45   102   0.0  1916   0.001  0.45   102   0.0  1916
+2825038-g2-1858-thanatos-home            dropped 0.009  0.21   140   0.0  -242       -     -     -     -     -
+2825044-g4-2404-thanatos-pit             kept    0.006  0.69   192   0.0  5076   0.006  0.69   192   0.0  5076
+2825047-g1-2150-zven-pit                 kept    0.002 0.355   168   0.0   390   0.002 0.355   168   0.0   390
+2825047-g2-2618-zven-pit                 kept      0.0 0.133   273   0.0   910     0.0 0.133   273   0.0   910
+2825047-g3-2113-blaber-pit               kept    0.005 0.825   289   0.0  7790   0.005 0.825   289   0.0  7790
+2825047-g4-2515-blaber-pit               kept      0.0 0.578   158   0.0  9101     0.0 0.578   158   0.0  9101
+2825047-g5-2831-loki-pit                 kept    0.005 0.432   244   0.0  2300   0.005 0.432   244   0.0  2300
+2825047-g5-2841-loki-pit                 added   0.001 0.163   189   0.0  5371   0.001 0.163   189   0.0  5371
+2842357-g2-2807-vulcan-home              kept    0.014 0.237    31   0.0   930   0.014 0.237    31   0.0   930
+2885340-g1-3635-vulcan-pit               dropped 0.012 0.828   498   0.0   323       -     -     -     -     -
+2911104-g1-2337-blaber-pit               kept    0.004 0.492   257   0.0  3447   0.004 0.492   257   0.0  3447
+2911104-g1-2350-thanatos-pit             kept    0.001 0.398   265   0.0   500   0.001 0.398   265   0.0   500
+2911104-g2-2325-blaber-pit               kept    0.006  0.62    84   0.0  1092   0.006  0.62    84   0.0  1092
+2911126-g1-3449-blaber-home              dropped   0.0 0.502    68   0.0    -4       -     -     -     -     -
+2953533-g2-2652-thanatos-pit             kept    0.001 0.455   144   0.0   542   0.001 0.455   144   0.0   542
+2953533-g4-1316-thanatos-pit             kept      0.0 0.475   154   0.0  1298     0.0 0.475   154   0.0  1298
+2953533-g4-2904-thanatos-pit             kept    0.002 0.455   151   0.0  1143   0.002 0.455   151   0.0  1143
+2958257-g2-3326-apa-home                 kept    0.009 0.682   248   0.0   243   0.009 0.682   248   0.0   243
+2958259-g3-2341-thanatos-pit             kept    0.001 0.305   271   0.0  1911   0.001 0.305   271   0.0  1911
+2964593-g1-3605-vulcan-home              dropped 0.003 0.507   242   0.0    23       -     -     -     -     -
+2964616-g2-2216-loki-pit                 dropped   0.0  0.12   242   0.0    32       -     -     -     -     -
+2980509-g2-2304-loki-pit                 dropped 0.007  0.71   122 0.003    65       -     -     -     -     -
+3000372-g1-1511-loki-pit                 dropped 0.008 0.223   122   0.0    61       -     -     -     -     -
+3000374-g2-2331-loki-pit                 kept    0.015 0.412    19   0.0  2254   0.015 0.412    19   0.0  2254
+3000374-g2-2539-tactical-home            kept    0.013 0.217   212   0.0  1546   0.013 0.217   212   0.0  1546
+3000378-g2-3235-tactical-pit             kept    0.005  0.56   266   0.0  3788   0.005  0.56   266   0.0  3788
+3000378-g3-3654-blaber-home              kept    0.016 0.675   143   0.0   152   0.016 0.675   143   0.0   152
+3000378-g4-2728-tactical-pit             dropped 0.012 0.723   600   0.0   595       -     -     -     -     -
 featured 2825047-g5-2831-loki-pit: goal [9866, 4414] -> [9866, 4414], time limit 33 -> 33 s
-shipped before 34, after 36
-openers (tier 1, arrival <= 14 s, near miss <= 600 units in the first 8 s): 2 shipped, 0 through the chase gate
-fewer than 8, so these ship as openers on hold <= 0.10 alone (the near miss in the first 8 s is their tension):
-  2885340-g1-3635-vulcan-pit
-  3000378-g4-2728-tactical-pit
+shipped before 36, after 29
+openers (tier 1, casual >= 0.50, arrival <= 24 s, route near miss <= 400 units in the first 8 s, casual close_median <= 350): 3 shipped, 2 through the chase gate
+arrival relaxed from 20 s to 24 s: fewer than 6 openers at 23 s
+FEWER THAN 6 OPENERS even at 24 s; the near miss is never relaxed
+fewer than 6, so these ship as openers on hold <= 0.10 alone (the near miss in the first 8 s is their tension):
+  2796218-g1-3351-thanatos-home

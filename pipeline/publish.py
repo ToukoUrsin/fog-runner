@@ -53,38 +53,61 @@ def real_chase(s):
 def held_rarely(s):
     return s.get('hold') is not None and s['hold']['rate'] <= HOLD_MAX
 
-# the daily pick opens each day on an opener (web/src/daily.ts isOpener: a rookie level, so casual >= 0.55 >= its
-# QUICK_CASUAL, a proven route within QUICK_ARRIVAL_S and within NEAR_GAP of a sight edge in its first 8 s), and
-# needs enough of them to vary from day to day
-OPENER_ARRIVAL_S, OPENER_GAP, OPENERS_MIN = 14, 600, 8
+# no catch before the fan can act (Task 24): few casual runs are caught in their first 3 s (lib.EARLY_S), and standing
+# still on the start for 2 s keeps this far from every sight edge (lib.start_margin)
+EARLY_MAX, START_MIN = 0.05, 150
 
-def is_opener(c):
+def calm_start(s):
+    """s: a level's stats, with casual.early and start_margin as rebot.py writes them."""
+    early, margin = (s.get('casual') or {}).get('early'), s.get('start_margin')
+    return early is not None and early <= EARLY_MAX and margin is not None and margin >= START_MIN
+
+# the daily pick opens each day on an opener (web/src/daily.ts isOpener, Task 24: a rookie level, so casual >= 0.55 >=
+# OPENER_CASUAL, a proven route within the arrival limit, within OPENER_GAP of a sight edge in its first 8 s, and the
+# casual bot's wins within OPENER_CLOSE of one), and needs OPENERS_MIN of them to vary from day to day. The arrival
+# limit is OPENER_ARRIVAL_S, relaxed a second at a time up to OPENER_ARRIVAL_MAX_S while fewer pass; never the near miss.
+OPENER_ARRIVAL_S, OPENER_ARRIVAL_MAX_S, OPENER_CASUAL, OPENER_GAP, OPENER_CLOSE, OPENERS_MIN = 20, 24, 0.5, 400, 350, 6
+
+def is_opener(c, arrival=OPENER_ARRIVAL_S):
     """c: an index entry as entry_of makes it."""
-    return c['tier'] == 1 and c['arrival'] <= OPENER_ARRIVAL_S and c['route_min_gap_8s'] is not None and c['route_min_gap_8s'] <= OPENER_GAP
+    return (c['tier'] == 1 and c['casual'] >= OPENER_CASUAL and c['arrival'] <= arrival
+            and within(c['route_min_gap_8s'], OPENER_GAP) and within(c['close_median'], OPENER_CLOSE))
+
+def within(v, limit):
+    return v is not None and v <= limit
+
+def opener_arrival(entries):
+    """The openers' arrival limit for these index entries (daily.ts openerArrival is the twin)."""
+    a = OPENER_ARRIVAL_S
+    while a < OPENER_ARRIVAL_MAX_S and sum(1 for c in entries if is_opener(c, a)) < OPENERS_MIN:
+        a += 1
+    return a
 
 def entry_of(L):
     return dict(id=L['id'], tier=tier_of(L['stats']['casual']['rate']), title='%s G%d %s' % (L['teams'], L['game'], L['clock_start']),
                 kind=L['kind'], series=L['series'], **daily_fields(L))
 
 def choose_levels(levels):
-    """The real chases with a tier, then openers_by_hold."""
-    tiered = [L for L in levels if exact_start(L) and tier_of(L['stats']['casual']['rate'])]
+    """The real chases with a tier and a calm start, then openers_by_hold."""
+    tiered = [L for L in levels if exact_start(L) and L['stats'].get('casual') and tier_of(L['stats']['casual']['rate'])
+              and (L['stats'].get('oracle') or {}).get('arrival_s') is not None and calm_start(L['stats'])]
     chosen = [entry_of(L) for L in tiered if real_chase(L['stats'])]
-    return chosen + openers_by_hold([L for L in tiered if not real_chase(L['stats'])], chosen)
+    spare = [entry_of(L) for L in tiered if not real_chase(L['stats']) and held_rarely(L['stats'])]
+    return chosen + openers_by_hold(spare, chosen, opener_arrival(chosen + spare))
 
-def openers_by_hold(rest, chosen):
-    """While fewer than OPENERS_MIN of chosen are openers: the openers in rest that two held arrows rarely clear, the
-    nearest near miss first, up to OPENERS_MIN in all. Their near miss in the first 8 s is their tension."""
-    need = OPENERS_MIN - sum(1 for c in chosen if is_opener(c))
+def openers_by_hold(spare, chosen, arrival):
+    """While fewer than OPENERS_MIN of chosen are openers: the openers in spare (two held arrows rarely clear them, but
+    they miss the chase gate), the nearest near miss first, up to OPENERS_MIN in all. Their near miss is their tension."""
+    need = OPENERS_MIN - sum(1 for c in chosen if is_opener(c, arrival))
     if need <= 0:
         return []
-    found = [c for c in (entry_of(L) for L in rest if held_rarely(L['stats'])) if is_opener(c)]
+    found = [c for c in spare if is_opener(c, arrival)]
     return sorted(found, key=lambda c: (c['route_min_gap_8s'], c['id']))[:need]
 
 def daily_fields(L):
     """What the game's daily pick (web/src/daily.ts) reads to open each day on a quick level."""
     return dict(casual=L['stats']['casual']['rate'], arrival=round(L['stats']['oracle']['arrival_s'], 3),
-                route_min_gap_8s=route_min_gap(L))
+                route_min_gap_8s=route_min_gap(L), close_median=L['stats']['casual']['close_median'])
 
 def route_min_gap(L, secs=8.0):
     """The smallest gap, in map units, between the proven route (oracle_path replayed) and any enemy's or standing enemy
@@ -222,6 +245,9 @@ def try_featured(L, goal):
     casual = casual_of(T)
     if casual['close_median'] is None or casual['close_median'] > CLOSE_MAX:
         return None
+    margin = lib.start_margin(lv)
+    if not calm_start(dict(casual=casual, start_margin=margin)):
+        return None
     orc = shipped_oracle(lv)
     if not orc['winnable']:
         return None
@@ -229,7 +255,8 @@ def try_featured(L, goal):
     if hold['rate'] > HOLD_MAX:
         return None
     T['oracle_path'] = orc['path']
-    T['stats'] = dict(L['stats'], casual=casual, hold=hold, sharp=pack(lib.sim('greedy', lv, 200, 22, sigma=0, margin=400, react=0.0)),
+    T['stats'] = dict(L['stats'], casual=casual, hold=hold, start_margin=margin,
+                      sharp=pack(lib.sim('greedy', lv, 200, 22, sigma=0, margin=400, react=0.0)),
                       random=pack(lib.sim('random', lv, 400, 23)),
                       oracle=dict(L['stats']['oracle'], exact_start=True, arrival_s=lib.path_arrival(T['start'], T['goal'], orc['path'])))
     return T
@@ -244,37 +271,55 @@ def retune_featured(L):
     return None
 
 def chase(web):
-    """Task 23 from DATA alone (no out/ needed): ships only the real chases among DATA's level files (and openers_by_hold
-    while the chases hold too few openers), keeps the three tiers by the casual rate, retunes the featured level, and
-    writes the before/after numbers and the openers to docs/tension.txt.
-    Run rebot.py first so every level file has stats.hold and casual.close_median."""
+    """Tasks 23 and 24: ships only the real chases with a calm start among DATA's level files and the candidates in
+    out/levels when present (and openers_by_hold while the chases hold too few openers), keeps the three tiers by the
+    casual rate, retunes the featured level, and writes the before/after numbers and the openers to docs/tension.txt.
+    Run rebot.py first so every level file has stats.hold, casual.close_median, casual.early and start_margin."""
     from rebot import walk_of
     lib.set_walk(walk_of(web))
     index = json.load(open(web + '/index.json'))
-    files = sorted(f[:-5] for f in os.listdir(web + '/levels') if f.endswith('.json'))
-    before = {lid: json.load(open(web + '/levels/%s.json' % lid)) for lid in files}
+    before = level_files(web)
     featured = index.get('featured')
     tuned = retune_featured(before[featured]) if featured else None
     if tuned:
         json.dump(tuned, open(web + '/levels/%s.json' % featured, 'w'), separators=(',', ':'))
     chosen = choose_levels([L for lid, L in before.items() if lid != featured])
+    for c in chosen:
+        if not os.path.exists(web + '/levels/%s.json' % c['id']):
+            ship(c['id'], web)
     new = build_index(chosen, featured)
     json.dump(new, open(web + '/index.json', 'w'), indent=1)
     write_tension(index, new, before, {featured: tuned} if tuned else {}, opener_lines(chosen, before))
     print('levels', len(new['levels']), {t: sum(1 for c in new['levels'] if c['tier'] == t) for t in (1, 2, 3)},
           'featured', featured, 'retuned' if tuned else 'NOT retuned')
 
+def level_files(web):
+    """Every level file by id: DATA's, then the candidates in out/levels that DATA lacks."""
+    out = {}
+    for d in (web + '/levels', OUT + '/levels'):
+        for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+            if f.endswith('.json') and f[:-5] not in out:
+                out[f[:-5]] = json.load(open(os.path.join(d, f)))
+    return out
+
 def numbers_of(L):
-    s = L['stats']
-    return '%5s %5s %5s' % (s.get('hold', {}).get('rate', '-'), (s.get('casual') or {}).get('rate', '-'),
-                            (s.get('casual') or {}).get('close_median', '-'))
+    s = L['stats']; c = s.get('casual') or {}
+    return '%5s %5s %5s %5s %5s' % ((s.get('hold') or {}).get('rate', '-'), c.get('rate', '-'), c.get('close_median', '-'),
+                                    c.get('early', '-'), s.get('start_margin', '-'))
 
 def opener_lines(chosen, before):
-    """How many shipped levels the daily pick can open on, and which of them ship outside the chase gate."""
-    openers = [c['id'] for c in chosen if is_opener(c)]
+    """How many shipped levels the daily pick can open on, at which arrival limit, and which of them ship outside the
+    chase gate."""
+    arrival = opener_arrival(chosen)
+    openers = [c['id'] for c in chosen if is_opener(c, arrival)]
     by_hold = [lid for lid in openers if not real_chase(before[lid]['stats'])]
-    lines = ['openers (tier 1, arrival <= %d s, near miss <= %d units in the first 8 s): %d shipped, %d through the chase gate'
-             % (OPENER_ARRIVAL_S, OPENER_GAP, len(openers), len(openers) - len(by_hold))]
+    lines = ['openers (tier 1, casual >= %.2f, arrival <= %d s, route near miss <= %d units in the first 8 s, casual close_median'
+             ' <= %d): %d shipped, %d through the chase gate'
+             % (OPENER_CASUAL, arrival, OPENER_GAP, OPENER_CLOSE, len(openers), len(openers) - len(by_hold))]
+    if arrival > OPENER_ARRIVAL_S:
+        lines.append('arrival relaxed from %d s to %d s: fewer than %d openers at %d s' % (OPENER_ARRIVAL_S, arrival, OPENERS_MIN, arrival - 1))
+    if len(openers) < OPENERS_MIN:
+        lines.append('FEWER THAN %d OPENERS even at %d s; the near miss is never relaxed' % (OPENERS_MIN, arrival))
     if by_hold:
         lines.append('fewer than %d, so these ship as openers on hold <= %.2f alone (the near miss in the first 8 s is their tension):'
                      % (OPENERS_MIN, HOLD_MAX))
@@ -282,18 +327,20 @@ def opener_lines(chosen, before):
     return lines
 
 def write_tension(old, new, before, after, openers):
-    """One line a level that was or is shipped: hold rate, casual rate and close_median before and after; then the
-    featured level's retune and the opener_lines."""
+    """One line a level that was or is shipped: hold rate, casual rate, close_median, early and start margin before and
+    after; then the featured level's retune and the opener_lines."""
     was = {l['id'] for l in old['levels']} | {old.get('featured')}
     now = {l['id'] for l in new['levels']} | {new.get('featured')}
-    lines = ['Task 23: hold rate, casual rate, casual close_median (units) of every level shipped before or after.',
-             'ship: kept / dropped / added. Gate: hold <= %.2f and close_median <= %d; featured casual %.2f-%.2f.'
-             % ((HOLD_MAX, CLOSE_MAX) + FEATURED_CASUAL), '',
-             '%-40s %-7s %-17s   %-17s' % ('level', 'ship', ' hold casual close', ' hold casual close')]
+    cols = ' hold casual close early start'
+    lines = ['Tasks 23-24: hold rate, casual rate, casual close_median (units), share of casual runs caught in the first 3 s'
+             ' (early) and start margin (units) of every level shipped before or after.',
+             'ship: kept / dropped / added. Gate: hold <= %.2f, close_median <= %d, early <= %.2f and start margin >= %d;'
+             ' featured casual %.2f-%.2f.' % ((HOLD_MAX, CLOSE_MAX, EARLY_MAX, START_MIN) + FEATURED_CASUAL), '',
+             '%-40s %-7s %-29s   %-29s' % ('level', 'ship', cols, cols)]
     for lid in sorted((was | now) - {None}):
         L = before[lid]
         ship = 'kept' if lid in was and lid in now else 'dropped' if lid in was else 'added'
-        tail = numbers_of(after.get(lid, L)) if lid in now else '    -     -     -'
+        tail = numbers_of(after.get(lid, L)) if lid in now else '    -     -     -     -     -'
         lines.append('%-40s %-7s %s   %s' % (lid, ship, numbers_of(L), tail))
     for lid, T in after.items():
         lines.append('featured %s: goal %s -> %s, time limit %s -> %s s' % (lid, before[lid]['goal'], T['goal'], before[lid]['dur'], T['dur']))

@@ -153,13 +153,14 @@ def pack(r):
         return None
     close = None if r['close_median'] is None else round(r['close_median'])
     return dict(n=r['n'], wins=r['wins'], rate=round(r['rate'], 3), wilson95=wilson(r['wins'], r['n']),
-                median_time_s=r['median_time'], close_median=close)
+                median_time_s=r['median_time'], close_median=close, early=round(r['early'], 3))
 
 def bot_stats(lv):
     """The casual, sharp, random and hold players on one level, as the level file's stats store them (rebot.py re-runs
-    these). close_median: the median, over a bot's winning runs, of the closest it came to an enemy player's sight edge."""
+    these). close_median: the median, over a bot's winning runs, of the closest it came to an enemy player's sight edge;
+    early: the share of a bot's runs caught in the first lib.EARLY_S of play; start_margin: lib.start_margin."""
     return dict(casual=pack(sim('greedy', lv, 400, 21)), sharp=pack(sim('greedy', lv, 200, 22, sigma=0, margin=400, react=0.0)),
-                random=pack(sim('random', lv, 400, 23)), hold=hold(lv))
+                random=pack(sim('random', lv, 400, 23)), hold=hold(lv), start_margin=lib.start_margin(lv))
 
 def final_one(c):
     lv = lvl_of(c)

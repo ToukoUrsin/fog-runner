@@ -1,9 +1,10 @@
 """Re-runs the bots and the route check on every shipped level after a change to the wall rule (lib.move), keeping
 level ids, paths and everything else as they are. Runs on a remote machine, from the shipped level files alone (no GRID
 pickles): the enemies' tracks come from the players' samples in each level file, as the browser reads them.
-Writes the new stats.casual / sharp / random / hold (with close_median, Task 23) into DATA/levels/<id>.json,
+Writes the new stats.casual / sharp / random / hold (with close_median, Task 23; with early, the share of runs caught
+in the first 3 s, and stats.start_margin, Task 24) into DATA/levels/<id>.json,
 out/levels/<id>.json when present and out/levels_numbers.json, for every shipped level and every candidate in out/levels (publish.py picks from those by
-hold rate and close_median); index.json (tiers, the featured level) is left as it is, and levels whose tier the new
+hold rate, close_median, early and start margin); index.json (tiers, the featured level) is left as it is, and levels whose tier the new
 casual rate would move are listed. Exits 1 if a shipped route no longer replays unseen into the goal.
 usage: cd pipeline && python3 rebot.py [DATA]   (DATA = ../web/public/data by default)"""
 import json, os, sys
@@ -116,8 +117,9 @@ def note(lid, L, stats, ok, data, numbers, tiers):
     was = L['stats']['casual']['rate'] if L['stats'].get('casual') else None
     now = stats['casual']['rate'] if stats['casual'] else None
     moved = lid in tiers and now is not None and tier_of(now) != tiers[lid]
-    print('%-40s casual %s -> %s  close %s  hold %s  sharp %s  random %s  route %s%s' % (
-        lid, was, now, stats['casual'] and stats['casual']['close_median'], stats['hold']['rate'],
+    print('%-40s casual %s -> %s  close %s  early %s  start %s  hold %s  sharp %s  random %s  route %s%s' % (
+        lid, was, now, stats['casual'] and stats['casual']['close_median'], stats['casual'] and stats['casual']['early'],
+        stats['start_margin'], stats['hold']['rate'],
         stats['sharp'] and stats['sharp']['rate'], stats['random'] and stats['random']['rate'],
         'ok' if ok else 'FAILS', '  tier %d -> %d' % (tiers[lid], tier_of(now)) if moved else ''), flush=True)
     return [] if ok else [lid]

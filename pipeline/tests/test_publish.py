@@ -3,10 +3,10 @@ import json
 import pytest
 import publish
 
-def summary(lid, casual, rnd=0.05, exact=True, series='2754509', game=1, hold=0.0, close=150):
+def summary(lid, casual, rnd=0.05, exact=True, series='2754509', game=1, hold=0.0, close=150, early=0.0, start=1000):
     return dict(id=lid, series=series, game=game, teams='A vs B', clock_start='12:34', kind='catch',
-                stats=dict(casual=dict(rate=casual, close_median=close), random=dict(rate=rnd), hold=dict(rate=hold),
-                           oracle=dict(exact_start=exact, arrival_s=10.0)))
+                stats=dict(casual=dict(rate=casual, close_median=close, early=early), random=dict(rate=rnd), hold=dict(rate=hold),
+                           start_margin=start, oracle=dict(exact_start=exact, arrival_s=10.0)))
 
 def game5(lid, casual, rnd=0.05, exact=True):
     return summary(lid, casual, rnd, exact, publish.FEATURED_SERIES, publish.FEATURED_GAME)
@@ -32,9 +32,15 @@ def test_only_real_chases_ship():
                                          oracle=dict(exact_start=True, arrival_s=10.0)))])
     assert [c['id'] for c in chosen] == ['chase']
 
+def test_no_level_ships_that_catches_before_the_fan_can_act():
+    chosen = publish.choose_levels([summary('calm', 0.4, early=0.05, start=150), summary('early', 0.4, early=0.06),
+                                    summary('rim', 0.4, start=149), summary('inside', 0.4, start=-4),
+                                    dict(summary('unmeasured', 0.4), stats=dict(summary('x', 0.4)['stats'], start_margin=None))])
+    assert [c['id'] for c in chosen] == ['calm']
+
 def test_chosen_levels_carry_what_the_daily_pick_reads():
     chosen = publish.choose_levels([summary('easy', 0.7)])
-    assert (chosen[0]['casual'], chosen[0]['arrival']) == (0.7, 10.0)
+    assert (chosen[0]['casual'], chosen[0]['arrival'], chosen[0]['close_median']) == (0.7, 10.0, 150)
 
 def test_index_refresh_adds_the_daily_fields_and_keeps_the_rest(tmp_path):
     (tmp_path / 'levels').mkdir()
@@ -43,7 +49,7 @@ def test_index_refresh_adds_the_daily_fields_and_keeps_the_rest(tmp_path):
     (tmp_path / 'index.json').write_text(json.dumps(old))
     publish.refresh_index(str(tmp_path))
     index = json.loads((tmp_path / 'index.json').read_text())
-    assert index['levels'] == [dict(id='easy', tier=1, title='t', casual=0.62, arrival=10.0, route_min_gap_8s=None)]
+    assert index['levels'] == [dict(id='easy', tier=1, title='t', casual=0.62, arrival=10.0, route_min_gap_8s=None, close_median=150)]
     assert (index['featured'], index['attract']) == ('g5', 'g5')
 
 def route_level(players, towers=()):
@@ -64,32 +70,61 @@ def test_route_min_gap_is_the_closest_sight_edge_in_the_first_8_s():
     assert publish.route_min_gap(route_level([standing(12000, 5000)])) == round(12000 - 7415 - 1150)
     assert publish.route_min_gap(dict(start=[0, 0], oracle_path=None, players=[], towers=[])) is None
 
-def opener(lid, casual=0.7, hold=0.0, close=150, enemy_y=6400, arrival=10.0):
+def opener(lid, casual=0.7, hold=0.0, close=150, enemy_y=6400, arrival=10.0, early=0.0, start=1000):
     """A rookie level whose route passes enemy_y - 6150 units from an enemy's sight in its first 8 s (250 by default)."""
-    L = dict(summary(lid, casual, hold=hold, close=close), **route_level([standing(6000, enemy_y)]))
+    L = dict(summary(lid, casual, hold=hold, close=close, early=early, start=start), **route_level([standing(6000, enemy_y)]))
     L['stats']['oracle']['arrival_s'] = arrival
     return L
 
-def test_openers_ship_on_hold_alone_while_fewer_than_eight_chases_are_openers():
-    chosen = publish.choose_levels([opener('chase'), opener('near', close=900, hold=0.1), opener('held', close=900, hold=0.11),
-                                    opener('far-miss', close=900, enemy_y=7000), opener('slow', close=900, arrival=14.5),
-                                    opener('pro', casual=0.4, close=900)])
-    assert [c['id'] for c in chosen] == ['chase', 'near']
-    assert all(publish.is_opener(c) for c in chosen)
+def entry(lid, arrival=10.0, gap=250, close=150, casual=0.7):
+    return dict(id=lid, tier=publish.tier_of(casual), casual=casual, arrival=arrival, route_min_gap_8s=gap, close_median=close)
 
-def test_no_opener_ships_on_hold_alone_once_eight_chases_are_openers():
+@pytest.mark.parametrize('c, ok', [
+    (entry('quick'), True), (entry('at-limits', arrival=20, gap=400, close=350), True),
+    (entry('slow', arrival=20.1), False), (entry('far-route', gap=401), False), (entry('far-bot', close=351), False),
+    (entry('no-route', gap=None), False), (entry('no-wins', close=None), False), (entry('pro', casual=0.5), False),
+])
+def test_an_opener_is_a_quick_rookie_level_with_a_near_miss(c, ok):
+    assert publish.is_opener(c) == ok
+
+def test_arrival_relaxes_a_second_at_a_time_until_six_openers():
+    six = [entry('o-%d' % k) for k in range(publish.OPENERS_MIN)]
+    assert publish.opener_arrival(six) == 20
+    assert publish.opener_arrival(six[:5] + [entry('late', arrival=22.0)]) == 22
+    assert publish.opener_arrival(six[:5] + [entry('late', arrival=21.5)]) == 22
+
+def test_arrival_never_relaxes_past_24_s_nor_the_near_miss():
+    assert publish.opener_arrival([entry('o-%d' % k, arrival=30.0) for k in range(9)]) == 24
+    assert publish.opener_arrival([entry('o-%d' % k, close=360) for k in range(9)]) == 24
+
+def test_openers_ship_on_hold_alone_while_fewer_than_six_chases_are_openers():
+    chosen = publish.choose_levels([opener('chase'), opener('near', close=340, hold=0.1), opener('held', close=340, hold=0.11),
+                                    opener('far-miss', close=340, enemy_y=7000), opener('far-bot', close=360),
+                                    opener('late', close=340, arrival=23.5), opener('slow', close=340, arrival=24.5),
+                                    opener('pro', casual=0.4, close=340)])
+    # two openers at 20 s, three at 24 s: the limit relaxes to 24 s and both spare openers ship, nearest miss then id
+    assert [c['id'] for c in chosen] == ['chase', 'late', 'near']
+    assert all(publish.is_opener(c, 24) for c in chosen)
+
+def test_no_opener_ships_on_hold_alone_once_six_chases_are_openers():
     chases = [opener('chase-%d' % k) for k in range(publish.OPENERS_MIN)]
-    assert [c['id'] for c in publish.choose_levels(chases + [opener('near', close=900)])] == [L['id'] for L in chases]
+    assert [c['id'] for c in publish.choose_levels(chases + [opener('near', close=340)])] == [L['id'] for L in chases]
 
-def test_openers_by_hold_fill_up_to_eight_nearest_miss_first():
-    chosen = publish.choose_levels([opener('chase')] + [opener('near-%d' % k, close=900, enemy_y=6500 - 10 * k) for k in range(9)])
-    assert [c['id'] for c in chosen] == ['chase'] + ['near-%d' % k for k in range(8, 1, -1)]
+def test_openers_by_hold_fill_up_to_six_nearest_miss_first():
+    chosen = publish.choose_levels([opener('chase')] + [opener('near-%d' % k, close=340, enemy_y=6500 - 10 * k) for k in range(9)])
+    assert [c['id'] for c in chosen] == ['chase'] + ['near-%d' % k for k in range(8, 3, -1)]
+
+def test_an_opener_with_an_early_catch_never_ships():
+    chosen = publish.choose_levels([opener('chase'), opener('rushed', early=0.2), opener('rim', start=100)])
+    assert [c['id'] for c in chosen] == ['chase']
 
 def test_tension_names_the_openers_that_ship_on_hold_alone():
-    levels = [opener('chase'), opener('near', close=900)]
+    levels = [opener('chase'), opener('near', close=340)]
     lines = publish.opener_lines(publish.choose_levels(levels), {L['id']: L for L in levels})
-    assert lines[0].endswith(': 2 shipped, 1 through the chase gate')
-    assert lines[2:] == ['  near']
+    assert lines[0].endswith('arrival <= 24 s, route near miss <= 400 units in the first 8 s, casual close_median <= 350): 2 shipped, 1 through the chase gate')
+    assert lines[1] == 'arrival relaxed from 20 s to 24 s: fewer than 6 openers at 23 s'
+    assert lines[2] == 'FEWER THAN 6 OPENERS even at 24 s; the near miss is never relaxed'
+    assert lines[4:] == ['  near']
 
 def test_a_level_without_an_exact_start_oracle_win_is_never_chosen():
     assert publish.choose_levels([summary('lucky', 0.4, exact=False)]) == []
