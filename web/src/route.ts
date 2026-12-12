@@ -1,7 +1,9 @@
 // The route that existed: every level ships because the level search (pipeline/lib.py oracle) found an unseen way
 // to the goal, stored as oracle_path, one arrow held for ORACLE_STEP frames per move. Replayed through the engine
 // it gives the positions the light passes and its arrival time. tests/parity.test.ts checks that arrival against the pipeline.
-import { LevelData, Run, Walk } from './engine';
+// scripts/checks.ts imports this file as it is (Node type stripping): types only, no TypeScript-only syntax.
+import { Run } from './engine.ts';
+import type { LevelData, Walk } from './engine.ts';
 
 export const ORACLE_STEP = 7;   // engine frames per oracle_path move (step_frames in pipeline/lib.py)
 

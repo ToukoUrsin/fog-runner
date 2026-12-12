@@ -37,13 +37,15 @@ function gauss(rand: () => number): number {
   return Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI * rand());
 }
 
-// one bot plays one level from its start until it is reached, caught or out of time
-export function playLevel(L: LevelData, walk: Walk, kind: BotKind, rand: () => number): Run {
+// one bot plays one level from its start until it is reached, caught or out of time; watch, when given, sees the run
+// after every engine frame
+export function playLevel(L: LevelData, walk: Walk, kind: BotKind, rand: () => number, watch?: (run: Run) => void): Run {
   const run = new Run(L, walk);
   let h: Vec = [0, 0];
   for (let f = 0; !run.outcome; f++) {
     if (f % DECIDE === 0) h = decide(kind, run, f, h, rand);
     run.step(h[0], h[1]);
+    watch?.(run);
   }
   return run;
 }
