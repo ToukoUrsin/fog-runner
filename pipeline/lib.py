@@ -27,7 +27,7 @@ TOW = {'blue-turret-top-1': (981, 10441), 'blue-turret-top-2': (1512, 6699), 'bl
 FOUNT = {'blue': (400, 420), 'red': (14340, 14390)}
 PITS = {'Baron pit': (5000, 10400), 'Dragon pit': (9866, 4414)}
 
-WALK = None  # bool [NWC, NWC] indexed [ix, iy]
+WALK = np.zeros((NWC, NWC), bool)  # bool [NWC, NWC] indexed [ix, iy]; no floor until set_walk() (an array, not None, so it reads as one)
 FIELDS = {}  # goal_field() of the current WALK, by goal
 
 def set_walk(w):
@@ -143,7 +143,7 @@ def slide_one(x, y, h, was, st, F=None):
     # backing out of a dead end goes on until the straight step is out of it
     if leads(straight) and not (backing and dead_end(straight[1][0], straight[1][1], h, st)):
         return straight[1][0], straight[1][1], (0.0, 0.0)
-    near, far, side = turns(x, y, h, st)
+    near, far, open_side = turns(x, y, h, st)
     first = parts_by_gain(x, y, h, near, far, st) if h[0] and h[1] else [near, far]
     ahead = first_step(x, y, [u for u in first + [(h[0], 0.0), (0.0, h[1])] if dot(u, was) >= 0], st)
     if leads(ahead):
@@ -159,7 +159,7 @@ def slide_one(x, y, h, was, st, F=None):
     d = along_wall(x, y, h, was, F, st) if F is not None else None
     if d:
         return x + d[0] * st, y + d[1] * st, d
-    p = first_step(x, y, turn_parts(near, side), st)
+    p = first_step(x, y, turn_parts(near, open_side), st)
     if p:
         return p[1][0], p[1][1], was
     return x, y, was
@@ -234,9 +234,9 @@ def pocket_dodge(x, y, h, st):
     s = first_step(x, y, [px if gx >= gy else py], st)
     return s[1] if s else None
 
-def turn_parts(near, side):
+def turn_parts(near, open_side):
     """The axis parts of the more open turn, none when both sides are equally open."""
-    return [] if side == 0 else [(near[0], 0.0), (0.0, near[1])]
+    return [] if open_side == 0 else [(near[0], 0.0), (0.0, near[1])]
 
 def around(x, y, h, was, st):
     """The way around as (heading, step across, steps): the one going on across the way it went last frame, else the
@@ -351,33 +351,33 @@ def level_arrays(G, t0, dur, fan_tid):
     A &= ~np.isnan(E[..., 0])
     E = np.nan_to_num(E, nan=-1e5)
     es = [v.get('side') for t, v in G['teams'].items() if t != fan_tid][0]
-    Tw = np.array(towers_alive(G, es, t0) or [(-1e5, -1e5)], float)  # stricter than the browser, which drops a tower when it falls
-    return times, E, A, Tw, en
+    tw = np.array(towers_alive(G, es, t0) or [(-1e5, -1e5)], float)  # stricter than the browser, which drops a tower when it falls
+    return times, E, A, tw, en
 
-def seen(p, E, A, Tw, extra=0.0):
+def seen(p, E, A, tw, extra=0.0):
     d = np.linalg.norm(p[:, None, :] - E[None], axis=2)
     c = ((d < RC + extra) & A[None]).any(1)
-    dt = np.linalg.norm(p[:, None, :] - Tw[None], axis=2)
+    dt = np.linalg.norm(p[:, None, :] - tw[None], axis=2)
     return c | (dt < RT + extra).any(1)
 
 DIRS = np.array([[math.cos(a), math.sin(a)] for a in np.linspace(0, 2 * math.pi, 16, endpoint=False)] + [[0, 0]])
 
-def starts(N, base, E0, A0, Tw, rng, jit=150):
+def starts(N, base, E0, A0, tw, rng, jit=150):
     out = []; tries = 0
     while len(out) < N and tries < N * 200:
         tries += 1
         r = jit * math.sqrt(rng.random()); a = rng.random() * 2 * math.pi
         p = np.array([[base[0] + r * math.cos(a), base[1] + r * math.sin(a)]])
-        if not walkable(p)[0] or seen(p, E0, A0, Tw)[0]:
+        if not walkable(p)[0] or seen(p, E0, A0, tw)[0]:
             continue
         out.append(p[0])
     return np.array(out)
 
 def sim(bot, lvl, N, seed, sigma=25.0, margin=300.0, L=1.0, react=0.25):
     """casual = greedy with heading noise and reaction delay; sharp = sigma 0, react 0; random = goal-biased walk."""
-    times, E, A, Tw, goal, base = lvl['times'], lvl['E'], lvl['A'], lvl['Tw'], np.array(lvl['goal'], float), lvl['start']
+    times, E, A, tw, goal, base = lvl['times'], lvl['E'], lvl['A'], lvl['Tw'], np.array(lvl['goal'], float), lvl['start']
     rng = np.random.default_rng(seed)
-    P = starts(N, base, E[0], A[0], Tw, rng)
+    P = starts(N, base, E[0], A[0], tw, rng)
     N = len(P)
     if N == 0:
         return None
@@ -391,18 +391,18 @@ def sim(bot, lvl, N, seed, sigma=25.0, margin=300.0, L=1.0, react=0.25):
         if f % dec == 0:
             if bot == 'greedy':
                 fr = max(0, f - rk); fr2 = max(0, fr - int(0.5 * FPS))
-                Ev = (E[fr] - E[fr2]) / max(1e-9, (fr - fr2) / FPS) if fr > fr2 else np.zeros_like(E[fr])
-                Ev = np.where(np.linalg.norm(Ev, axis=1, keepdims=True) > 800, 0, Ev)
-                Ep = E[fr] + Ev * L
+                ev = (E[fr] - E[fr2]) / max(1e-9, (fr - fr2) / FPS) if fr > fr2 else np.zeros_like(E[fr])
+                ev = np.where(np.linalg.norm(ev, axis=1, keepdims=True) > 800, 0, ev)
+                ep = E[fr] + ev * L
                 cand = P[:, None, :] + DIRS[None] * SPEED * L
                 near = P[:, None, :] + DIRS[None] * SPEED * 0.25
                 cost = np.linalg.norm(cand - goal, axis=2)
-                for Eq in (E[fr], Ep):
-                    dd = np.linalg.norm(cand[:, :, None, :] - Eq[None, None], axis=3)
+                for eq in (E[fr], ep):
+                    dd = np.linalg.norm(cand[:, :, None, :] - eq[None, None], axis=3)
                     cost += 4 * (np.clip(RC + margin - dd, 0, None) * A[fr][None, None]).sum(2)
-                    dd2 = np.linalg.norm(near[:, :, None, :] - Eq[None, None], axis=3)
+                    dd2 = np.linalg.norm(near[:, :, None, :] - eq[None, None], axis=3)
                     cost += 8 * (np.clip(RC + margin - dd2, 0, None) * A[fr][None, None]).sum(2)
-                dt_ = np.linalg.norm(cand[:, :, None, :] - Tw[None, None], axis=3)
+                dt_ = np.linalg.norm(cand[:, :, None, :] - tw[None, None], axis=3)
                 cost += 4 * np.clip(RT + margin - dt_, 0, None).sum(2)
                 cost[~walkable(near)] += 1e7
                 k = np.argmin(cost, 1)
@@ -418,7 +418,7 @@ def sim(bot, lvl, N, seed, sigma=25.0, margin=300.0, L=1.0, react=0.25):
         Q, across = move(P, heading, across, step, F)
         P = np.where(act[:, None], Q, P)
         close = np.where(act, np.minimum(close, sight_gap(P, E[f], A[f])), close)
-        s = seen(P, E[f], A[f], Tw) & act
+        s = seen(P, E[f], A[f], tw) & act
         ct[s] = times[f] - times[0]
         alive &= ~s
         w = act & ~s & (np.linalg.norm(P - goal, axis=1) < GOALR)
@@ -435,11 +435,11 @@ def start_margin(lvl, secs=START_S):
     """The smallest distance, map units, from the start point to any living enemy player's or standing enemy tower's
     sight edge over the first secs seconds, standing still (negative inside); None when nothing living or standing is
     given. Towers drop when they fall, from lvl['Tf'] when given, as in hold_rows."""
-    p = np.array([lvl['start']], float); times, Tw = lvl['times'], lvl['Tw']
-    Tf = np.asarray(lvl.get('Tf', np.full(len(Tw), np.inf)), float)
+    p = np.array([lvl['start']], float); times, tw = lvl['times'], lvl['Tw']
+    tf = np.asarray(lvl.get('Tf', np.full(len(tw), np.inf)), float)
     gaps = [np.inf]
     for f in range(min(len(times), int(round(secs * FPS)) + 1)):
-        standing = Tw[Tf > times[f] - times[0]]
+        standing = tw[tf > times[f] - times[0]]
         gaps.append(sight_gap(p, lvl['E'][f], lvl['A'][f])[0])
         gaps.append((np.linalg.norm(standing - p, axis=1) - RT).min(initial=np.inf))
     g = min(gaps)
@@ -471,7 +471,7 @@ def hold_switches(dur):
 
 def unit(d):
     n = math.hypot(d[0], d[1])
-    return (d[0] / n, d[1] / n)
+    return d[0] / n, d[1] / n
 
 def hold(lvl):
     """Every hold plan on one level, moved, seen and ended as engine.ts Run does (towers drop when they fall, from
@@ -497,8 +497,8 @@ def hold_rows(lvl, P, W, H, f0, keep=False):
     until reached, seen or out of time. A row whose move changes neither its position nor its step across is held
     against a wall for good (move() does not depend on time) and is not moved again. Returns won, the move count at
     which each row ended (nf when out of time) and (keep) the trail of positions and steps across, [move, row, x y wx wy]."""
-    times, E, A, Tw = lvl['times'], lvl['E'], lvl['A'], lvl['Tw']
-    Tf = np.asarray(lvl.get('Tf', np.full(len(Tw), np.inf)), float)
+    times, E, A, tw = lvl['times'], lvl['E'], lvl['A'], lvl['Tw']
+    tf = np.asarray(lvl.get('Tf', np.full(len(tw), np.inf)), float)
     goal = np.array(lvl['goal'], float); F = goal_field(goal); nf = len(times) - 1
     P = P.astype(float).copy(); W = W.astype(float).copy(); n = len(P)
     live = np.zeros(n, bool); won = np.zeros(n, bool); parked = np.zeros(n, bool); end = np.full(n, nf)
@@ -507,64 +507,64 @@ def hold_rows(lvl, P, W, H, f0, keep=False):
         live |= f0 == f
         mv = live & ~parked
         if mv.any():
-            Q, W2 = move(P[mv], H[mv], W[mv], F=F)
-            parked[mv] = (Q == P[mv]).all(1) & (W2 == W[mv]).all(1)
-            P[mv] = Q; W[mv] = W2
+            Q, w2 = move(P[mv], H[mv], W[mv], F=F)
+            parked[mv] = (Q == P[mv]).all(1) & (w2 == W[mv]).all(1)
+            P[mv] = Q; W[mv] = w2
         if keep:
             trail[f + 1] = np.concatenate([P, W], 1)
         t = times[f + 1] - times[0]
-        s = live & seen(P, E[f + 1], A[f + 1], Tw[Tf > t])
+        s = live & seen(P, E[f + 1], A[f + 1], tw[tf > t])
         r = live & ~s & (np.linalg.norm(P - goal, axis=1) < GOALR)
         won |= r; end[s | r] = f + 1; live &= ~(s | r)
     return won, end, trail
 
 def oracle(lvl, nstart=1, jit=0, seed=1, want_path=False, extra=0.0, erode=False):
     """Time-expanded reachability on a grid with full knowledge of the future: is the level winnable,
-    and (want_path) one winning path from the exact start. One grid step = one arrow held for ST frames,
+    and (want_path) one winning path from the exact start. One grid step = one arrow held for step_frames frames,
     so the browser test can replay the path as key presses."""
-    times, E, A, Tw, goal = lvl['times'], lvl['E'], lvl['A'], lvl['Tw'], np.array(lvl['goal'], float)
-    ST = 7                                   # frames per grid step
-    FC = SPEED * ST / FPS                    # 80.5 units: exactly what the light moves in ST frames
-    NF = int(MAPN // FC) + 1
-    fx = (np.arange(NF) + 0.5) * FC
+    times, E, A, tw, goal = lvl['times'], lvl['E'], lvl['A'], lvl['Tw'], np.array(lvl['goal'], float)
+    step_frames = 7                          # frames per grid step
+    fc = SPEED * step_frames / FPS           # 80.5 units: exactly what the light moves in step_frames frames
+    nf = int(MAPN // fc) + 1
+    fx = (np.arange(nf) + 0.5) * fc
     X, Y = np.meshgrid(fx, fx, indexing='ij'); C = np.stack([X, Y], -1).reshape(-1, 2)
     rng = np.random.default_rng(seed)
-    S = [np.array(lvl['start'], float)] if jit == 0 else list(starts(nstart, lvl['start'], E[0], A[0], Tw, rng, jit))
+    S = [np.array(lvl['start'], float)] if jit == 0 else list(starts(nstart, lvl['start'], E[0], A[0], tw, rng, jit))
     wins = 0; path = None; arr = []
-    nsteps = (len(times) - 1) // ST
+    nsteps = (len(times) - 1) // step_frames
     for s in S:
         # the lattice is anchored on the start point, so a path is exact moves from the real start
-        off = s - fx[np.clip((s // FC).astype(int), 0, NF - 1)]
-        Cs = C + off
-        W = walkable(Cs).reshape(NF, NF)
+        off = s - fx[np.clip((s // fc).astype(int), 0, nf - 1)]
+        cs = C + off
+        W = walkable(cs).reshape(nf, nf)
         if erode:   # keep a margin so the replay never clips a wall corner
-            Wn = W.copy(); Wn[1:] &= W[:-1]; Wn[:-1] &= W[1:]; Wn[:, 1:] &= W[:, :-1]; Wn[:, :-1] &= W[:, 1:]; W = Wn
-        gmask = (np.linalg.norm(Cs - goal, axis=1) < GOALR - (60 if extra else 0)).reshape(NF, NF)
-        R = np.zeros((NF, NF), bool); i0 = np.clip((s // FC).astype(int), 0, NF - 1); R[i0[0], i0[1]] = True
-        hist = [R]; ok = False
+            wn = W.copy(); wn[1:] &= W[:-1]; wn[:-1] &= W[1:]; wn[:, 1:] &= W[:, :-1]; wn[:, :-1] &= W[:, 1:]; W = wn
+        gmask = (np.linalg.norm(cs - goal, axis=1) < GOALR - (60 if extra else 0)).reshape(nf, nf)
+        R = np.zeros((nf, nf), bool); i0 = np.clip((s // fc).astype(int), 0, nf - 1); R[i0[0], i0[1]] = True
+        hist = [R]; reached = False
         for k in range(nsteps):
-            fe = (k + 1) * ST; fm = k * ST + ST // 2
+            fe = (k + 1) * step_frames; fm = k * step_frames + step_frames // 2
             D = R.copy()
             D[1:] |= R[:-1]; D[:-1] |= R[1:]; D[:, 1:] |= R[:, :-1]; D[:, :-1] |= R[:, 1:]
-            sn = seen(Cs, E[fe], A[fe], Tw, extra).reshape(NF, NF) | seen(Cs, E[fm], A[fm], Tw, extra).reshape(NF, NF)
+            sn = seen(cs, E[fe], A[fe], tw, extra).reshape(nf, nf) | seen(cs, E[fm], A[fm], tw, extra).reshape(nf, nf)
             R = D & W & ~sn
             hist.append(R)
             if (R & gmask).any():
-                ok = True; arr.append(times[fe] - times[0]); break
+                reached = True; arr.append(times[fe] - times[0]); break
             if not R.any():
                 break
-        wins += ok
-        if ok and want_path and path is None:
+        wins += reached
+        if reached and want_path and path is None:
             cur = np.argwhere(hist[-1] & gmask)[0]
             cells = [cur]
             for R0 in reversed(hist[:-1]):
                 for dx, dy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)):
                     q = cur + (dx, dy)
-                    if 0 <= q[0] < NF and 0 <= q[1] < NF and R0[q[0], q[1]]:
+                    if 0 <= q[0] < nf and 0 <= q[1] < nf and R0[q[0], q[1]]:
                         cur = q; break
                 cells.append(cur)
             cells.reverse()
-            # moves as (dx, dy) per step of ST frames
+            # moves as (dx, dy) per step of step_frames frames
             path = [[int(b[0] - a[0]), int(b[1] - a[1])] for a, b in zip(cells, cells[1:])]
     return dict(n=len(S), winnable=wins, share=wins / max(1, len(S)), arrival=float(np.median(arr)) if arr else None, path=path, step_frames=7)
 
