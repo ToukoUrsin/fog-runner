@@ -42,10 +42,18 @@ def exact_start(L):
     """The oracle won from exactly where the pro stood, so the shipped winning path is real."""
     return bool(L['stats']['oracle']['exact_start'])
 
+# a real chase (Task 23): two held arrows rarely clear it, and the casual bot's wins pass close to a pro's sight
+HOLD_MAX, CLOSE_MAX = 0.10, 300
+
+def real_chase(s):
+    """s: a level's stats, with hold and close_median as rebot.py writes them."""
+    close = (s.get('casual') or {}).get('close_median')
+    return s.get('hold') is not None and s['hold']['rate'] <= HOLD_MAX and close is not None and close <= CLOSE_MAX
+
 def choose_levels(levels):
     chosen = []
     for L in levels:
-        if not exact_start(L):
+        if not exact_start(L) or not real_chase(L['stats']):
             continue
         r = L['stats']['casual']['rate']
         tier = tier_of(r)
@@ -139,10 +147,132 @@ def main(web):
     json.dump(index, open(web + '/index.json', 'w'), indent=1)
     print('levels', len(index['levels']), {t: sum(1 for c in index['levels'] if c['tier'] == t) for t in (1, 2, 3)})
 
+# the featured level's casual rate after its goal and time limit are retuned (Task 23)
+FEATURED_CASUAL = (0.25, 0.45)
+TENSION = '../docs/tension.txt'
+
+def featured_goals(L):
+    """Points Loki's team could have reached: the level's own goal, each of its standing towers moved 600 units toward
+    its base (as levels.goals_for places a home goal) and the base itself, 1500 units out of the fountain."""
+    base = np.array(lib.FOUNT[L['fan_side']], float)
+    out = [tuple(L['goal'])]
+    for w in L['towers']:
+        if w['team'] == 'ally' and w['falls'] is None:
+            out.append(toward((w['x'], w['y']), base, 600))
+    out.append(toward(base, np.array(L['start'], float), 1500))
+    return [g for g in dict.fromkeys(out) if lib.walkable(np.array([g], float))[0]]
+
+def toward(p, q, dist):
+    p = np.array(p, float); v = np.array(q, float) - p
+    return tuple(int(c) for c in (p + v / (np.linalg.norm(v) + 1e-9) * dist).round())
+
+def with_goal(L, goal, dur):
+    return dict(L, goal=[int(goal[0]), int(goal[1])], dur=dur)
+
+def casual_of(T):
+    from levels import pack
+    from rebot import level_of
+    return pack(lib.sim('greedy', level_of(T), 400, 21))
+
+def featured_dur(L, goal, shortest=20):
+    """The time limit (whole seconds, at most the level's own) at which the casual bot wins FEATURED_CASUAL of its runs
+    to goal, found by halving (a shorter limit never helps the bot), or None."""
+    def rate(d):
+        c = casual_of(with_goal(L, goal, d))
+        return c['rate'] if c else 0.0
+    lo, hi = shortest, int(L['dur'])
+    if rate(hi) < FEATURED_CASUAL[0]:
+        return None
+    while hi - lo > 1:
+        mid = (lo + hi) // 2; r = rate(mid)
+        if FEATURED_CASUAL[0] <= r <= FEATURED_CASUAL[1]:
+            return mid
+        lo, hi = (lo, mid) if r > FEATURED_CASUAL[1] else (mid, hi)
+    return hi if FEATURED_CASUAL[0] <= rate(hi) <= FEATURED_CASUAL[1] else None
+
+def try_featured(L, goal):
+    """L with this goal, the time limit featured_dur picks, its proven route and all bot stats, or None if it is not
+    the chase asked for. The hold player (minutes) runs last."""
+    from levels import shipped_oracle, pack
+    from rebot import level_of
+    dur = featured_dur(L, goal)
+    if dur is None:
+        return None
+    T = with_goal(L, goal, dur)
+    lv = level_of(T)
+    casual = casual_of(T)
+    if casual['close_median'] is None or casual['close_median'] > CLOSE_MAX:
+        return None
+    orc = shipped_oracle(lv)
+    if not orc['winnable']:
+        return None
+    hold = lib.hold(lv)
+    if hold['rate'] > HOLD_MAX:
+        return None
+    T['oracle_path'] = orc['path']
+    T['stats'] = dict(L['stats'], casual=casual, hold=hold, sharp=pack(lib.sim('greedy', lv, 200, 22, sigma=0, margin=400, react=0.0)),
+                      random=pack(lib.sim('random', lv, 400, 23)),
+                      oracle=dict(L['stats']['oracle'], exact_start=True, arrival_s=lib.path_arrival(T['start'], T['goal'], orc['path'])))
+    return T
+
+def retune_featured(L):
+    """The featured level as Loki's moment with a real chase: same game, start and moment; the first goal (the level's
+    own first) whose try_featured passes. None if none passes."""
+    for goal in featured_goals(L):
+        T = try_featured(L, goal)
+        if T:
+            return T
+    return None
+
+def chase(web):
+    """Task 23 from DATA alone (no out/ needed): ships only the real chases among DATA's level files, keeps the three
+    tiers by the casual rate, retunes the featured level, and writes the before/after numbers to docs/tension.txt.
+    Run rebot.py first so every level file has stats.hold and casual.close_median."""
+    from rebot import walk_of
+    lib.set_walk(walk_of(web))
+    index = json.load(open(web + '/index.json'))
+    files = sorted(f[:-5] for f in os.listdir(web + '/levels') if f.endswith('.json'))
+    before = {lid: json.load(open(web + '/levels/%s.json' % lid)) for lid in files}
+    featured = index.get('featured')
+    tuned = retune_featured(before[featured]) if featured else None
+    if tuned:
+        json.dump(tuned, open(web + '/levels/%s.json' % featured, 'w'), separators=(',', ':'))
+    chosen = choose_levels([L for lid, L in before.items() if lid != featured])
+    new = build_index(chosen, featured)
+    json.dump(new, open(web + '/index.json', 'w'), indent=1)
+    write_tension(index, new, before, {featured: tuned} if tuned else {})
+    print('levels', len(new['levels']), {t: sum(1 for c in new['levels'] if c['tier'] == t) for t in (1, 2, 3)},
+          'featured', featured, 'retuned' if tuned else 'NOT retuned')
+
+def numbers_of(L):
+    s = L['stats']
+    return '%5s %5s %5s' % (s.get('hold', {}).get('rate', '-'), (s.get('casual') or {}).get('rate', '-'),
+                            (s.get('casual') or {}).get('close_median', '-'))
+
+def write_tension(old, new, before, after):
+    """One line a level that was or is shipped: hold rate, casual rate and close_median before and after."""
+    was = {l['id'] for l in old['levels']} | {old.get('featured')}
+    now = {l['id'] for l in new['levels']} | {new.get('featured')}
+    lines = ['Task 23: hold rate, casual rate, casual close_median (units) of every level shipped before or after.',
+             'ship: kept / dropped / added. Gate: hold <= %.2f and close_median <= %d; featured casual %.2f-%.2f.'
+             % ((HOLD_MAX, CLOSE_MAX) + FEATURED_CASUAL), '',
+             '%-40s %-7s %-17s   %-17s' % ('level', 'ship', ' hold casual close', ' hold casual close')]
+    for lid in sorted((was | now) - {None}):
+        L = before[lid]
+        ship = 'kept' if lid in was and lid in now else 'dropped' if lid in was else 'added'
+        tail = numbers_of(after.get(lid, L)) if lid in now else '    -     -     -'
+        lines.append('%-40s %-7s %s   %s' % (lid, ship, numbers_of(L), tail))
+    for lid, T in after.items():
+        lines.append('featured %s: goal %s -> %s, time limit %s -> %s s' % (lid, before[lid]['goal'], T['goal'], before[lid]['dur'], T['dur']))
+    lines.append('shipped before %d, after %d' % (len(was - {None}), len(now - {None})))
+    open(TENSION, 'w').write('\n'.join(lines) + '\n')
+
 if __name__ == '__main__':
     args = sys.argv[1:]
-    web = next((a for a in args if a != '--index'), '../web/public/data')
+    web = next((a for a in args if not a.startswith('--')), '../web/public/data')
     if '--index' in args:
         refresh_index(web)
+    elif '--chase' in args:
+        chase(web)
     else:
         main(web)
