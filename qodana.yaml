@@ -1,7 +1,7 @@
 # Qodana for Python on the level pipeline (Task 25). Run: scripts/qodana.sh
 # Only pipeline/ and scripts/ are scanned: the TypeScript is checked by tsc and vitest.
 version: "1.0"
-linter: jetbrains/qodana-python-community:2024.3
+ide: QDPYC
 profile:
   name: qodana.recommended
 failThreshold: 0

@@ -64,7 +64,7 @@ def tname(G, tid):
 BIG = ('slayBaron', 'slayElder', 'slayThornboundAtakhan', 'slayDragon', 'destroyFortifier', 'destroyNexus')
 def moments(G):
     out = []
-    ks = sorted(G['kills'], key=lambda k: k['t'])
+    ks = sorted(G['kills'], key=lambda kill: kill['t'])
     obs = sorted(G['obj'], key=lambda o: o['t'])
     for k in ks:
         if k['vtid'] != C9 or k['t'] < 360:

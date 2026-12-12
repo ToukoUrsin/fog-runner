@@ -1,0 +1,9 @@
+Qodana for Python 2026.3 (Community), profile qodana.recommended, on pipeline/ and scripts/ with the repo's qodana.yaml (scripts/qodana.sh), 2026-12-12.
+Before Task 25: 237 problems (docs/qodana-before.txt). After:
+
+Qodana - Sanity summary
+Analysis results: 12 problems detected
+12 suspicious problems were detected during Sanity Check. Probably there are some troubles with corresponding inspections. You may fix the problems or exclude the files containing them from the analysis
+Qodana - Detailed summary
+Analysis results: 0 problem detected
+✓  It seems all right 👌 No new problems found according to the checks applied

@@ -16,3 +16,4 @@ docs/junie-logs/*.raw.log
 shots/
 # the booth laptop's own scoreboard (npm run booth)
 booth-data/
+.qodana-results/
