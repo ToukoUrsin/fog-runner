@@ -1,8 +1,7 @@
 """Finds real Cloud9 Kia moments in the public GRID LoL data and turns them into Fog Runner levels.
 Runs on a remote machine. Inputs: /tmp/ex/*.pkl (extract.py on the 53 Cloud9 Kia series), out/foot50.npy, c9_series.csv, meta games.csv.
 Outputs: out/levels/*.json (small excerpts: ten players' samples inside one window), out/levels_numbers.json."""
-import pickle, sys
-import sys, os, json, math, csv, time
+import sys, os, json, csv, time
 import numpy as np
 from multiprocessing import Pool
 import lib
@@ -36,10 +35,10 @@ def build_walk():
 
 def meta():
     S = {r['series_id']: r for r in csv.DictReader(open('c9_series.csv'), fieldnames=['series_id', 'event', 'stage', 'scheduled_start', 'teams', 'file'])}
-    Gm = {}
+    game_meta = {}
     for r in csv.DictReader(open('/tmp/g/meta/games.csv')):
-        Gm[r['game_id']] = r
-    return S, Gm
+        game_meta[r['game_id']] = r
+    return S, game_meta
 
 # the game shows original names only, never the official objective names in the data
 OBJW = [('slayBaron', 'the north boss'), ('slayElder', 'the elder beast'), ('slayDragon', 'a south beast'), ('Drake', 'a south beast'),
@@ -131,8 +130,8 @@ def candidates(G):
 GAMES = {}
 def lvl_of(c):
     G = GAMES[c['gid']]
-    times, E, A, Tw, en = level_arrays(G, c['t0'], c['dur'], C9)
-    return dict(times=times, E=E, A=A, Tw=Tw, goal=c['goal'], start=c['start'])
+    times, E, A, tw, en = level_arrays(G, c['t0'], c['dur'], C9)
+    return dict(times=times, E=E, A=A, Tw=tw, goal=c['goal'], start=c['start'])
 
 def scan_one(c):
     lv = lvl_of(c)
@@ -176,7 +175,7 @@ def init(walk):
     for G in load_games():
         GAMES[G['gid']] = G
 
-def export(c, G, S, Gm):
+def export(c, G, S, game_meta):
     t0, D = c['t0'], c['dur']
     lo, hi = t0 - 3, t0 + D + 3
     fan_tid = C9
@@ -215,7 +214,7 @@ def export(c, G, S, Gm):
             ev.append(dict(t=round(o['t'] - t0, 2), clock=clock(o['t']), kind='objective', text='%s take %s' % (tname(G, o['atid']), w)))
     ev.sort(key=lambda e: e['t'])
     s = S.get(G['series'], {})
-    gm = Gm.get(G['gid'], {})
+    gm = game_meta.get(G['gid'], {})
     winner = gm.get('winner_team_id') or G.get('winner')
     teams = {tid: v.get('name') for tid, v in G['teams'].items()}
     opp = [n for tid, n in teams.items() if tid != fan_tid][0]
@@ -233,12 +232,78 @@ def export(c, G, S, Gm):
                 stats=dict(casual=c['casual'], sharp=c['sharp'], random=c['random'], oracle=dict(c['oracle'], arrival_s=arrival), oracle_jitter=c['oracle_jitter']),
                 oracle_path=c['oracle_path'])
 
-if __name__ == '__main__':
+def scan(cands, walk, t_start):
+    if os.path.exists(OUT + '/scan.json'):
+        scanned = json.load(open(OUT + '/scan.json'))
+        print('scan reused', len(scanned), flush=True)
+        return scanned
+    with Pool(4, initializer=init, initargs=(walk,)) as p:
+        scanned = [c for c in p.map(scan_one, cands, chunksize=4) if c]
+    print('scanned', len(scanned), time.time() - t_start, flush=True)
+    json.dump(scanned, open(OUT + '/scan.json', 'w'))
+    return scanned
+
+def finalists(scanned):
+    # keep the band 0.10..0.80 and prefer distinct moments
+    band = [c for c in scanned if 0.08 <= c['casual48'] <= 0.85]
+    band.sort(key=lambda b: (b['series'], b['num'], b['t_m'], abs(b['casual48'] - 0.4)))
+    seen_m = set(); pick = []
+    for cand in band:
+        key = (cand['gid'], round(cand['t_m']), cand['goal_kind'])
+        if key in seen_m:
+            continue
+        seen_m.add(key); pick.append(cand)
+    # always keep the named moments
+    must = [c for c in scanned if (c['series'], c['num']) in (('2825047', 5), ('2885358', 4)) and c['kind'] == 'catch']
+    for cand in must:
+        if cand not in pick:
+            pick.append(cand)
+    # at most 2 moments per game, at most 140 in all, nearest to the tier targets first
+    per = {}; pick2 = []
+    for cand in sorted(pick, key=lambda p: min(abs(p['casual48'] - x) for x in (0.65, 0.42, 0.22))):
+        gid = cand['gid']
+        if per.get(gid, 0) >= 2 and cand not in must:
+            continue
+        per[gid] = per.get(gid, 0) + 1; pick2.append(cand)
+    return pick2[:140] + [c for c in must if c not in pick2[:140]]
+
+def tune(pick, walk, t_start):
+    # SHARD=k/n: this machine tunes every n-th finalist and saves them; MERGE=n: join the shards and export
+    shard, merge = os.environ.get('SHARD'), os.environ.get('MERGE')
+    fin = []
+    if merge:
+        for k in range(int(merge)):
+            fin += pickle.load(open(OUT + '/fin_%d.pkl' % k, 'rb'))
+        order = {(c['gid'], c['t0'], c['goal_kind'], c.get('dur')): i for i, c in enumerate(pick)}
+        fin.sort(key=lambda f: order.get((f['gid'], f['t0'], f['goal_kind'], f.get('dur')), 1e9))
+        return fin
+    mine = pick if not shard else pick[int(shard.split('/')[0])::int(shard.split('/')[1])]
+    with Pool(os.cpu_count() or 4, initializer=init, initargs=(walk,)) as p:
+        for done in p.imap(final_one, mine, chunksize=1):
+            fin.append(done)
+            if len(fin) % 5 == 0:
+                print('final', len(fin), '/', len(mine), round(time.time() - t_start), flush=True)
+    if shard:
+        pickle.dump(fin, open(OUT + '/fin_%s.pkl' % shard.split('/')[0], 'wb'))
+        print('shard saved', shard, len(fin), round(time.time() - t_start), flush=True)
+        sys.exit(0)
+    return fin
+
+def write_levels(fin, games, S, game_meta):
+    os.makedirs(OUT + '/levels', exist_ok=True)
+    allout = []
+    for c in fin:
+        L = export(c, games[c['gid']], S, game_meta)
+        json.dump(L, open(OUT + '/levels/%s.json' % L['id'], 'w'), separators=(',', ':'))
+        allout.append({k: L[k] for k in ('id', 'series', 'game', 'event', 'date', 'teams', 'opponent', 'winner', 'clock_start', 'dur', 'kind', 'goal_kind', 'fan', 'moment', 'stats')} | dict(n_events=len(L['events'])))
+    return allout
+
+def main():
     t_start = time.time()
     walk, wstats = build_walk()
     np.save(OUT + '/walk100.npy', walk)
     lib.set_walk(walk)
-    S, Gm = meta()
+    S, game_meta = meta()
     games = {}
     for G in load_games():
         games[G['gid']] = G
@@ -247,64 +312,15 @@ if __name__ == '__main__':
         if C9 in G['teams'] and len(G['players']) == 10:
             cands += candidates(G)
     print('candidates', len(cands), flush=True)
-    if os.path.exists(OUT + '/scan.json'):
-        scanned = json.load(open(OUT + '/scan.json'))
-        print('scan reused', len(scanned), flush=True)
-    else:
-        with Pool(4, initializer=init, initargs=(walk,)) as p:
-            scanned = [c for c in p.map(scan_one, cands, chunksize=4) if c]
-        print('scanned', len(scanned), time.time() - t_start, flush=True)
-        json.dump(scanned, open(OUT + '/scan.json', 'w'))
-    # keep the band 0.10..0.80 and prefer distinct moments
-    band = [c for c in scanned if 0.08 <= c['casual48'] <= 0.85]
-    band.sort(key=lambda c: (c['series'], c['num'], c['t_m'], abs(c['casual48'] - 0.4)))
-    seen_m = set(); pick = []
-    for c in band:
-        key = (c['gid'], round(c['t_m']), c['goal_kind'])
-        if key in seen_m:
-            continue
-        seen_m.add(key); pick.append(c)
-    # always keep the named moments
-    must = [c for c in scanned if (c['series'], c['num']) in (('2825047', 5), ('2885358', 4)) and c['kind'] == 'catch']
-    for c in must:
-        if c not in pick:
-            pick.append(c)
-    # at most 2 moments per game, at most 140 in all, nearest to the tier targets first
-    per = {}; pick2 = []
-    for c in sorted(pick, key=lambda c: min(abs(c['casual48'] - x) for x in (0.65, 0.42, 0.22))):
-        k = c['gid']
-        if per.get(k, 0) >= 2 and c not in must:
-            continue
-        per[k] = per.get(k, 0) + 1; pick2.append(c)
-    pick = pick2[:140] + [c for c in must if c not in pick2[:140]]
+    scanned = scan(cands, walk, t_start)
+    pick = finalists(scanned)
     print('finalists', len(pick), flush=True)
-    # SHARD=k/n: this machine tunes every n-th finalist and saves them; MERGE=n: join the shards and export
-    shard, merge = os.environ.get('SHARD'), os.environ.get('MERGE')
-    if merge:
-        fin = []
-        for k in range(int(merge)):
-            fin += pickle.load(open(OUT + '/fin_%d.pkl' % k, 'rb'))
-        order = {(c['gid'], c['t0'], c['goal_kind'], c.get('dur')): i for i, c in enumerate(pick)}
-        fin.sort(key=lambda c: order.get((c['gid'], c['t0'], c['goal_kind'], c.get('dur')), 1e9))
-    else:
-        mine = pick if not shard else pick[int(shard.split('/')[0])::int(shard.split('/')[1])]
-        fin = []
-        with Pool(os.cpu_count() or 4, initializer=init, initargs=(walk,)) as p:
-            for c in p.imap(final_one, mine, chunksize=1):
-                fin.append(c)
-                if len(fin) % 5 == 0:
-                    print('final', len(fin), '/', len(mine), round(time.time() - t_start), flush=True)
-        if shard:
-            pickle.dump(fin, open(OUT + '/fin_%s.pkl' % shard.split('/')[0], 'wb'))
-            print('shard saved', shard, len(fin), round(time.time() - t_start), flush=True)
-            sys.exit(0)
+    fin = tune(pick, walk, t_start)
     print('finals done', time.time() - t_start, flush=True)
-    os.makedirs(OUT + '/levels', exist_ok=True)
-    allout = []
-    for c in fin:
-        L = export(c, games[c['gid']], S, Gm)
-        json.dump(L, open(OUT + '/levels/%s.json' % L['id'], 'w'), separators=(',', ':'))
-        allout.append({k: L[k] for k in ('id', 'series', 'game', 'event', 'date', 'teams', 'opponent', 'winner', 'clock_start', 'dur', 'kind', 'goal_kind', 'fan', 'moment', 'stats')} | dict(n_events=len(L['events'])))
+    allout = write_levels(fin, games, S, game_meta)
     json.dump(dict(walk=wstats, n_games=len(games), n_candidates=len(cands), n_scanned=len(scanned), n_final=len(fin), levels=allout,
                    seconds=round(time.time() - t_start)), open(OUT + '/levels_numbers.json', 'w'), indent=1)
     print('done', len(fin), time.time() - t_start)
+
+if __name__ == '__main__':
+    main()
