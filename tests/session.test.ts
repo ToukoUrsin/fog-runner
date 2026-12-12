@@ -2,7 +2,7 @@
 // (web/src/session.ts), as scripts/runlength.mjs adds them up. A tiny hand-made level, so no level data is needed.
 import { describe, it, expect } from 'vitest';
 import { Walk, NWC, SPEED, GOALR, FPS, LevelData } from '../web/src/engine';
-import { sessionSeconds, introSeconds, runLine, frameSeconds, INTRO_S, INTRO_WAIT_S, INTRO_PRESS_S, INITIALS_DEAF_S, RESULT_PRESS_S, FINAL_S, INITIALS_S, MAX_FRAME_S, SPED_FRAME_S } from '../web/src/session';
+import { sessionSeconds, introSeconds, runLine, frameSeconds, INTRO_S, INTRO_WAIT_S, INTRO_PRESS_S, INITIALS_DEAF_S, RESULT_PRESS_S, FINAL_WAIT_S, FINAL_PRESS_S, FINAL_DEAF_S, INITIALS_S, MAX_FRAME_S, SPED_FRAME_S } from '../web/src/session';
 import { playLevel, random } from '../scripts/bots';
 
 const open = new Walk(new Uint8Array(NWC * NWC).fill(1));
@@ -20,14 +20,20 @@ function room(dur: number): LevelData {
 describe('session length', () => {
   it('adds every level, its intro and its result screen, then the final and initials screens', () => {
     const play = [10, 20, 30];
-    expect(sessionSeconds(play)).toBeCloseTo(60 + 3 * (INTRO_S + RESULT_PRESS_S) + 2 * INTRO_PRESS_S + FINAL_S + INITIALS_S, 6);
+    expect(sessionSeconds(play)).toBeCloseTo(60 + 3 * (INTRO_S + RESULT_PRESS_S) + 2 * INTRO_PRESS_S + FINAL_PRESS_S + INITIALS_S, 6);
+  });
+
+  // Task 22: YOUR RUN waits for the fan's press (about 3 s in), or 6 s for one who walked off
+  it("counts YOUR RUN to the fan's press, or its whole wait for a fan who never presses", () => {
+    expect(sessionSeconds([0, 0, 0], FINAL_WAIT_S) - sessionSeconds([0, 0, 0])).toBeCloseTo(FINAL_WAIT_S - FINAL_PRESS_S, 6);
+    expect([FINAL_DEAF_S, FINAL_PRESS_S, FINAL_WAIT_S]).toEqual([0.5, 3, 6]);
   });
 
   // Task 21: after a result the next intro waits for a press (a fan's, about 1 s in), then counts down 3 s
-  it('keeps the screens outside play to 34 s a session: a 3 s intro, a 1 s wait for a press before the later ones, a press 3 s into each result, 2 s final, 12 s initials', () => {
-    expect([INTRO_S, INTRO_PRESS_S, RESULT_PRESS_S, FINAL_S, INITIALS_S]).toEqual([3, 1, 3, 2, 12]);
+  it('keeps the screens outside play to 35 s a session: a 3 s intro, a 1 s wait for a press before the later ones, a press 3 s into each result and into YOUR RUN, 12 s initials', () => {
+    expect([INTRO_S, INTRO_PRESS_S, RESULT_PRESS_S, FINAL_PRESS_S, INITIALS_S]).toEqual([3, 1, 3, 3, 12]);
     expect([introSeconds(0), introSeconds(1), introSeconds(2)]).toEqual([3, 4, 4]);
-    expect(sessionSeconds([0, 0, 0])).toBeCloseTo(34, 6);
+    expect(sessionSeconds([0, 0, 0])).toBeCloseTo(35, 6);
   });
 
   it('starts a waiting intro by itself after 6 s and keeps the initials deaf for its first 0.5 s', () => {
@@ -43,7 +49,7 @@ describe('session length', () => {
     expect(r.outcome!.t).toBeGreaterThan(walkS - 1 / FPS);
     expect(r.outcome!.t).toBeLessThan(walkS + 2 / FPS);
     const t = r.outcome!.t;
-    expect(sessionSeconds([t, t, t])).toBeCloseTo(3 * (INTRO_S + t + RESULT_PRESS_S) + 2 * INTRO_PRESS_S + FINAL_S + INITIALS_S, 6);
+    expect(sessionSeconds([t, t, t])).toBeCloseTo(3 * (INTRO_S + t + RESULT_PRESS_S) + 2 * INTRO_PRESS_S + FINAL_PRESS_S + INITIALS_S, 6);
   });
 
   it('counts the whole level timer when the goal cannot be reached', () => {
@@ -52,7 +58,7 @@ describe('session length', () => {
     const r = playLevel(L, open, 'casual', random(2));
     expect(r.outcome?.kind).toBe('time');
     expect(r.outcome!.t).toBeCloseTo(5, 6);
-    expect(sessionSeconds([r.outcome!.t])).toBeCloseTo(5 + INTRO_S + RESULT_PRESS_S + FINAL_S + INITIALS_S, 6);
+    expect(sessionSeconds([r.outcome!.t])).toBeCloseTo(5 + INTRO_S + RESULT_PRESS_S + FINAL_PRESS_S + INITIALS_S, 6);
   });
 });
 

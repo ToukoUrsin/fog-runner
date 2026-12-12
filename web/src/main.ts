@@ -16,7 +16,7 @@ import { cacheForOffline } from './offline';
 import { lesson, clockAt } from './lesson';
 import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
 import { introCam, followCam, blendCam, playSpan, edgeArrow, vignetteStrength } from './guide';
-import { INTRO_S, INTRO_WAIT_S, INITIALS_DEAF_S, FINAL_S, runLine, frameSeconds } from './session';
+import { INTRO_S, INTRO_WAIT_S, INITIALS_DEAF_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
 
 type IndexEntry = DailyEntry & { title: string };
 type State = 'loading' | 'attract' | 'intro' | 'play' | 'result' | 'final' | 'initials' | 'unsigned' | 'board';
@@ -252,7 +252,8 @@ function act(k: Press) {
   if (state === 'attract') { sfx.blip(); newSession(); return; }
   if (state === 'intro') { introPress(k); return; }
   if (state === 'result') { resultPress(); return; }
-  if (state === 'final' && stateT > 1.2) { go('initials'); return; }
+  // the press that leaves YOUR RUN opens the initials and is used up here; the initials are deaf to any press after it
+  if (state === 'final') { if (stateT >= FINAL_DEAF_S) go('initials'); return; }
   if (state === 'initials') {
     if (k === 'a' || stateT < INITIALS_DEAF_S) return;   // a press meant for the screen before is not a letter
     const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';   // the server only accepts three letters
@@ -472,7 +473,7 @@ function update(dt: number) {
   // nobody touched anything for a whole level: ask, then free the booth
   if (state === 'result' && asking && stateT > STILL_S) go('attract');
   // a fan who walks off after the last level keeps the run: the final screen moves on, the initials screen signs
-  if (state === 'final' && stateT > FINAL_S) go('initials');
+  if (state === 'final' && stateT > FINAL_WAIT_S) go('initials');
   if (state === 'initials' && idleT > SIGN_S) signOrLetGo();
   if (state === 'unsigned' && stateT > UNSIGNED_S) go('attract');
   // idle reset: a fan who walks away never blocks the next one
@@ -897,7 +898,7 @@ function drawFinal() {
   text(g, 'YOUR RUN', W / 2, 220, 48, COL.goal, 800, 'center');
   text(g, String(total()), W / 2, 400, 180, COL.gold, 600, 'center', FONT.mono);
   session!.levels.forEach((L, i) => text(g, `${L.teams} · G${L.game} · ${L.clock_start}   ${session!.outcomes[i] === 'reached' ? 'MADE IT' : session!.outcomes[i] === 'caught' ? 'CAUGHT' : 'TIME'}   +${session!.scores[i]}`, W / 2, 520 + i * 56, 32, COL.text, 600, 'center'));
-  if (stateT > 1.2 && Math.floor(stateT * 2) % 2 === 0) text(g, cue('ARROW KEY TO SIGN THE BOARD', 'PRESS A TO SIGN THE BOARD', 'TAP TO SIGN THE BOARD'), W / 2, 900, 36, COL.gold, 800, 'center');
+  text(g, cue('ARROW KEY TO SIGN THE BOARD', 'PRESS A TO SIGN THE BOARD', 'TAP TO SIGN THE BOARD'), W / 2, 900, 36, COL.gold, 800, 'center');
 }
 function drawInitials() {
   drawMap(g, { cx: 7500, cy: 7500, span: 15600 }, 0.4);
