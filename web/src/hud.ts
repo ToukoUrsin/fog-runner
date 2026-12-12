@@ -15,6 +15,11 @@ const MARGIN_CSS = 8;              // at least this many CSS px on a small scree
 export function hudScale(cssH: number) {
   return Math.max(1, MIN_TEXT_CSS * CANVAS_H / (cssH * HUD_SMALLEST));
 }
+// the pros' name tags' smallest size (canvas units) for a canvas shown cssH CSS px tall: atFull where that reads, else
+// enough for MIN_TEXT_CSS CSS px (a phone held sideways)
+export function tagMin(cssH: number, atFull: number) {
+  return Math.max(atFull, MIN_TEXT_CSS * CANVAS_H / cssH);
+}
 // the minimap's legend is drawn only on a screen tall enough to read it
 export function legendShown(cssH: number) { return cssH >= SHORT_CSS_H; }
 // the minimap (size canvas units across at full size, scaled by k) is drawn only when it is at least MINI_MIN_CSS

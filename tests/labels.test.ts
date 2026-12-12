@@ -2,7 +2,8 @@
 // and everything stays inside the screen by a margin.
 import { describe, it, expect } from 'vitest';
 import { Box, Screen, overlaps, placeYou, placeGoal, placeTags, placeArrowLabel, byPriority } from '../web/src/labels';
-import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, MIN_TEXT_CSS, HUD_SMALLEST, MINI_MIN_CSS } from '../web/src/hud';
+import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, tagMin, MIN_TEXT_CSS, HUD_SMALLEST, MINI_MIN_CSS } from '../web/src/hud';
+import { tagFont, TAG_MIN } from '../web/src/render';
 
 const SC: Screen = { w: 1920, h: 1080, margin: 12 };
 const H = 22, R = 10;   // text height, actor radius on screen
@@ -128,6 +129,15 @@ describe('the HUD on short screens', () => {
     expect(hudScale(390)).toBeGreaterThan(1);
     for (const h of [200, 300, 390, 500, 540, 720, 1080]) expect(cssText(h)).toBeGreaterThanOrEqual(MIN_TEXT_CSS - 1e-9);
     expect(cssText(390)).toBeCloseTo(MIN_TEXT_CSS);
+  });
+  it('the pros\' name tags are at least 12 CSS px on a phone held sideways, unchanged on the booth and a laptop', () => {
+    expect(tagMin(1080, TAG_MIN)).toBe(TAG_MIN);
+    expect(tagMin(720, TAG_MIN)).toBe(TAG_MIN);
+    expect(tagMin(390, TAG_MIN)).toBeGreaterThan(TAG_MIN);
+    for (const h of [200, 300, 390, 500, 540, 720, 1080]) {
+      for (const s of [0.02, 0.06, 0.1]) expect(tagFont(s, tagMin(h, TAG_MIN)) * h / 1080).toBeGreaterThanOrEqual(MIN_TEXT_CSS - 1e-9);
+    }
+    expect(tagMin(390, TAG_MIN) * 390 / 1080).toBeCloseTo(MIN_TEXT_CSS);
   });
   it('the minimap drops its legend on a short screen and is at least 110 CSS px or hidden', () => {
     expect(legendShown(1080)).toBe(true);

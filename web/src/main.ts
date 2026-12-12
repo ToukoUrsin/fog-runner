@@ -1,6 +1,6 @@
 import { LevelData, EventData, Run, Walk, FPS, RC, MAPN, GOALR, UNSEEN_BONUS, NEAR_POINTS, downhill, wayPath, danger, alertLevel } from './engine';
-import { W, H, COL, FONT, Cam, Box, Project, EdgeArrow, Warning, drawMap, drawWorld, drawBump, drawClose, drawSlabOverlay, drawGoalArrow, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnTagSize } from './render';
-import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, HUD_SMALLEST } from './hud';
+import { W, H, COL, FONT, Cam, Box, Project, EdgeArrow, Warning, drawMap, drawWorld, drawBump, drawClose, drawSlabOverlay, drawGoalArrow, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnTagSize, setTagMin, TAG_MIN } from './render';
+import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, tagMin, HUD_SMALLEST } from './hud';
 import { Slab, createSlab, PUCK_H } from './slab';
 import { fairTilt, lookAhead, sightCircles, FAIR_TILT_MIN } from './slabgeo';
 import { sfx, unlock, startDrone, stopDrone } from './audio';
@@ -958,6 +958,7 @@ function fit() {
   hudLegend = legendShown(H * sc);
   hudMini = minimapShown(H * sc, MINI.size, hudK);
   setEdgeMargin(edgeMargin(W * sc, W));
+  setTagMin(tagMin(H * sc, TAG_MIN));
 }
 window.addEventListener('resize', fit); fit();
 

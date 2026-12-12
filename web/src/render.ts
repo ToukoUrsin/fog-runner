@@ -21,10 +21,13 @@ export function setEdgeMargin(m: number) { screen.margin = m; }
 // the words of the last drawn frame, for the test build's checks
 let drawnWords: Placed[] = [];
 export function drawnLabels() { return drawnWords.map(p => ({ s: p.s, box: p.box })); }
-// the pros' name tags (canvas units): larger as the camera zooms in, never under TAG_MIN, which is 14 CSS px on a
-// 1280x720 screen and grows with the screen (21 px on the 1080p booth)
+// the pros' name tags (canvas units): larger as the camera zooms in, never under the smallest size main.ts sets from
+// the window (hud.ts tagMin()): TAG_MIN, which is 14 CSS px on a 1280x720 screen and grows with the screen (21 px on
+// the 1080p booth), or more on a short screen so a tag is never under 12 CSS px (a phone held sideways)
 export const TAG_MIN = 21;
-export function tagFont(s: number) { return Math.max(TAG_MIN, 22 * s / 0.135); }
+let tagSmallest = TAG_MIN;
+export function setTagMin(m: number) { tagSmallest = m; }
+export function tagFont(s: number, smallest = tagSmallest) { return Math.max(smallest, 22 * s / 0.135); }
 let drawnTagFont = 0;
 export function drawnTagSize() { return drawnTagFont; }
 

@@ -1060,7 +1060,8 @@ test.describe('phone landscape', () => {
 
 // Words over the map in the first seconds of every daily level: sampled every 0.5 s through the intro card and the
 // first 5 s of play (nobody steering), on the booth screen, a 1280x720 laptop and a phone held sideways. No two words'
-// boxes intersect, and in play none sits on a HUD panel or the minimap. At 1280x720 the name tags are at least 14 CSS px.
+// boxes intersect, and in play none sits on a HUD panel or the minimap. The name tags are at least 14 CSS px at
+// 1280x720 (and in step with the screen above it) and at least 12 CSS px on the phone.
 for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
   test.describe(`labels in the first seconds at ${width}x${height}`, () => {
     test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
@@ -1102,7 +1103,7 @@ for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
             if (i < j) expect(overlap(a.box, b.box), `${at}: "${a.s}" and "${b.s}" overlap`).toBe(false);
           }));
           if (s.state === 'play') for (const w of s.words) for (const b of s.hud) expect(overlap(w.box, b), `${at}: "${w.s}" on the HUD`).toBe(false);
-          if (width >= 1280) expect(s.tagPx, `${at}: name tags in CSS px`).toBeGreaterThanOrEqual(14 * width / 1280 - 0.01);
+          expect(s.tagPx, `${at}: name tags in CSS px`).toBeGreaterThanOrEqual(width >= 1280 ? 14 * width / 1280 - 0.01 : 12 - 0.05);
         }
         samples += frames.length;
         await page.evaluate(() => { const f = (window as any).__fog; f.manual(false); });
