@@ -46,16 +46,18 @@ function dotsAt(actors: Run['enemies'], t: number): LiveDot[] {
   return out;
 }
 
-// the game's side: at most one message every LIVE_EVERY_MS; current() is only asked when one is due. No run playing
-// is said once, then nothing until the next run.
+// the game's side: at most one message every LIVE_EVERY_MS; current() is only asked when one is due. The schedule
+// keeps its own beat, so frames that land a little early (99.9 ms on a 60 Hz screen) still give ten a second. No run
+// playing is said once, then nothing until the next run.
 export interface Post { postMessage(m: LiveMessage): void }
 export class LiveSender {
   private lastAt = -Infinity;
   private wasLive = false;
   constructor(private out: Post | null) {}
   tick(now: number, current: () => LiveRun | null) {
-    if (!this.out || now - this.lastAt < LIVE_EVERY_MS) return;
-    this.lastAt = now;
+    const since = now - this.lastAt;
+    if (!this.out || since < LIVE_EVERY_MS) return;
+    this.lastAt = since < 2 * LIVE_EVERY_MS ? this.lastAt + LIVE_EVERY_MS : now;
     const run = current();
     if (!run && !this.wasLive) return;
     this.wasLive = !!run;
