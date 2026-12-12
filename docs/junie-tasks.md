@@ -225,3 +225,30 @@ Part B (pipeline/, scripts/, level stats):
 7. A real chase on every shipped level. publish.py ships only levels where stats.hold.rate <= 0.10 and the casual bot's close_median <= 300 units, keeping the three tiers by the casual rate. The featured level stays Loki's moment (same game, same start where Loki stood, same caught time); you may move its goal to another point Loki's team could have reached (a tower, the base or a lane exit) and set its time limit so that its hold rate is <= 0.10 and its casual rate is between 0.25 and 0.45. Keep a proven unseen route for every shipped level and keep the route-replay check in rebot.py passing. Write the before/after hold rate, casual rate and close_median of every shipped level to docs/tension.txt.
 8. scripts/measure.py adds hold rate and close_median to numbers.json.
 Keep movement and sight rules as they are.
+
+
+## Task 24: the first minute of a stranger's run
+Two reviewers played the build after Task 23 and reported:
+- "Pressing two arrows at once (a diagonal) on a result screen dismisses the result and also starts the next intro's countdown ('GO IN 2'). The level-3 intro's press-to-start gate is skipped."
+- "The level 1 countdown says 'GO IN 2 · or press an arrow key', but the README says presses during the countdown do nothing."
+- "In the first seconds of level 1, name labels overlap at 844x390 ('YOU' on top of 'Vulcan', 'Tactical (real)' running into Vulcan's dot)."
+- "Today's level 1 was cleared in about 9 s with 'Closest call: 600 units', 0 close calls: no tension. Level 2 (Zven, 21:50) caught me 1-2 s after the start in both runs, because the start sits at Eyla's sight rim."
+- "The result screen has about 12 lines, which nobody in a line reads."
+- "A non-fan won't know who Loki is or why 29:29 matters."
+- "The hosted board lost my signed run within minutes (the server restarted)."
+- "In the flat view the light moves about 33 px a second at 1280x720, which reads as sluggish."
+
+Part A (web/, server/):
+1. One press, one screen. A chord (two arrows pressed together, or any presses within 150 ms) counts as one press, on the screen that was showing when the first of them came. No press can both leave a result and start the next intro; the intro still waits for its own new press. Playwright test with a diagonal pressed on a result screen.
+2. The countdown says only what it does: "GO IN 3/2/1", no "or press an arrow key" (presses during the countdown do nothing).
+3. No overlapping labels at the start of any shipped daily level at 1920x1080, 1280x720 and 844x390, including YOU and "(real)" tags. Extend the existing label test to every level in today's pool and the next 7 days.
+4. A result you read in one second. The result screen leads with one big verdict line and the score. On the featured level a win says "You made it. Loki didn't." The lesson stays as one line. "What really happened" shows at most 3 lines; the rest stays in the level file. Keep the legend, the route lines and the framing tests passing.
+5. Who Loki is. The featured level's intro adds one line of at most 12 words saying who the player is, from the level file (e.g. "Loki, Cloud9 Kia's jungler, caught by four at 29:29"); add the role to the level file in publish.py if it is not there, from the GRID data the pipeline already reads, or leave the role out if the data has none.
+6. A signed run survives a server restart. The game keeps each run it signed today (with its inputs) in localStorage. When the game or /board loads and the server's board lacks one of them, the game posts it again; the server replays it as it does any run and stores it once by run id. Add a server test (restart, re-post, one row) and a Playwright test.
+7. The flat view's play camera shows the same area as the slab view's play camera, so the light moves the same distance on screen in both views. Keep the flat-view tests passing.
+
+Part B (pipeline/, scripts/, level stats):
+8. No catch before the fan can act. Add to rebot.py, for every level, the share of the casual bot's runs caught in the first 3 s of play (stats.casual.early) and the start margin (the smallest distance from the start point to any enemy player's or tower's sight edge over the first 2 s, standing still). publish.py --chase ships only levels with early <= 0.05 and a start margin of at least 150 units.
+9. Openers with a near miss. Level 1 must have a real near miss: proven route arrival <= 20 s (was 14 s), casual rate >= 0.5, the route passing within 400 units of a sight edge in its first 8 s, and casual close_median <= 350. Keep at least 6 openers; if fewer pass, relax arrival first (up to 24 s), never the near miss. Update web/src/daily.ts, its tests and the README's numbers to match.
+10. docs/tension.txt adds early and start margin. scripts/measure.py adds the median and maximum early rate and the minimum start margin to numbers.json.
+Keep movement and sight rules as they are.
