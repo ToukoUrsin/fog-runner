@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { Walk } from '../web/src/engine.ts';
 import { replay, isInput } from '../web/src/record.ts';
 import { LEVELS_PER_RUN, pickLevels, today } from '../web/src/daily.ts';
-import { bestPerInitials } from '../web/src/rows.ts';
+import { topRuns } from '../web/src/rows.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(process.env.WEB_ROOT || path.join(HERE, '..', 'web', 'dist'));
@@ -34,13 +34,12 @@ const PUSH_EVERY_MS = 30000;
 const mem = new Map();
 const scoreFile = day => path.join(DATA, `scores-${day}.json`);
 const isEntry = e => !!e && typeof e.initials === 'string' && Number.isInteger(e.score);
-const byScore = (a, b) => b.score - a.score;
 
 function readDay(day) {
   if (!DATA) return [];
   try {
     const s = JSON.parse(fs.readFileSync(scoreFile(day), 'utf8'));
-    return Array.isArray(s) ? s.filter(isEntry).sort(byScore) : [];
+    return Array.isArray(s) ? topRuns(s.filter(isEntry)) : [];
   } catch { return []; }
 }
 function load(day) {
@@ -57,12 +56,13 @@ function save(day, s) {
     fs.renameSync(tmp, scoreFile(day));
   } catch (e) { console.error('save', e.message); }
 }
-// every run is kept on disk; the board lists each initials once, at its best score (rows.ts, as the game does)
+// every run is its own row, ties by the earlier run (rows.ts, as the game lists them); two runs with the same initials
+// are two rows
 function boardNow() {
   const day = today();
-  return { day, scores: bestPerInitials(load(day)).slice(0, BOARD_SIZE).map(({ initials, score, at }) => ({ initials, score, at })) };
+  return { day, scores: load(day).slice(0, BOARD_SIZE).map(({ initials, score, at }) => ({ initials, score, at })) };
 }
-const rankOf = (rows, initials) => bestPerInitials(rows).findIndex(e => e.initials === initials) + 1;
+const rankOf = (rows, row) => rows.indexOf(row) + 1;
 
 // ---------- runs: { initials, levels: today's three ids, inputs: one record.ts string per level, id? } ----------
 const isList = (v, ok) => Array.isArray(v) && v.length === LEVELS_PER_RUN && v.every(ok);
@@ -103,12 +103,12 @@ function replayedScore(run, day) {
 function storeRun(day, run, score) {
   const kept = load(day);
   const seen = run.id && kept.find(e => e.run === run.id);
-  if (seen) return { ok: true, rank: rankOf(kept, seen.initials), score: seen.score };
+  if (seen) return { ok: true, rank: rankOf(kept, seen), score: seen.score };
   const row = { initials: run.initials, score, at: Date.now(), ...(run.id ? { run: run.id } : {}) };
-  const s = [...kept, row].sort(byScore);
+  const s = topRuns([...kept, row]);
   save(day, s.slice(0, KEPT_PER_DAY));
   pushToWatchers();
-  return { ok: true, rank: rankOf(s, row.initials), score };
+  return { ok: true, rank: rankOf(s, row), score };
 }
 
 // ---------- live board: Server-Sent Events, the list on connect, on each new score and every PUSH_EVERY_MS ----------

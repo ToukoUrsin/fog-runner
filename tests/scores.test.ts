@@ -77,16 +77,30 @@ describe('the board after signing', () => {
     const server = [{ initials: 'AAA', score: 900 }, { initials: 'ZZZ', score: 700, at: 5 }];
     expect(S.mergeSigned(server, row)).toBe(server);
   });
-  it('lists each initials once, at its best score', () => {
-    const list = [{ initials: 'ZZZ', score: 2472 }, { initials: 'AAA', score: 900 }];
-    expect(S.withRow(list, { initials: 'ZZZ', score: 2450 })).toEqual(list);
-    expect(S.withRow(list, { initials: 'AAA', score: 3000 }).map(e => [e.initials, e.score])).toEqual([['AAA', 3000], ['ZZZ', 2472]]);
+  // Task 23: two fans with the same initials (or the default AAA) never overwrite each other
+  it('keeps every run as its own row, the same initials too', () => {
+    const list = [{ initials: 'ZZZ', score: 2472, at: 1 }, { initials: 'AAA', score: 900, at: 2 }];
+    expect(S.withRow(list, { initials: 'ZZZ', score: 2450, at: 3 }).map(e => [e.initials, e.score])).toEqual([['ZZZ', 2472], ['ZZZ', 2450], ['AAA', 900]]);
+    expect(S.withRow(list, { initials: 'AAA', score: 3000, at: 3 }).map(e => [e.initials, e.score])).toEqual([['AAA', 3000], ['ZZZ', 2472], ['AAA', 900]]);
   });
-  it('an offline board lists each initials once too', async () => {
-    store.set(LAST_SEEN, JSON.stringify({ day: today(), at: 1000, scores: [{ initials: 'ZZZ', score: 2472 }] }));
+  it('lists a tie with the earlier run first', () => {
+    const later = { initials: 'AAA', score: 500, at: 9000 };
+    const list = S.withRow([{ initials: 'BBB', score: 500, at: 100 }, { initials: 'CCC', score: 500, at: 5000 }], later);
+    expect(list.map(e => e.initials)).toEqual(['BBB', 'CCC', 'AAA']);
+    expect(S.rankOf(list, later)).toBe(3);
+  });
+  it("an earlier run with the same initials and score on the server's board is not the signed one", () => {
+    const signed = { initials: 'AAA', score: 700, at: 10 * 60000 };
+    const server = [{ initials: 'AAA', score: 700, at: 60000 }];
+    expect(S.mergeSigned(server, signed)).toHaveLength(2);
+    const listed = [...server, { initials: 'AAA', score: 700, at: 10 * 60000 + 800 }];   // stored 0.8 s after signing
+    expect(S.mergeSigned(listed, signed)).toBe(listed);
+  });
+  it('an offline board keeps every run too', async () => {
+    store.set(LAST_SEEN, JSON.stringify({ day: today(), at: 1000, scores: [{ initials: 'ZZZ', score: 2472, at: 500 }] }));
     store.set(localKey(), JSON.stringify([{ initials: 'ZZZ', score: 2450, at: 2000 }, { initials: 'ZZZ', score: 2600, at: 3000 }]));
     serverGone();
-    expect((await S.loadBoard()).scores).toEqual([{ initials: 'ZZZ', score: 2600, at: 3000 }]);
+    expect((await S.loadBoard()).scores.map(e => e.score)).toEqual([2600, 2472, 2450]);
   });
   it("keeps the row on a server board that does not list it yet, or on an empty answer", () => {
     expect(S.mergeSigned([{ initials: 'AAA', score: 900 }], row).map(e => e.initials)).toEqual(['AAA', 'ZZZ']);

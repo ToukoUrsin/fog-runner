@@ -347,7 +347,8 @@ describe('replayed scores', () => {
   });
 });
 
-// the reviewer's case: the game listed 1. ZZZ 2472, 2. ZZZ 2450 while /board listed ZZZ once
+// Task 23, the reviewer's case: "my ZZZ run was replaced by another tester's ZZZ". Every run is its own row, top 10
+// by score, ties by the earlier run, in the game and on the server alike.
 describe('one board: the server and the game list the same rows', () => {
   const dataDir = tempDir('onerow');
   let s: Server;
@@ -358,28 +359,49 @@ describe('one board: the server and the game list the same rows', () => {
     S = await import('../web/src/scores.ts');
   });
   afterAll(() => { vi.unstubAllGlobals(); return s.stop(); });
-  const runs = [['ZZZ', 100], ['AAA', 50], ['ZZZ', 90], ['BBB', 120], ['AAA', 60], ['ZZZ', 100]] as const;
+  const runs = [['ZZZ', 100], ['AAA', 50], ['ZZZ', 90], ['BBB', 120], ['AAA', 60], ['ZZZ', 100], ['AAA', 50]] as const;
 
-  it('each signed row merges into the game board as the server merges it: one row per initials, the best score', async () => {
+  it('each signed row merges into the game board as the server merges it: one row per run', async () => {
     let game: Entry[] = [];
     for (const [initials, frames] of runs) {
       expect((await post(s, walked(initials, frames))).status).toBe(200);
-      const row = { initials, score: pts(frames) };
+      const server = (await board(s)).scores as (Entry & { at: number })[];
+      // as main.ts signs it, on the booth's clock: here the server's (pinned by clock.cjs), half a second before it stored the run
+      const row = { initials, score: pts(frames), at: Math.max(...server.map(e => e.at)) - 500 };
       game = S.withRow(game, row);
-      const server = plain((await board(s)).scores);
-      expect(game).toEqual(server);
-      expect(plain(S.mergeSigned(server, row))).toEqual(server);
+      expect(plain(game)).toEqual(plain(server));
+      expect(S.mergeSigned(server, row), 'the server lists the signed run: it is not added twice').toBe(server);
     }
-    expect(game).toEqual([{ initials: 'BBB', score: pts(120) }, { initials: 'ZZZ', score: pts(100) }, { initials: 'AAA', score: pts(60) }]);
+    const best = [['BBB', 120], ['ZZZ', 100], ['ZZZ', 100], ['ZZZ', 90], ['AAA', 60], ['AAA', 50], ['AAA', 50]] as const;
+    expect(plain(game)).toEqual(best.map(([initials, f]) => ({ initials, score: pts(f) })));
+  });
+
+  it('lists a tie with the earlier run first', async () => {
+    const zzz = (await board(s)).scores.filter(e => e.score === pts(100)) as (Entry & { at: number })[];
+    expect(zzz).toHaveLength(2);
+    expect(zzz[0].at).toBeLessThanOrEqual(zzz[1].at);
   });
 
   it('keeps every run on disk', () => {
     expect(stored(dataDir)).toHaveLength(runs.length);
   });
 
-  it("a repeat run that is not the initials' best reports the rank of their best row", async () => {
+  it('reports the rank of the run itself, a lower run with the same initials too', async () => {
     const r = JSON.parse((await post(s, walked('ZZZ', 10))).body);
-    expect(r).toEqual({ ok: true, rank: 2, score: pts(10) });
+    expect(r).toEqual({ ok: true, rank: runs.length + 1, score: pts(10) });
+  });
+
+  it('a tie ranks below the earlier run with the same score', async () => {
+    const r = JSON.parse((await post(s, walked('CCC', 100))).body);
+    expect(r).toEqual({ ok: true, rank: 4, score: pts(100) });
+  });
+
+  it('shows the top 10 by score', async () => {
+    for (const [initials, frames] of [['DDD', 5], ['EEE', 4]] as const) expect((await post(s, walked(initials, frames))).status).toBe(200);
+    const b = (await board(s)).scores;
+    expect(b).toHaveLength(10);
+    expect(b.map(e => e.score)).toEqual([...b.map(e => e.score)].sort((x, y) => y - x));
+    expect(stored(dataDir)).toHaveLength(runs.length + 4);
   });
 });
 

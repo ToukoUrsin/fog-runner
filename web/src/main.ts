@@ -11,7 +11,7 @@ import { LEVELS_PER_RUN, pickLevels as pickDaily, today, DailyEntry } from './da
 import { Recorder } from './record';
 import { Bump, nextBump } from './bump';
 import { Route, replayRoute } from './route';
-import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, mergeSigned } from './scores';
+import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, mergeSigned, rankOf } from './scores';
 import { cacheForOffline } from './offline';
 import { lesson, clockAt } from './lesson';
 import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
@@ -173,9 +173,9 @@ async function fetchBoard() {
 }
 // the signed row shows at once; the server's board, when it answers, is merged around it
 async function submitScore(ini: string, score: number) {
-  const row: Entry = { initials: ini, score };
+  const row: Entry = { initials: ini, score, at: Date.now() };
   showBoard(withRow(board, row), row);
-  await signRun({ initials: ini, levels: session!.ids, inputs: session!.inputs }, score);
+  await signRun({ initials: ini, levels: session!.ids, inputs: session!.inputs }, row);
   const b = await loadBoard();
   boardOffline = b.offline;
   if (state === 'board') showBoard(mergeSigned(b.scores, row), row);
@@ -183,7 +183,7 @@ async function submitScore(ini: string, score: number) {
 }
 function showBoard(list: Entry[], row: Entry) {
   board = list;
-  lastRank = list.findIndex(b => b.initials === row.initials) + 1;   // one row per initials (rows.ts)
+  lastRank = rankOf(list, row);   // one row per run (rows.ts)
 }
 
 // the service worker keeps the game and today's level files; the test build starts it only when a test asks (offline)
