@@ -170,6 +170,7 @@ test.describe('operator keys', () => {
     await page.waitForTimeout(1100);            // longer than the double-press window
     expect((await st(page)).state).toBe('intro');
     await page.waitForFunction(() => (window as any).__fog.state().stateT > 0.7);
+    await page.waitForTimeout(APART_MS);
     await tap(page);
     await waitState(page, 'play');
     await operatorCombo(page);
@@ -230,6 +231,7 @@ test.describe('the route that existed', () => {
     await tap(page);
     await waitState(page, 'intro');
     await page.waitForFunction(() => (window as any).__fog.state().stateT > 0.7);
+    await page.waitForTimeout(APART_MS);
     await tap(page);
     await waitState(page, 'play');
     expect((await st(page)).route).toBe('');
@@ -254,6 +256,7 @@ async function playToResult(page: Page) {
   await tap(page);
   await waitState(page, 'intro');
   await page.waitForFunction(() => (window as any).__fog.state().stateT > 0.7);
+  await page.waitForTimeout(APART_MS);   // at 10x 0.7 s is 70 ms: inside the chord of the press that opened the intro
   await tap(page);
   await waitState(page, 'play');
   const keys = ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'];
@@ -278,6 +281,12 @@ for (const [width, height] of [[1366, 768], [1280, 720]]) {
       const r = await page.evaluate(() => (window as any).__fog.result());
       expect(r.lines.length).toBeGreaterThan(3);
       for (const l of r.lines) expect(l, 'no ellipsis').not.toContain('\u2026');
+      // Task 24: read in one second: the verdict, then the score; at most 3 lines of what really happened
+      expect(r.lines[0], 'the verdict leads').toMatch(/^(YOU MADE IT|You made it\. .+ didn't\.|SEEN BY .+|TIME'S UP)$/);
+      expect(r.lines[1], 'then the score').toMatch(/^\+\d+ POINTS/);
+      const real = r.lines.indexOf('WHAT REALLY HAPPENED');
+      expect(real, 'what really happened is shown').toBeGreaterThan(1);
+      expect(r.lines.length - real - 1, 'at most 3 lines of it').toBeLessThanOrEqual(3);
       const near = await page.evaluate(() => { const run = (window as any).__fog.run(); return { moved: run.moved, n: run.nearMisses.length }; });
       if (near.moved) expect(r.lines.some((l: string) => l.startsWith(`Close calls: ${near.n}`)), 'close calls listed').toBe(true);
       const [x0, y0, x1, y1] = r.box;

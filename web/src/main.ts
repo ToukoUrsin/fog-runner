@@ -1,4 +1,4 @@
-import { LevelData, EventData, Run, Walk, FPS, RC, MAPN, GOALR, UNSEEN_BONUS, NEAR_POINTS, downhill, wayPath, danger, alertLevel } from './engine';
+import { LevelData, EventData, Run, Walk, FPS, RC, MAPN, GOALR, NEAR_POINTS, downhill, wayPath, danger, alertLevel } from './engine';
 import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, drawMap, drawWorld, drawBump, drawClose, drawSlabOverlay, drawGoalArrow, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN } from './render';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, tagMin, HUD_SMALLEST } from './hud';
 import { Slab, createSlab, PUCK_H } from './slab';
@@ -554,6 +554,7 @@ const STILL_S = 10;           // "Still playing?" counts down this long, then ba
 const PROMPT_H = 100;         // room for the prompt, or the two lines that ask
 const LESSON_MIN = 24;
 const EVENT_SIZE = 24, EVENT_LEAD = 32, EVENT_GAP = 6;
+const TIMELINE_LINES = 3;     // "What really happened": at most this many lines (the rest stays in the level file)
 const FREE_GAP = 32, FIT_PAD = 350, FIT_MIN = 2000;
 
 function showResult(r: Run) {
@@ -578,10 +579,11 @@ function layoutResult(r: Run, route: Route | null): ResultView {
     parts.forEach((s, i) => { y += lead; lines.push({ s, x: x + (i ? indent : 0), y, size, color, weight }); });
   const add = (s: string, size: number, color: string, weight = 700, lead = Math.round(size * 1.4)) =>
     put(wrapText(g, s, TEXT_W, size, weight), size, color, weight, lead);
-  const [head, sub] = verdict(r);
-  add(head, fitSize(g, head, TEXT_W, 60, 800), r.outcome!.kind === 'reached' ? COL.goal : COL.gold, 800, 64);
-  add(sub, 30, COL.text, 600);
-  add(pointsLine(r), 28, COL.gold);
+  // read in one second: the verdict and the score, big; then the close calls, the green route, one lesson line, the
+  // legend and at most 3 lines of the real game
+  const head = verdict(r);
+  add(head, fitSize(g, head, TEXT_W, 72, 800), r.outcome!.kind === 'reached' ? COL.goal : COL.gold, 800, 76);
+  add(scoreLine(r), 52, COL.gold, 800, 64);
   if (r.moved) add(closeCallsLine(r), 28, COL.goal);
   if (shownRoute) add(shownRoute.label, 28, COL.goal);
   const teach = lesson(r, route);
@@ -593,35 +595,32 @@ function layoutResult(r: Run, route: Route | null): ResultView {
   const promptY = y + 50;
   y += PROMPT_H;
   add('WHAT REALLY HAPPENED', 24, COL.goal, 800, 40);
-  for (const it of timeline(r.L, PANEL_MAX_Y - PANEL_PAD - y)) { put(it.parts, EVENT_SIZE, it.color, 600, EVENT_LEAD, it.indent); y += EVENT_GAP; }
+  for (const it of timeline(r.L, PANEL_MAX_Y - PANEL_PAD - y, TIMELINE_LINES)) { put(it.parts, EVENT_SIZE, it.color, 600, EVENT_LEAD, it.indent); y += EVENT_GAP; }
   return { box: [PANEL_X, PANEL_Y, PANEL_X + PANEL_W, y + PANEL_PAD], lines, promptY };
 }
-function verdict(r: Run): [string, string] {
-  const L = r.L, o = r.outcome!;
-  const fanDeath = L.events.find(e => e.kind === 'death' && e.text.startsWith(L.fan + ' '));
-  const real = fanDeath ? ` The real ${L.fan} was caught at ${fanDeath.clock}.` : '';
-  if (o.kind === 'reached') return ['YOU MADE IT', fanDeath ? `${L.fan} didn't make it: caught at ${fanDeath.clock}.` : `You got there in ${o.t.toFixed(1)} s.`];
-  if (o.kind === 'caught') return [`SEEN BY ${o.by.toUpperCase()}`, `You were seen at ${clockAt(L, o.t)}.` + real];
-  return ["TIME'S UP", real.trim() || 'The clock ran out before you got there.'];
+// one line; the featured level's win sets the fan against the real moment ("You made it. Loki didn't.")
+function verdict(r: Run) {
+  const o = r.outcome!;
+  if (o.kind === 'reached') return r.L.id === featured ? `You made it. ${r.L.fan} didn't.` : 'YOU MADE IT';
+  return o.kind === 'caught' ? `SEEN BY ${o.by.toUpperCase()}` : "TIME'S UP";
 }
-// what the points are for (near misses on their own line, closeCallsLine)
-function pointsLine(r: Run) {
-  if (!r.moved) return '+0 points: the light never moved';
-  const n = r.outcomePoints(r.outcome!);
-  const kind = r.outcome!.kind;
-  if (kind === 'reached') return `+${n} points for the goal and the time left`;
-  return kind === 'caught' ? `+${n} points: half the distance, as you were seen` : `+${n} points for the distance, plus ${UNSEEN_BONUS} unseen`;
+// the level's score, close calls included (closeCallsLine says how many)
+function scoreLine(r: Run) {
+  return r.moved ? `+${r.score()} POINTS` : '+0 POINTS: the light never moved';
 }
 function closeCallsLine(r: Run) {
   const n = r.nearMisses.length;
   return `Close calls: ${n}` + (n ? `   +${n * NEAR_POINTS} points` : '');
 }
-// the latest events that fit the room left, in order, and the game's end last; a long one wraps under its text
-function timeline(L: LevelData, room: number) {
+// the latest events that fit the room left and maxLines lines, in order, and the game's end last; a long one wraps
+// under its text
+function timeline(L: LevelData, room: number, maxLines: number) {
   const items = L.events.filter(e => e.t <= L.dur + 45).map(e => timelineItem(`${e.clock}  `, short(eventText(e)), eventColor(e)));
   const kept = [timelineItem('', `${L.winner} won the game at ${L.game_end}.`, COL.text)];
-  let h = itemHeight(kept[0]);
-  for (let i = items.length - 1; i >= 0 && h + itemHeight(items[i]) <= room; i--) { kept.unshift(items[i]); h += itemHeight(items[i]); }
+  let h = itemHeight(kept[0]), n = kept[0].parts.length;
+  for (let i = items.length - 1; i >= 0 && h + itemHeight(items[i]) <= room && n + items[i].parts.length <= maxLines; i--) {
+    kept.unshift(items[i]); h += itemHeight(items[i]); n += items[i].parts.length;
+  }
   return kept;
 }
 function timelineItem(clock: string, s: string, color: string) {
