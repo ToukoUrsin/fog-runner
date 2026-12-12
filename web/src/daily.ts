@@ -18,6 +18,8 @@ export const QUICK_ARRIVAL_S = 20;
 export const QUICK_ARRIVAL_MAX_S = 24;
 export const QUICK_CASUAL = 0.5;
 export const OPENERS_MIN = 6;
+// the fewest openers a shipped index may have: below OPENERS_MIN the near miss still holds, level 1 just repeats sooner
+export const OPENERS_FLOOR = 3;
 // and it has a real near miss, never relaxed: its proven route passes within NEAR_GAP of a sight edge in its first
 // 8 s, and the casual bot's wins pass within NEAR_CLOSE of one
 export const NEAR_GAP = 400;

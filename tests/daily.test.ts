@@ -5,7 +5,7 @@ import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  pickLevels, isQuick, isOpener, openerArrival, QUICK_ARRIVAL_S, QUICK_ARRIVAL_MAX_S, QUICK_CASUAL, OPENERS_MIN, NEAR_GAP, NEAR_CLOSE,
+  pickLevels, isQuick, isOpener, openerArrival, QUICK_ARRIVAL_S, QUICK_ARRIVAL_MAX_S, QUICK_CASUAL, OPENERS_MIN, OPENERS_FLOOR, NEAR_GAP, NEAR_CLOSE,
   DailyEntry,
 } from '../web/src/daily';
 
@@ -148,12 +148,12 @@ describe('the daily pick on the shipped index', () => {
     expect(ix.levels.some(l => l.arrival !== undefined), 'index.json has no arrival field: cd pipeline && python3 publish.py --index').toBe(true);
     expectQuickFirstLevels(ix.levels, ix.featured, days('2026-12-11', 60));
   });
-  if (hasIndex) it('every first level of 60 days meets all limits, the near miss included, from at least six openers', () => {
+  if (hasIndex) it('every first level of 60 days meets all limits, the near miss included, from at least OPENERS_FLOOR openers', () => {
     const ix = JSON.parse(fs.readFileSync(path.join(DATA, 'index.json'), 'utf8')) as { levels: DailyEntry[]; featured: string | null };
     expect(ix.levels.some(l => l.close_median !== undefined), 'index.json has no close_median field: cd pipeline && python3 rebot.py && python3 publish.py --chase').toBe(true);
     const limit = openerArrival(ix.levels);
     expect(limit).toBeLessThanOrEqual(QUICK_ARRIVAL_MAX_S);
-    expect(ix.levels.filter(l => l.tier === 1 && isOpener(l, limit)).length).toBeGreaterThanOrEqual(OPENERS_MIN);
+    expect(ix.levels.filter(l => l.tier === 1 && isOpener(l, limit)).length).toBeGreaterThanOrEqual(OPENERS_FLOOR);
     const byId = new Map(ix.levels.map(l => [l.id, l]));
     for (const d of days('2026-12-11', 60)) {
       const l = byId.get(pickLevels(ix.levels, ix.featured, d)[0])!;
