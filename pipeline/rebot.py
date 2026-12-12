@@ -39,9 +39,9 @@ def level_of(L):
     A &= ~np.isnan(E[..., 0])
     E = np.nan_to_num(E, nan=-1e5)
     ew = [w for w in L['towers'] if w['team'] == 'enemy']
-    Tw = np.array([(w['x'], w['y']) for w in ew] or [(-1e5, -1e5)], float)
-    Tf = np.array([np.inf if w['falls'] is None else w['falls'] for w in ew] or [np.inf], float)
-    return dict(times=times, E=E, A=A, Tw=Tw, Tf=Tf, goal=L['goal'], start=L['start'])
+    tw = np.array([(w['x'], w['y']) for w in ew] or [(-1e5, -1e5)], float)
+    tf = np.array([np.inf if w['falls'] is None else w['falls'] for w in ew] or [np.inf], float)
+    return dict(times=times, E=E, A=A, Tw=tw, Tf=tf, goal=L['goal'], start=L['start'])
 
 def route_ok(L, lv):
     """The shipped route, held as arrows through lib.move frame by frame, goes exactly where it was planned (it never
