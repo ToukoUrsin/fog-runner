@@ -56,7 +56,8 @@ Twenty-four of the jobs were done by Junie, JetBrains' coding agent, through the
 - danger shown one second ahead, and no press carried from one screen to the next (Tasks 21, 23, 24);
 - a result read in one second, runs that survive a server restart, and no level that catches before the fan can act (Task 24);
 - a real chase on every level: the hold player and the tension gate (Task 23);
-- the Python/TypeScript parity test that replays every shipped route in the game engine; it found arrival counted 5-21 frames late (Task 4).
+- the Python/TypeScript parity test that replays every shipped route in the game engine; it found arrival counted 5-21 frames late (Task 4);
+- Qodana's Python inspections (Community linter, recommended profile) run on `pipeline/` and `scripts/` with zero problems allowed (`scripts/qodana.sh`, fail threshold 0): of the 237 problems in `docs/qodana-before.txt`, all 56 that were not about naming were fixed, and so was every naming one that was not a single capital letter. PyPep8Naming is excluded only in the seven pipeline files whose maths uses single capitals (P positions, E enemy tracks, L a level), so the formulas still read like the maths; `pipeline/tests/test_names.py` fails on any other non-lowercase name (Task 25).
 
 `AI_SHOWCASE.md` lists every task, what it found and what failed; the logs are in `docs/junie-logs/`.
 
