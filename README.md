@@ -12,7 +12,7 @@ No press carries over from one screen to the next. After a result, the next leve
 
 ## The featured level
 
-100 Thieves vs Cloud9 Kia, game 5, LTA North Split 3, 5 September 2025. At 28:31 you stand where Loki stood. At 29:29 Quid, River, FBI and Eyla catch him; 100 Thieves end the game at 30:28. In Fog Runner you start where Loki stood at 28:31, with the other nine players moving as they really did, and you have 60 seconds to reach the south pit unseen. A route exists: the level search found one that arrives in 20.4 s. In 400 runs by a casual bot, 114 made it (28.5%).
+100 Thieves vs Cloud9 Kia, game 5, LTA North Split 3, 5 September 2025. At 28:31 you stand where Loki stood. At 29:29 Quid, River, FBI and Eyla catch him; 100 Thieves end the game at 30:28. In Fog Runner you start where Loki stood at 28:31, with the other nine players moving along their recorded paths, and you have 60 seconds to reach the south pit unseen. A route exists: the level search found one that arrives in 20.4 s. In 400 runs by a casual bot, 114 made it (28.5%).
 
 ## How the levels are made
 
