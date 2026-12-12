@@ -1457,6 +1457,31 @@ test.describe('phone landscape', () => {
   });
 });
 
+// Task 28.4: on the attract screen in the flat view the footer line ("Replaying: ...") never overlaps the board (the
+// map as drawn) nor today's best, and the map stays clear of today's best. The slab view's orbit is not checked here.
+for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
+  test.describe(`attract footer at ${width}x${height}`, () => {
+    test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+    test.use({ viewport: { width, height } });
+    const overlap = (a: number[], b: number[]) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+
+    test('the footer sits below the map, clear of today\'s best', async ({ page }) => {
+      await page.goto('/');
+      await waitState(page, 'attract', 30000);
+      await page.waitForFunction(() => (window as any).__fog.attract()?.footer, null, { timeout: 30000 });
+      const a = await page.evaluate(() => (window as any).__fog.attract());
+      test.skip(a.map === null, 'the slab view draws no flat map on attract');
+      const map = [a.map[0][0], a.map[1][1], a.map[1][0], a.map[0][1]];   // corners (0, 0) and (MAPN, MAPN) to a box
+      expect(map[3], 'the whole map on the screen').toBeLessThanOrEqual(1080);
+      expect(overlap(a.footer, map), 'the footer over the map').toBe(false);
+      if (a.best) {
+        expect(overlap(a.footer, a.best), "the footer over today's best").toBe(false);
+        expect(overlap(map, a.best), "the map under today's best").toBe(false);
+      }
+    });
+  });
+}
+
 // Words over the map in the first seconds of every daily level of today and the next 7 days (Task 24): sampled every
 // 0.5 s through the intro card and the first 5 s of play (nobody steering), on the booth screen, a 1280x720 laptop
 // and a phone held sideways. No two words' boxes intersect, YOU and the name tags sit on no other actor's dot nor on
@@ -1511,6 +1536,10 @@ for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
             if (d.s !== w.s) expect(overlap(w.box, d.box), `${at}: "${w.s}" on ${d.s}'s dot`).toBe(false);
           }
           if (s.state === 'play') for (const w of s.words) for (const b of s.hud) expect(overlap(w.box, b), `${at}: "${w.s}" on the HUD`).toBe(false);
+          // Task 28.4: the HUD never covers an enemy's dot: one under a HUD part is drawn again over it
+          if (s.state === 'play') for (const d of s.dots.filter((d: any) => d.enemy && s.hud.some((b: number[]) => overlap(d.box, b)))) {
+            expect(s.raised.some((r: any) => r.s === d.s), `${at}: ${d.s}'s dot under the HUD`).toBe(true);
+          }
           expect(s.tagPx, `${at}: name tags in CSS px`).toBeGreaterThanOrEqual(width >= 1280 ? 14 * width / 1280 - 0.01 : 12 - 0.05);
         }
         samples += frames.length;

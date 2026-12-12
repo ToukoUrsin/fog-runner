@@ -44,6 +44,10 @@ export function placeYou(lightX: number, lightY: number, y: number, w: number, h
 
 // an actor's dot (radius r on screen) as a box words keep off
 export const dotBox = (x: number, y: number, r: number): Box => [x - r, y - r, x + r, y + r];
+// the enemies' dots that any of `boxes` (the HUD's parts) covers, even in part
+export function dotsUnder(dots: { s: string; box: Box; enemy: boolean }[], boxes: Box[]): { s: string; box: Box }[] {
+  return dots.filter(d => d.enemy && boxes.some(b => overlaps(d.box, b))).map(d => ({ s: d.s, box: d.box }));
+}
 
 // the goal's name above its ring (top: the ring's top on screen), else below it (bottom), each moved inside the screen
 // if it must; nothing when the goal is off the screen or both spots are taken

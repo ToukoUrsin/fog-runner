@@ -1,5 +1,5 @@
 import { LevelData, Run, Walk, FPS, RC, MAPN, GOALR, downhill, wayPath, danger, alertLevel } from './engine';
-import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, RUNNER_Z, drawMap, drawWorld, drawBump, drawClose, drawSlabOverlay, drawGoalArrow, arrowFootprint, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN } from './render';
+import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, RUNNER_Z, drawMap, drawWorld, drawBump, drawClose, drawSlabOverlay, drawGoalArrow, arrowFootprint, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN, drawDotsOver, raisedDots } from './render';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, tagMin, resultScale, HUD_SMALLEST } from './hud';
 import { Placed, Tag, placeTags } from './labels';
 import { stackLines, lineBox } from './card';
@@ -546,7 +546,7 @@ function update(dt: number) {
   // camera (guide.ts): the intro frames the runner and the goal, then eases into the follow camera play keeps
   // (level 1 opens closer and eases out to the usual span, playSpan)
   if (state === 'intro') cam = introCam([run!.x, run!.y], run!.L.goal, introClock(), viewSpan(playSpan(session!.i, 0)), introFrame);
-  if (state === 'play') cam = blendCam(cam, followCam(run!.x, run!.y, viewSpan(playSpan(session!.i, run!.t)), !slab), 1 - Math.pow(0.02, dt));
+  if (state === 'play') cam = blendCam(cam, playCam(run!, viewSpan(playSpan(session!.i, run!.t))), 1 - Math.pow(0.02, dt));
   if (state === 'play' && slab) easeSlabCam(run!, dt);
 }
 // A fan who walked off mid-run: the run ends as an unsigned run ends ("Not signed", then attract). Play has its own
@@ -734,13 +734,27 @@ function drawSlab(c: Cam, tilt: number, yaw: number, r: Run, t: number, circles:
 const onSlab: Project = (x, y, z) => slab!.project(x, y, z);
 // how long a session takes, from the median measured by scripts/runlength.mjs (numbers.json, read at build time)
 const RUN_LINE = __RUN_MEDIAN_S__ === null ? '' : runLine(LEVELS_PER_RUN, __RUN_MEDIAN_S__);
-// until its replay level is in (the first frame, Task 27.4), attract is the map alone, flat in both views
+// until its replay level is in (the first frame, Task 27.4), attract is the map alone, flat in both views.
+// Task 28.4: the flat map ran under the footer ("Replaying: ..."); it is now framed whole in ATTRACT_MAP, above the
+// footer and left of today's best. The slab's orbit keeps its own, wider camera.
+const ATTRACT_MAP: Box = [W / 2 - 485, 30, W / 2 + 485, 1000];
+const ATTRACT_SLAB: Cam = { cx: MAPN / 2, cy: MAPN / 2, span: 15600 };
+const ATTRACT_FLAT: Cam = (() => {
+  const [, y0, , y1] = ATTRACT_MAP, span = MAPN * H / (y1 - y0);
+  return { cx: MAPN / 2, cy: MAPN / 2 + ((y0 + y1) / 2 - H / 2) * span / H, span };
+})();
+const BEST_PANEL: Box = [W - 420, 640, W - 40, 970];
+function attractFooter(r: Run | null): { s: string; box: Box } | null {
+  if (!r) return null;
+  const s = `Replaying: ${r.L.teams}, game ${r.L.game}, ${clockAt(r.L, r.t)}`;
+  g.font = `500 24px ${FONT.mono}`;
+  return { s, box: lineBox(W / 2, 1040, 24, g.measureText(s).width) };
+}
 function drawAttract() {
   const r = attractRun;
-  const c: Cam = { cx: 7500, cy: 7500, span: 15600 };
-  if (!r) drawMap(g, c, 0.95);
-  else if (slab) drawSlab(c, ATTRACT_TILT, stateT * ORBIT, r, r.t, true, null, stateT);
-  else { drawMap(g, c, 0.95); drawWorld(g, c, r, r.t, { circles: true, labels: false, fan: false }); }
+  if (!r) drawMap(g, ATTRACT_FLAT, 0.95);
+  else if (slab) drawSlab(ATTRACT_SLAB, ATTRACT_TILT, stateT * ORBIT, r, r.t, true, null, stateT);
+  else { drawMap(g, ATTRACT_FLAT, 0.95); drawWorld(g, ATTRACT_FLAT, r, r.t, { circles: true, labels: false, fan: false }); }
   vignette(g, 0);
   g.fillStyle = 'rgba(3,5,10,0.55)'; g.fillRect(0, 0, W, H);
   text(g, 'FOG RUNNER', W / 2, 330, 150, COL.text, 800, 'center');
@@ -749,9 +763,11 @@ function drawAttract() {
   g.globalAlpha = 0.75 + 0.25 * Math.sin(stateT * 5);   // always shown: it breathes, it never blinks off
   text(g, cue('PRESS ANY ARROW KEY', 'PRESS A OR ANY DIRECTION', 'TAP TO PLAY'), W / 2, 560, 46, COL.gold, 800, 'center');
   g.globalAlpha = 1;
-  if (r) text(g, `Replaying: ${r.L.teams}, game ${r.L.game}, ${clockAt(r.L, r.t)}`, W / 2, 1040, 24, COL.faint, 500, 'center', FONT.mono);
+  const foot = attractFooter(r);
+  if (foot) text(g, foot.s, W / 2, 1040, 24, COL.faint, 500, 'center', FONT.mono);
   if (board.length) {
-    panel(g, W - 420, 640, 380, 330);
+    const [px0, py0, px1, py1] = BEST_PANEL;
+    panel(g, px0, py0, px1 - px0, py1 - py0);
     text(g, "TODAY'S BEST", W - 392, 685, 26, COL.goal, 800);
     if (boardOffline) text(g, 'offline', W - 70, 685, 24, COL.dim, 700, 'right', FONT.mono);
     board.slice(0, 5).forEach((b, i) => { text(g, `${i + 1}. ${b.initials}`, W - 392, 735 + i * 46, 30, COL.text, 700, 'left', FONT.mono); text(g, String(b.score), W - 70, 735 + i * 46, 30, COL.gold, 700, 'right', FONT.mono); });
@@ -877,8 +893,17 @@ function drawPlay() {
   hudAt(W / 2, H, () => text(g, `Reach the ${goalLabel(L)} unseen`, W / 2, 1052, 34, COL.goal, 800, 'center'), goalLift());
   hudAt(W, H, () => text(g, `LEVEL ${session!.i + 1}/${LEVELS_PER_RUN}   SCORE ${total()}`, W - 40, 1052, 26, COL.dim, 700, 'right', FONT.mono));
   if (hudMini) hudAt(0, H, () => minimap(g, r, t, r.x, r.y, MINI.x, MINI.y, MINI.size, hudLegend, wayPath(r.field, r.x, r.y)));
+  drawDotsOver(g, hud);
   if (finger) drawStick(stickView(finger));
 }
+// Task 28.4: on a short screen (a phone held sideways) the grown top HUD covered enemies coming from the top edge. The
+// play camera's centre moves down there by the top HUD's height, so the runner is drawn that much below the middle of
+// the screen; an enemy dot the HUD still covers is drawn over it (drawPlay). The booth screen (hudK 1) is unchanged.
+function playCam(r: Run, span: number): Cam {
+  const drop = hudK > 1 ? topHudBottom() : 0;
+  return followCam(r.x, r.y + drop * span / H, span, !slab);
+}
+const topHudBottom = () => Math.max(...playHud().slice(0, 2).map(b => b[3]));
 function hudTime(timeLeft: number, dur: number) {
   const left = Math.max(0, timeLeft);
   panel(g, W - 330, 26, 302, 150);
@@ -1173,10 +1198,16 @@ if (TEST) {
       lines: introLines().map(l => ({ s: l.s, box: l.box })), text: introLay.text, side: introLay.side,
       map: [[0, 0], [MAPN, 0], [MAPN, MAPN], [0, MAPN]].map(([x, y]) => onScreen(x, y)),
     } : null),
+    // the attract screen as last drawn (Task 28.4): the map's corners in the flat view (null on the slab), the footer
+    // line's box (null before the replay is in) and today's best panel (null when the board is empty)
+    attract: () => (state === 'attract' ? {
+      map: slab && attractRun ? null : [[0, 0], [MAPN, MAPN]].map(([x, y]) => toScreen(ATTRACT_FLAT, x, y)),
+      footer: attractFooter(attractRun)?.box ?? null, best: board.length ? BEST_PANEL : null,
+    } : null),
     // the words drawn over the map in the last frame (YOU, the goal's name, name tags), the dots YOU and the tags keep
-    // off (s: the actor's tag, or YOU for the light) and the play HUD's boxes; tagPx: the pros' name tags as last
-    // drawn, in CSS px
-    labels: () => ({ words: drawnLabels(), dots: drawnDotBoxes(), hud: playHud(), tagPx: drawnTagSize() * cv.getBoundingClientRect().width / W }),
+    // off (s: the actor's tag, or YOU for the light; enemy: an enemy's) and the play HUD's boxes; raised: the enemies'
+    // dots drawn again over the HUD (Task 28.4); tagPx: the pros' name tags as last drawn, in CSS px
+    labels: () => ({ words: drawnLabels(), dots: drawnDotBoxes(), hud: playHud(), raised: raisedDots(), tagPx: drawnTagSize() * cv.getBoundingClientRect().width / W }),
     // the play HUD's smallest text in CSS px, and the minimap's size in CSS px (0 when hidden)
     hudSizes: () => {
       const css = cv.getBoundingClientRect().height / H;

@@ -1,7 +1,7 @@
 // Words over the map never sit on each other: YOU keeps its spot, the goal's name and the name tags move or hide,
 // and everything stays inside the screen by a margin.
 import { describe, it, expect } from 'vitest';
-import { Box, Screen, Seg, overlaps, placeYou, placeGoal, placeTags, placeArrowLabel, byPriority, lineCover, dotBox } from '../web/src/labels';
+import { Box, Screen, Seg, overlaps, placeYou, placeGoal, placeTags, placeArrowLabel, byPriority, lineCover, dotBox, dotsUnder } from '../web/src/labels';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, tagMin, resultScale, MIN_TEXT_CSS, HUD_SMALLEST, MINI_MIN_CSS, RESULT_MIN_CSS } from '../web/src/hud';
 import { tagFont, TAG_MIN } from '../web/src/render';
 
@@ -223,5 +223,25 @@ describe('the HUD on short screens', () => {
   it('the edge margin is at least 8 CSS px on a small screen', () => {
     expect(edgeMargin(1920, 1920)).toBe(12);
     expect(edgeMargin(693, 1920) * 693 / 1920).toBeCloseTo(8);
+  });
+});
+
+// Task 28.4: an enemy's dot under the HUD is drawn again over it; these are the dots that need it
+describe('enemy dots under the HUD', () => {
+  const hud: Box[] = [[28, 26, 560, 240], [1500, 26, 1892, 250]];
+  const dots = [
+    { s: 'Loki', box: dotBox(300, 230, 16), enemy: true },      // its lower part under the level panel
+    { s: 'Zven', box: dotBox(900, 120, 16), enemy: true },      // between the panels
+    { s: 'Blaber', box: dotBox(1600, 100, 16), enemy: false },  // an ally under the time panel
+    { s: 'YOU', box: dotBox(1700, 200, 17), enemy: false },
+    { s: 'Apa', box: dotBox(1880, 260, 16), enemy: true },      // touching the time panel's corner
+  ];
+
+  it('are the enemies whose dot any HUD part covers, even in part', () => {
+    expect(dotsUnder(dots, hud).map(d => d.s)).toEqual(['Loki', 'Apa']);
+  });
+
+  it('are none when nothing covers them', () => {
+    expect(dotsUnder(dots, [])).toEqual([]);
   });
 });

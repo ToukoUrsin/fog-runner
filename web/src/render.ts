@@ -1,7 +1,7 @@
 import { LevelData, Run, RC, RT, MAPN, GOALR, NWC, Threat, Alert, warns, headingTail } from './engine';
 import { wallContours, Loop } from './walls';
 import { Bump, bumpAge } from './bump';
-import { Box, Placed, Screen, Seg, Tag, placeYou, placeGoal, placeArrowLabel, placeTags, byPriority, dotBox } from './labels';
+import { Box, Placed, Screen, Seg, Tag, placeYou, placeGoal, placeArrowLabel, placeTags, byPriority, dotBox, dotsUnder } from './labels';
 export type { Box, Seg };
 
 export const W = 1920, H = 1080;
@@ -22,8 +22,20 @@ export function setEdgeMargin(m: number) { screen.margin = m; }
 let drawnWords: Placed[] = [];
 export function drawnLabels() { return drawnWords.map(p => ({ s: p.s, box: p.box })); }
 // the dots "YOU" and the tags keep off in the last drawn frame: each actor's (s: its tag) and the light's (s: 'YOU')
-let drawnDots: { s: string; box: Box }[] = [];
+let drawnDots: { s: string; box: Box; enemy: boolean }[] = [];
 export function drawnDotBoxes() { return drawnDots; }
+// Task 28.4: the HUD never covers an enemy dot. An enemy's dot that the HUD's parts (boxes) cover in the last drawn
+// frame is drawn again over them; raised: those dots (s: the enemy's tag), for the tests.
+let raised: { s: string; box: Box }[] = [];
+export function raisedDots() { return raised; }
+export function drawDotsOver(g: CanvasRenderingContext2D, boxes: Box[]) {
+  raised = dotsUnder(drawnDots, boxes);
+  for (const d of raised) {
+    const [x0, y0, x1, y1] = d.box, r = (x1 - x0) / 2;
+    g.fillStyle = 'rgba(3,5,10,0.85)'; g.beginPath(); g.arc((x0 + x1) / 2, (y0 + y1) / 2, r + 3, 0, Math.PI * 2); g.fill();
+    glowDot(g, (x0 + x1) / 2, (y0 + y1) / 2, r, COL.enemy, 1.6);
+  }
+}
 // the pros' name tags (canvas units): larger as the camera zooms in, never under the smallest size main.ts sets from
 // the window (hud.ts tagMin()): TAG_MIN, which is 14 CSS px on a 1280x720 screen and grows with the screen (21 px on
 // the 1080p booth), or more on a short screen so a tag is never under 12 CSS px (a phone held sideways)
@@ -310,8 +322,8 @@ function drawLabels(g: CanvasRenderingContext2D, s: number, L: LevelData, goal: 
   const taken = [...avoid];
   if (arrow) taken.push(arrowBox(arrow));
   const r = Math.max(7, 120 * s);
-  drawnDots = tags.map(t => ({ s: t.s, box: dotBox(t.x, t.y, r) }));
-  if (light) drawnDots.push({ s: 'YOU', box: dotBox(light[0], light[1], RUNNER_R) });
+  drawnDots = tags.map(t => ({ s: t.s, box: dotBox(t.x, t.y, r), enemy: !!t.enemy }));
+  if (light) drawnDots.push({ s: 'YOU', box: dotBox(light[0], light[1], RUNNER_R), enemy: false });
   const dots = drawnDots.map(d => d.box);
   const you = light ? youSpot(g, light[0], light[1], r, [...taken, ...dots]) : null;
   if (you) { taken.push(you.box); drawYou(g, you); }
