@@ -2,7 +2,7 @@
 // (web/src/session.ts), as scripts/runlength.mjs adds them up. A tiny hand-made level, so no level data is needed.
 import { describe, it, expect } from 'vitest';
 import { Walk, NWC, SPEED, GOALR, FPS, LevelData } from '../web/src/engine';
-import { sessionSeconds, introSeconds, runLine, frameSeconds, INTRO_S, INTRO_WAIT_S, INTRO_PRESS_S, INITIALS_DEAF_S, RESULT_PRESS_S, FINAL_WAIT_S, FINAL_PRESS_S, FINAL_DEAF_S, INITIALS_S, MAX_FRAME_S, SPED_FRAME_S } from '../web/src/session';
+import { sessionSeconds, introSeconds, runLine, frameSeconds, INTRO_S, WALK_OFF_S, INTRO_PRESS_S, INITIALS_DEAF_S, RESULT_PRESS_S, FINAL_WAIT_S, FINAL_PRESS_S, FINAL_DEAF_S, INITIALS_S, MAX_FRAME_S, SPED_FRAME_S } from '../web/src/session';
 import { playLevel, random } from '../scripts/bots';
 
 const open = new Walk(new Uint8Array(NWC * NWC).fill(1));
@@ -36,9 +36,10 @@ describe('session length', () => {
     expect(sessionSeconds([0, 0, 0])).toBeCloseTo(35, 6);
   });
 
-  it('starts a waiting intro by itself after 6 s and keeps the initials deaf for its first 0.5 s', () => {
-    expect(INTRO_WAIT_S).toBe(6);
-    expect(INTRO_PRESS_S).toBeLessThan(INTRO_WAIT_S);
+  // Task 23: a waiting intro never starts by itself; a run with no input for 45 s is let go
+  it('lets a run go after 45 s without input and keeps the initials deaf for their first 0.5 s', () => {
+    expect(WALK_OFF_S).toBe(45);
+    expect(INTRO_PRESS_S).toBeLessThan(WALK_OFF_S);
     expect(INITIALS_DEAF_S).toBe(0.5);
   });
 

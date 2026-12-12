@@ -403,21 +403,23 @@ test.describe('no input bleed', () => {
     expect(s.after.t).toBeLessThan(0.2);
   });
 
-  test('a waiting intro starts its countdown by itself after 6 s, for the booth', async ({ page }) => {
+  // Task 23: a level never starts without the player; a fan who walked off is let go after 45 s with no input
+  test('a waiting intro never starts by itself; 45 s with no input ends the run unsigned, then attract', async ({ page }) => {
     await toSecondIntro(page, 'ArrowRight', 'ArrowLeft');
     const s = await page.evaluate(() => {
       const f = (window as any).__fog;
       f.release('ArrowRight');
-      f.tick(Math.round(5.8 * 60));
-      const before = f.state();
-      f.tick(Math.round(0.4 * 60));
-      const counting = f.state();
-      f.tick(Math.round(3.1 * 60));
-      return { before, counting, after: f.state() };
+      f.tick(44 * 60);
+      const waiting = { ...f.state(), t: f.run().t };
+      f.tick(2 * 60);
+      const letGo = f.state();
+      f.tick(5 * 60);
+      return { waiting, letGo, after: f.state() };
     });
-    expect([s.before.state, s.before.counting]).toEqual(['intro', false]);
-    expect([s.counting.state, s.counting.counting]).toEqual(['intro', true]);
-    expect(s.after.state).toBe('play');
+    expect([s.waiting.state, s.waiting.level, s.waiting.counting, s.waiting.t]).toEqual(['intro', 1, false, 0]);
+    expect(s.letGo.state).toBe('unsigned');
+    expect(s.after.state).toBe('attract');
+    expect(s.after.score).toBe(0);
   });
 
   test('an arrow held from the level before does not steer until it is released', async ({ page }) => {

@@ -16,7 +16,7 @@ import { cacheForOffline } from './offline';
 import { lesson, clockAt } from './lesson';
 import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
 import { introCam, followCam, blendCam, playSpan, edgeArrow, vignetteStrength } from './guide';
-import { INTRO_S, INTRO_WAIT_S, INITIALS_DEAF_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
+import { INTRO_S, WALK_OFF_S, INITIALS_DEAF_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
 
 type IndexEntry = DailyEntry & { title: string };
 type State = 'loading' | 'attract' | 'intro' | 'play' | 'result' | 'final' | 'initials' | 'unsigned' | 'board';
@@ -80,8 +80,10 @@ let sessions = 0;
 let touched = false;
 const MOVE_GRACE_S = 1;
 let nudge: Dir | null = null;   // the arrow that cut the intro short: the light's first step goes that way
-// the intro's countdown began at this stateT; null while an intro after a result waits for a press (or INTRO_WAIT_S)
+// the intro's countdown began at this stateT; null while an intro after a result waits for a press (no time limit)
 let countFrom: number | null = 0;
+// seconds on the intro and result screens since the last press, held arrow or finger anywhere in the run (WALK_OFF_S)
+let runIdleT = 0;
 // arrows still held from the level before: they do not steer until released (or pressed again)
 const stale = new Set<Dir>();
 
@@ -199,6 +201,7 @@ async function newSession(ids = pickLevels()) {
   try {
     session = { ids, levels: await Promise.all(ids.map(loadLevel)), i: 0, scores: [], outcomes: [], inputs: [] };
     sessions++;
+    runIdleT = 0;
     startLevel();
   } finally { starting = false; }
 }
@@ -250,7 +253,7 @@ function queuePress(p: Press) {
 function actOnPresses() { for (const p of presses.take()) act(p); }
 // one press from any device; 'a' is the pad's A button or a tap, which only counts where a screen just needs a press
 function act(k: Press) {
-  idleT = 0;
+  idleT = 0; runIdleT = 0;
   if (state === 'loading') { if (!startWhenReady) sfx.blip(); startWhenReady = true; return; }
   if (state === 'attract') { sfx.blip(); newSession(); return; }
   if (state === 'intro') { introPress(k); return; }
@@ -448,7 +451,7 @@ function update(dt: number) {
   stateT += dt; idleT += dt;
   dropReleased();
   if (state === 'attract' && attractRun) { attractRun.t = (attractRun.t + dt) % attractRun.L.dur; }
-  if (state === 'intro' && countFrom === null && stateT >= INTRO_WAIT_S) countFrom = stateT;
+  watchWalkOff(dt);
   if (state === 'intro' && countFrom !== null && stateT - countFrom > INTRO_S) go('play');
   if (state === 'play' && run) {
     acc += dt;
@@ -480,14 +483,20 @@ function update(dt: number) {
   if (state === 'initials' && idleT > SIGN_S) signOrLetGo();
   if (state === 'unsigned' && stateT > UNSIGNED_S) go('attract');
   // idle reset: a fan who walks away never blocks the next one
-  if ((state === 'intro' && idleT > IDLE_S * 2) || (state === 'result' && idleT > IDLE_S + 12) || (state === 'board' && stateT > IDLE_S)) {
-    go('attract');
-  }
+  if (state === 'board' && stateT > IDLE_S) go('attract');
   // camera (guide.ts): the intro frames the runner and the goal, then eases into the follow camera play keeps
   // (level 1 opens closer and eases out to the usual span, playSpan)
   if (state === 'intro') cam = introCam([run!.x, run!.y], run!.L.goal, stateT, playSpan(session!.i, 0));
   if (state === 'play') cam = blendCam(cam, followCam(run!.x, run!.y, playSpan(session!.i, run!.t)), 1 - Math.pow(0.02, dt));
   if (state === 'play' && slab) easeSlabCam(run!, dt);
+}
+// A fan who walked off mid-run: the run ends as an unsigned run ends ("Not signed", then attract). Play has its own
+// timer and "Still playing?", and standing still is play, so only the screens between levels count the idle time.
+function watchWalkOff(dt: number) {
+  if (state !== 'intro' && state !== 'result') return;
+  if (ALL_DIRS.some(rawHeld)) runIdleT = 0;
+  else runIdleT += dt;
+  if (runIdleT > WALK_OFF_S) go('unsigned');
 }
 // down toward the film's tilt gently, back up to keep a sight in view quickly
 function easeSlabCam(r: Run, dt: number) {
