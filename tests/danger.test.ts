@@ -1,7 +1,9 @@
 // Task 21.1: the warning a stranger can read (web/src/engine.ts danger(), alertLevel()). Display only: these are made-up
 // levels, no GRID data.
 import { describe, it, expect } from 'vitest';
-import { danger, alertLevel, warns, RC, RT, FPS, WARN_GAP, WARN_CLOSE, LevelData, PlayerData, TowerData } from '../web/src/engine';
+import {
+  danger, alertLevel, warns, headingTail, startGap, Track, RC, RT, FPS, WARN_GAP, WARN_CLOSE, HEADING_S, LevelData, PlayerData, TowerData,
+} from '../web/src/engine';
 
 function enemy(name: string, samples: [number, number, number][], alive: [number, boolean][] = []): PlayerData {
   return { name, team: 'enemy', fan: false, samples, alive };
@@ -46,6 +48,37 @@ describe('danger()', () => {
     expect(w).toMatchObject({ kind: 'tower', r: RT, reachIn: null, ahead: [5000, 5000] });
     expect(w.gap).toBeCloseTo(200);
     expect(warns(w)).toBe(true);
+  });
+});
+
+// Task 28.3: each enemy's short tail to where its real path puts it HEADING_S s later
+describe('headingTail()', () => {
+  it('follows the real path one engine frame at a time for HEADING_S s', () => {
+    const tail = headingTail(new Track(enemy('A', [[0, 5000, 5000], [10, 11000, 5000]])), 0);
+    expect(tail.length).toBe(Math.round(HEADING_S * FPS) + 1);
+    expect(tail[0]).toEqual([5000, 5000]);
+    expect(tail[1][0]).toBeCloseTo(5020); expect(tail[tail.length - 1][0]).toBeCloseTo(5600);
+  });
+
+  it('ends where the enemy dies or blinks, and is empty for a dead enemy', () => {
+    expect(headingTail(new Track(enemy('A', [[0, 5000, 5000], [10, 11000, 5000]], [[0.5, false]])), 0).length).toBe(15);
+    const blink = headingTail(new Track(enemy('B', [[0, 5000, 5000], [0.5, 5000, 5000], [0.6, 10000, 5000]])), 0);
+    expect(blink.length).toBe(18);
+    expect(blink.every(([x]) => x === 5000)).toBe(true);
+    expect(headingTail(new Track(enemy('C', [[0, 5000, 5000], [60, 5000, 5000]], [[0, false]])), 1)).toEqual([]);
+  });
+});
+
+// Task 28.3: how close the first 5 s come to a fan standing on the start (the level-1 pick's START_GAP_MIN)
+describe('startGap()', () => {
+  it('is the closest any living enemy or standing enemy tower comes to the start in the first secs, standing still', () => {
+    expect(startGap(level([still('A', RC + 400, 0)]), 5)).toBeCloseTo(400);
+    // walks toward the start at 100 units/s: 500 outside its sight by 5 s, 0 by 10 s
+    const walker = level([enemy('A', [[0, RC + 1000, 0], [10, RC, 0]])]);
+    expect(startGap(walker, 5)).toBeCloseTo(500);
+    expect(startGap(walker, 10)).toBeCloseTo(0);
+    expect(startGap(level([], [{ x: RT + 450, y: 0, team: 'enemy', falls: null }]), 5)).toBeCloseTo(450);
+    expect(startGap(level([], [{ x: 0, y: 0, team: 'ally', falls: null }]), 5)).toBe(Infinity);
   });
 });
 

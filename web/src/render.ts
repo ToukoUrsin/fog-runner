@@ -1,4 +1,4 @@
-import { LevelData, Run, RC, RT, MAPN, GOALR, NWC, Threat, Alert, warns } from './engine';
+import { LevelData, Run, RC, RT, MAPN, GOALR, NWC, Threat, Alert, warns, headingTail } from './engine';
 import { wallContours, Loop } from './walls';
 import { Bump, bumpAge } from './bump';
 import { Box, Placed, Screen, Seg, Tag, placeYou, placeGoal, placeArrowLabel, placeTags, byPriority, dotBox } from './labels';
@@ -174,6 +174,23 @@ function ringAt(g: CanvasRenderingContext2D, project: Project, x: number, y: num
 }
 const warned = (w: Warning | null | undefined) => !!w && w.alert > 0;
 
+// Where each living enemy is heading (engine.ts headingTail): a short red tail on the ground from the enemy to where its
+// real path puts it HEADING_S s later, fading out toward that end. Both views draw it, under the name tags (and under
+// the dots in the flat view).
+const TAIL_ALPHA = 0.7, TAIL_WIDTH = 5;
+function drawTails(g: CanvasRenderingContext2D, run: Run, t: number, project: Project) {
+  g.lineWidth = TAIL_WIDTH; g.lineCap = 'round'; g.setLineDash([]);
+  for (const e of run.enemies) tail(g, headingTail(e.tr, t).map(([x, y]) => project(x, y, 0)));
+  g.lineCap = 'butt';
+}
+// one segment per engine frame, each fainter than the last
+function tail(g: CanvasRenderingContext2D, pts: [number, number][]) {
+  for (let i = 1; i < pts.length; i++) {
+    g.strokeStyle = `rgba(255,42,31,${(TAIL_ALPHA * (1 - i / pts.length)).toFixed(3)})`;
+    g.beginPath(); g.moveTo(pts[i - 1][0], pts[i - 1][1]); g.lineTo(pts[i][0], pts[i][1]); g.stroke();
+  }
+}
+
 // the flat view's goal ring (s: screen pixels per map unit): a GOAL_LINE wide stroke whose outer edge is GOALR, so a
 // light inside the drawn ring is a light that has reached the goal
 export const GOAL_LINE = 4;
@@ -229,6 +246,7 @@ export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: numb
       sightRing(g, x, y, RC * s, runner);
     }
     drawWarning(g, opts.warning ?? null, opts.pulse ?? t, (x, y) => toScreen(c, x, y));
+    drawTails(g, run, t, (x, y) => toScreen(c, x, y));
   }
   for (const w of run.towers) {
     if (w.falls !== null && w.falls <= t) continue;
@@ -265,6 +283,7 @@ export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: numb
 export type Project = (x: number, y: number, z?: number) => [number, number];
 export function drawSlabOverlay(g: CanvasRenderingContext2D, project: Project, s: number, run: Run, t: number, tagZ: number, avoid: Box[], runner: [number, number] | null, pulse: number, arrow: EdgeArrow | null = null, warning: Warning | null = null, lines: Seg[] = []) {
   drawWarning(g, warning, pulse, project);
+  drawTails(g, run, t, project);
   const L = run.L;
   const [gx, gy] = project(L.goal[0], L.goal[1]);
   const goal = { x: gx, y: gy, top: project(L.goal[0], L.goal[1] + GOALR)[1], bottom: project(L.goal[0], L.goal[1] - GOALR)[1] };
