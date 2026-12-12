@@ -15,7 +15,7 @@ import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, merg
 import { cacheForOffline } from './offline';
 import { lesson, clockAt } from './lesson';
 import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
-import { introCam, followCam, blendCam, playSpan, edgeArrow, vignetteStrength } from './guide';
+import { introCam, followCam, blendCam, playSpan, edgeArrow, vignetteStrength, warningsOn } from './guide';
 import { INTRO_S, WALK_OFF_S, INITIALS_DEAF_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
 
 type IndexEntry = DailyEntry & { title: string };
@@ -79,6 +79,7 @@ let sessions = 0;
 // that starts or skips the intro, and a key still held from it, are not play)
 let touched = false;
 const MOVE_GRACE_S = 1;
+let moved = false;   // the light has left the level's start: the danger warning may show (guide.ts warningsOn)
 let nudge: Dir | null = null;   // the arrow that cut the intro short: the light's first step goes that way
 // the intro's countdown began at this stateT; null while an intro after a result waits for a press (no time limit)
 let countFrom: number | null = 0;
@@ -209,6 +210,7 @@ function startLevel() {
   run = new Run(session!.levels[session!.i], walk);
   recorder = new Recorder();
   touched = false;
+  moved = false;
   nudge = null;
   shownRoute = null;
   bump = null;
@@ -465,15 +467,16 @@ function update(dt: number) {
       const dx = (steer('r') ? 1 : 0) - (steer('l') ? 1 : 0), dy = (steer('u') ? 1 : 0) - (steer('d') ? 1 : 0);
       nudge = null;
       if ((dx || dy) && run.t >= MOVE_GRACE_S) touched = true;
-      const near = run.nearMisses.length;
+      const near = run.nearMisses.length, [x0, y0] = [run.x, run.y];
       run.step(dx, dy);
+      if (run.x !== x0 || run.y !== y0) moved = true;
       recorder.push(dx, dy);
       if (run.nearMisses.length > near) { closeAt = run.t; sfx.close(); }
       const b = nextBump(bump, run.blocked, run.t, run.x, run.y, dx, dy);
       if (b) { bump = b; sfx.bump(); }
     }
-    sfx.danger(nearestMargin(run), dt);
-    sfx.tick(!run.outcome && warningAt(run).alert === 2, dt);
+    sfx.danger(warningsOn(run.t, moved) ? nearestMargin(run) : Infinity, dt);
+    sfx.tick(!run.outcome && shownWarning(run).alert === 2, dt);
     if (run.outcome) {
       session!.scores.push(run.score()); session!.outcomes.push(run.outcome.kind); session!.inputs.push(recorder.text());
       if (run.outcome.kind === 'caught') sfx.caught(); else if (run.outcome.kind === 'reached') sfx.reached(); else sfx.timeout();
@@ -652,6 +655,13 @@ function warningAt(r: Run): Warning {
   const threats = danger(r.L, r.t, r.x, r.y);
   return { threats, alert: alertLevel(threats) };
 }
+// the warning and the red edge as drawn: off at a calm start (guide.ts warningsOn), however close a sight is
+function shownWarning(r: Run): Warning {
+  return warningsOn(r.t, moved) ? warningAt(r) : { threats: [], alert: 0 };
+}
+function dangerEdge(r: Run) {
+  return warningsOn(r.t, moved) ? Math.max(0, Math.min(1, 1 - nearestMargin(r) / 900)) : 0;
+}
 function nearestMargin(r: Run) {
   let m = 1e9;
   for (const e of r.enemies) { if (!e.tr.isAlive(r.t)) continue; const [x, y] = e.tr.at(r.t); m = Math.min(m, Math.hypot(r.x - x, r.y - y) - RC); }
@@ -784,7 +794,7 @@ function drawPlay() {
   const t = r.t + Math.min(acc, 1 / FPS);
   const hud = playHud();
   const arrow = goalArrow(r);
-  const warning = warningAt(r);
+  const warning = shownWarning(r);
   if (slab) {
     drawSlab(slabCam(), slabTilt, 0, r, t, true, [r.x, r.y], t);
     drawSlabOverlay(g, onSlab, H / cam.span, r, t, PUCK_H, hud, [r.x, r.y], t, arrow, warning);
@@ -794,8 +804,7 @@ function drawPlay() {
     drawWorld(g, cam, r, t, { runner: [r.x, r.y], avoid: hud, arrow, warning });
     drawBump(g, cam, bump, t);
   }
-  const m = nearestMargin(r);
-  vignette(g, Math.max(0, Math.min(1, 1 - m / 900)), vignetteStrength(r.t));
+  vignette(g, dangerEdge(r), vignetteStrength(r.t));
   if (closeAt >= 0) {
     const [sx, sy] = slab ? onSlab(r.x, r.y, PUCK_H) : toScreen(cam, r.x, r.y);
     drawClose(g, sx, sy, t - closeAt);
@@ -981,8 +990,9 @@ window.addEventListener('resize', fit); fit();
 if (TEST) {
   (window as any).__fog = {
     // counting: the intro's countdown is on; stale: arrows held from the level before, not steering; data: the level
-    // data folder (sample/ without GRID data)
-    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText(), words, route: shownRoute?.label ?? '', asking, offline: boardOffline, initials: initials.join(''), cursor: initPos, hint: initialsHint(), counting: countFrom !== null, stale: [...stale], data: dataDir }),
+    // data folder (sample/ without GRID data); alert and edge: the danger warning and the vignette's red as drawn in
+    // play; rawAlert: the warning danger() gives, drawn or not
+    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText(), words, route: shownRoute?.label ?? '', asking, offline: boardOffline, initials: initials.join(''), cursor: initPos, hint: initialsHint(), counting: countFrom !== null, stale: [...stale], data: dataDir, alert: run && state === 'play' ? shownWarning(run).alert : 0, edge: run && state === 'play' ? dangerEdge(run) : 0, rawAlert: run ? warningAt(run).alert : 0 }),
     // the result panel's box and lines, the gold path, and the start, the green route and the goal ring's left, right,
     // bottom and top points as drawn (1920x1080 canvas units)
     result: () => resultView && run?.outcome ? {

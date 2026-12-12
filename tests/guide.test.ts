@@ -1,7 +1,7 @@
 // Where to go: the intro shows the runner and the goal together, then lands on the follow camera; the arrow sits on
 // the screen's edge and points at an off-screen goal; the vignette is light at level start.
 import { describe, it, expect } from 'vitest';
-import { introCam, frameBoth, followCam, blendCam, playSpan, edgeArrow, vignetteStrength, FRAME_BOX, FRAME_S, EASE_S, ARROW_BOX, FOLLOW_SPAN, OPEN_CLOSER, OPEN_S } from '../web/src/guide';
+import { introCam, frameBoth, followCam, blendCam, playSpan, edgeArrow, vignetteStrength, warningsOn, CALM_WARN_S, FRAME_BOX, FRAME_S, EASE_S, ARROW_BOX, FOLLOW_SPAN, OPEN_CLOSER, OPEN_S } from '../web/src/guide';
 import { toScreen, W, H, Box } from '../web/src/render';
 import { INTRO_S } from '../web/src/session';
 
@@ -122,5 +122,18 @@ describe('the vignette at level start', () => {
     expect(vignetteStrength(1)).toBeGreaterThan(vignetteStrength(0));
     expect(vignetteStrength(3)).toBe(1);
     expect(vignetteStrength(60)).toBe(1);
+  });
+});
+
+// Task 23: a level never opens inside an amber ring with a red edge
+describe('a calm start', () => {
+  it('keeps the warning off until the runner moves or 2 s of play', () => {
+    expect(CALM_WARN_S).toBe(2);
+    expect(warningsOn(0, false)).toBe(false);
+    expect(warningsOn(1.9, false)).toBe(false);
+    expect(warningsOn(2, false)).toBe(true);
+  });
+  it('shows the warning as soon as the runner has moved', () => {
+    expect(warningsOn(0.1, true)).toBe(true);
   });
 });

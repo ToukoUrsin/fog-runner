@@ -359,6 +359,33 @@ test.describe('result prompt', () => {
   });
 });
 
+// Task 23: "Level 1 opens with the runner already inside an amber danger ring ... and a red screen-edge vignette"
+test.describe('a calm start', () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+  test('when the countdown ends no warning ring and no red edge show, until the runner moves or 2 s pass', async ({ page }) => {
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    await tap(page);
+    await waitState(page, 'intro');
+    const s = await page.evaluate(() => {
+      const f = (window as any).__fog;
+      f.manual(true);
+      while (f.state().state === 'intro') f.tick(1);
+      const first = { ...f.state(), t: f.run().t };
+      f.tick(Math.round(1.8 * 60));
+      const r = f.run();
+      const still = { ...f.state(), moved: r.x !== r.L.start[0] || r.y !== r.L.start[1] };
+      f.tick(Math.round(0.4 * 60));
+      return { first, still, later: f.state() };
+    });
+    expect(s.first.state).toBe('play');
+    expect(s.first.t).toBeLessThan(0.1);
+    expect([s.first.alert, s.first.edge], 'the first frame of play is calm').toEqual([0, 0]);
+    if (s.still.state === 'play' && !s.still.moved) expect([s.still.alert, s.still.edge], 'still calm at 1.8 s').toEqual([0, 0]);
+    if (s.later.state === 'play') expect(s.later.alert, 'after 2 s the warning shows as danger() gives it').toBe(s.later.rawAlert);
+  });
+});
+
 // Task 21: no input bleeds from one screen into the next. On the film-capture clock (60 ticks a second of game time).
 test.describe('no input bleed', () => {
   test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');

@@ -16,6 +16,7 @@ export const OPEN_CLOSER = 0.15;           // level 1 opens this much closer tha
 export const OPEN_S = 3;                   // and eases out to it over this many seconds of play
 const CALM_S = 3;                          // seconds of play over which the vignette comes up to full strength
 const CALM_MIN = 0.35;                     // its strength at the very start
+export const CALM_WARN_S = 2;              // the danger warning waits this long into play for a runner who has not moved
 
 // the play camera on the runner, kept from showing much past the map's edges
 export function followCam(x: number, y: number, span = FOLLOW_SPAN): Cam {
@@ -74,6 +75,11 @@ export function edgeArrow(p: Pt, box: Box = ARROW_BOX, way: Pt | null = null): A
 
 // the vignette's strength t seconds into play: light at the start, full after CALM_S
 export function vignetteStrength(t: number) { return 1 - (1 - CALM_MIN) * (1 - smooth(t / CALM_S)); }
+
+// A calm start (Task 23): a level never opens with the runner inside a warning ring and a red edge. The danger warning,
+// its sounds and the red of the vignette come on once the runner has moved or after CALM_WARN_S of play. Drawn only:
+// sight and the rules are unchanged.
+export function warningsOn(t: number, moved: boolean) { return moved || t >= CALM_WARN_S; }
 
 function smooth(x: number) {
   const k = Math.max(0, Math.min(1, x));
