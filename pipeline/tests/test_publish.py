@@ -3,9 +3,10 @@ import json
 import pytest
 import publish
 
-def summary(lid, casual, rnd=0.05, exact=True, series='2754509', game=1):
+def summary(lid, casual, rnd=0.05, exact=True, series='2754509', game=1, hold=0.0, close=150):
     return dict(id=lid, series=series, game=game, teams='A vs B', clock_start='12:34', kind='catch',
-                stats=dict(casual=dict(rate=casual), random=dict(rate=rnd), oracle=dict(exact_start=exact, arrival_s=10.0)))
+                stats=dict(casual=dict(rate=casual, close_median=close), random=dict(rate=rnd), hold=dict(rate=hold),
+                           oracle=dict(exact_start=exact, arrival_s=10.0)))
 
 def game5(lid, casual, rnd=0.05, exact=True):
     return summary(lid, casual, rnd, exact, publish.FEATURED_SERIES, publish.FEATURED_GAME)
@@ -24,6 +25,12 @@ def test_chosen_levels_carry_their_tier_and_drop_the_rest():
                                     summary('trivial', 0.95), summary('impossible', 0.02)])
     assert [(c['id'], c['tier']) for c in chosen] == [('easy', 1), ('mid', 2), ('hard', 3)]
     assert chosen[0]['title'] == 'A vs B G1 12:34'
+
+def test_only_real_chases_ship():
+    chosen = publish.choose_levels([summary('chase', 0.4), summary('held', 0.4, hold=0.2), summary('far', 0.4, close=900),
+                                    dict(summary('unmeasured', 0.4), stats=dict(casual=dict(rate=0.4), random=dict(rate=0.05),
+                                         oracle=dict(exact_start=True, arrival_s=10.0)))])
+    assert [c['id'] for c in chosen] == ['chase']
 
 def test_chosen_levels_carry_what_the_daily_pick_reads():
     chosen = publish.choose_levels([summary('easy', 0.7)])
