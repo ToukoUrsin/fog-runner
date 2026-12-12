@@ -381,7 +381,7 @@ def sim(bot, lvl, N, seed, sigma=25.0, margin=300.0, L=1.0, react=0.25):
     N = len(P)
     if N == 0:
         return None
-    alive = np.ones(N, bool); won = np.zeros(N, bool); heading = np.zeros((N, 2)); wt = np.full(N, np.nan)
+    alive = np.ones(N, bool); won = np.zeros(N, bool); heading = np.zeros((N, 2)); wt = np.full(N, np.nan); ct = np.full(N, np.inf)
     across = np.zeros((N, 2)); last = heading.copy(); F = goal_field(goal); close = np.full(N, np.inf)
     step = SPEED / FPS; dec = int(0.25 * FPS); rk = int(react * FPS)
     for f in range(len(times)):
@@ -419,11 +419,31 @@ def sim(bot, lvl, N, seed, sigma=25.0, margin=300.0, L=1.0, react=0.25):
         P = np.where(act[:, None], Q, P)
         close = np.where(act, np.minimum(close, sight_gap(P, E[f], A[f])), close)
         s = seen(P, E[f], A[f], Tw) & act
+        ct[s] = times[f] - times[0]
         alive &= ~s
         w = act & ~s & (np.linalg.norm(P - goal, axis=1) < GOALR)
         wt[w] = times[f] - times[0]; won |= w
     return dict(n=int(N), wins=int(won.sum()), rate=float(won.mean()), caught=int((~alive).sum()),
-                median_time=float(np.nanmedian(wt)) if won.any() else None, close_median=close_median(close[won]))
+                median_time=float(np.nanmedian(wt)) if won.any() else None, close_median=close_median(close[won]),
+                early=float((ct < EARLY_S).mean()))
+
+# Task 24: a run caught within EARLY_S of play was caught before the fan could act; a fan standing still on the start
+# point for START_S has start_margin() units to the nearest sight edge
+EARLY_S, START_S = 3.0, 2.0
+
+def start_margin(lvl, secs=START_S):
+    """The smallest distance, map units, from the start point to any living enemy player's or standing enemy tower's
+    sight edge over the first secs seconds, standing still (negative inside); None when nothing living or standing is
+    given. Towers drop when they fall, from lvl['Tf'] when given, as in hold_rows."""
+    p = np.array([lvl['start']], float); times, Tw = lvl['times'], lvl['Tw']
+    Tf = np.asarray(lvl.get('Tf', np.full(len(Tw), np.inf)), float)
+    gaps = [np.inf]
+    for f in range(min(len(times), int(round(secs * FPS)) + 1)):
+        standing = Tw[Tf > times[f] - times[0]]
+        gaps.append(sight_gap(p, lvl['E'][f], lvl['A'][f])[0])
+        gaps.append((np.linalg.norm(standing - p, axis=1) - RT).min(initial=np.inf))
+    g = min(gaps)
+    return None if math.isinf(g) else round(float(g))
 
 def sight_gap(P, E, A):
     """Per row of P, the distance to the nearest living enemy player's sight edge (negative inside); inf with none."""
