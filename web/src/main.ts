@@ -528,11 +528,11 @@ function routeToShow(r: Run, route: Route | null) {
   return { route, label: yours < its ? `Faster than the level's route: ${s} s.` : `As fast as the level's route: ${s} s.` };
 }
 // the legend names exactly the lines on the map
-function legendLine(r: Run) {
+function legendParts(r: Run) {
   const parts = ['Gold: you'];
   if (realPath(r).length > 1) parts.push(`White: the real ${r.L.fan}`);
   if (shownRoute) parts.push('Green: an unseen route to the goal');
-  return parts.join('   ');
+  return parts;
 }
 
 // ---------- result screen ----------
@@ -580,7 +580,10 @@ function layoutResult(r: Run, route: Route | null): ResultView {
   if (shownRoute) add(shownRoute.label, 28, COL.goal);
   const teach = lesson(r, route);
   if (teach) add(teach, Math.max(LESSON_MIN, fitSize(g, teach, TEXT_W, 28)), COL.text);
-  add(legendLine(r), 22, COL.dim, 500);
+  // one line when it fits; otherwise one entry a line, so no entry is ever split across lines
+  const legend = legendParts(r), legendOne = legend.join('   ');
+  if (wrapText(g, legendOne, TEXT_W, 22, 500).length === 1) add(legendOne, 22, COL.dim, 500);
+  else for (const part of legend) add(part, 22, COL.dim, 500);
   const promptY = y + 50;
   y += PROMPT_H;
   add('WHAT REALLY HAPPENED', 24, COL.goal, 800, 40);
