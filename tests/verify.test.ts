@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { readData, shippedIds, checkLevel, claimOf, problems, moreCloseMedians, casualTol, closeStats, closeBand, TOL } from '../scripts/checks';
+import { readData, shippedIds, checkLevel, claimOf, problems, moreCloseMedians, inSeedRange, casualTol, closeStats, closeBand, TOL } from '../scripts/checks';
 import type { Check, Claim } from '../scripts/checks';
 
 const DATA = path.join(__dirname, '..', 'web', 'public', 'data');
@@ -89,5 +89,39 @@ describe('verify allows the close median its bootstrap interval', () => {
   it('draws the same interval every time (seeded)', () => {
     expect(closeBand(bimodal)).toEqual(closeBand(bimodal));
     expect(closeStats([Infinity])).toEqual({ close: null, closeBand: null });
+  });
+});
+
+describe('verify allows the close median the range of the bot\'s medians over 5 seeds', () => {
+  // the first seed's median is 200 with a tight bootstrap interval; four more seeds, made up, give 380, 300, 250, 210
+  const tight = Array.from({ length: 90 }, (_, i) => 190 + i * 20 / 89);
+  const first: Check = { id: 'x', arrival: 20, singles: 0, plans: { n: 100, wins: 3 }, casual: 0.4, ...closeStats(tight) };
+  const claim: Claim = { arrival: 20, casual: 0.4, close: 200, plans: { n: 100, wins: 3 } };
+  const more = [380, 300, 250, 210];
+  const closeProblems = (close: number) => problems(first, { ...claim, close }, () => more);
+
+  it('passes a claim inside the range of the 5 medians, or within the tolerance of its ends', () => {
+    expect(closeProblems(300)).toEqual([]);
+    expect(closeProblems(380 + TOL.close)).toEqual([]);
+    expect(inSeedRange(160 - TOL.close, [200, 160, 380, 300, 250])).toBe(true);
+    expect(inSeedRange(212, [424, 394, 214, 411, 209])).toBe(true);
+  });
+
+  it('fails a claim beyond the tolerance of the range and names the 5 medians', () => {
+    expect(inSeedRange(380 + TOL.close + 1, [200, ...more])).toBe(false);
+    expect(inSeedRange(200 - TOL.close - 1, [200, ...more])).toBe(false);
+    expect(inSeedRange(200, [null, null])).toBe(false);
+    const [p] = closeProblems(500);
+    const [lo, hi] = first.closeBand!;
+    expect(p).toBe(`casual median close distance (units) 200, the site says 500 (tolerance ${TOL.close}), outside the bot's 99% bootstrap interval ${lo} to ${hi} and beyond ${TOL.close} of its medians over seeds 21 to 25: 200, 380, 300, 250, 210`);
+  });
+
+  it('plays the extra seeds only for a close median that would otherwise fail', () => {
+    let played = 0;
+    const count = () => { played++; return more; };
+    expect(problems(first, { ...claim, close: 200 + TOL.close }, count)).toEqual([]);
+    expect(played).toBe(0);
+    expect(problems(first, { ...claim, close: 300 }, count)).toEqual([]);
+    expect(played).toBe(1);
   });
 });

@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { readData, shippedIds, checkLevel, claimOf, problems, moreCloseMedians, TOL, BOOT, casualTol, CASUAL_RUNS, SITE_CASUAL_RUNS, CASUAL_SEED } from './checks.ts';
+import { readData, shippedIds, checkLevel, claimOf, problems, moreCloseMedians, TOL, BOOT, MORE_SEEDS, casualTol, CASUAL_RUNS, SITE_CASUAL_RUNS, CASUAL_SEED } from './checks.ts';
 
 const site = (process.argv[2] ?? 'https://hk-cloud9.fly.dev').replace(/\/+$/, '');
 const numbers = JSON.parse(fs.readFileSync(new URL('../numbers.json', import.meta.url), 'utf8'));
@@ -69,7 +69,8 @@ function casualRule() {
 
 function closeRule() {
   const band = `the bot's ${Math.round(BOOT.level * 100)}% bootstrap interval of its median (${BOOT.resamples} resamples)`;
-  return `close median within ${TOL.close} units or inside ${band}`;
+  const seeds = `else within ${TOL.close} units of the range of its medians over seeds ${CASUAL_SEED} to ${CASUAL_SEED + MORE_SEEDS}`;
+  return `close median within ${TOL.close} units or inside ${band}, ${seeds}`;
 }
 
 function cells(c, claim) {
