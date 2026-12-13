@@ -388,20 +388,19 @@ export function reachIn(tr: Track, t: number, x: number, y: number, ahead = WARN
   }
   return null;
 }
-// Task 34 (display only): every living enemy player and standing enemy tower whose sight can reach the light at (x, y)
-// within MARK_AHEAD s, the light standing still or walking straight into it at SPEED; the light moves at most SPEED,
-// so any catch is in this list for the MARK_AHEAD s before it. at: the sight's centre now; r: its radius; reachIn:
-// the seconds until then, soonest first.
+// Task 34 (display only): every enemy player (alive by then) and standing enemy tower whose sight can reach the light
+// at (x, y) within MARK_AHEAD s, the light standing still or walking straight into it at SPEED; the light moves at
+// most SPEED, so any catch is in this list for the MARK_AHEAD s before it. at: the sight's centre now; r: its radius;
+// reachIn: the seconds until then, soonest first.
 export const MARK_AHEAD = 3;
 export interface Closing { name: string; at: [number, number]; r: number; reachIn: number }
 export function closingSights(L: LevelData, t: number, x: number, y: number): Closing[] {
   const out: Closing[] = [];
   for (const e of enemyTracks(L)) {
-    if (!e.tr.isAlive(t)) continue;
-    const at = e.tr.at(t);
-    if (Number.isNaN(at[0])) continue;
     const k = reachIn(e.tr, t, x, y, MARK_AHEAD, SPEED);
-    if (k !== null) out.push({ name: e.name, at, r: RC, reachIn: k });
+    if (k === null) continue;
+    const at = e.tr.at(e.tr.isAlive(t) ? t : t + k);   // one dead now: where it is back
+    if (!Number.isNaN(at[0])) out.push({ name: e.name, at, r: RC, reachIn: k });
   }
   for (const w of L.towers) {
     if (w.team !== 'enemy' || (w.falls !== null && w.falls <= t)) continue;

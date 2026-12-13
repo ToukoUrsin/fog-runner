@@ -41,6 +41,13 @@ describe('closingSights()', () => {
     expect(closingSights(level([ally, dead], towers), 2, 5000, 5000)).toEqual([]);
   });
 
+  it('lists an enemy dead now that is back on the light within MARK_AHEAD s, where it is back', () => {
+    const back = enemy('Back', [[0, 5000, 5000], [60, 5000, 5000]], [[0, false], [1, true]]);
+    const [a] = closingSights(level([back]), 0.5, 5000, 5000);
+    expect(a).toMatchObject({ name: 'Back', at: [5000, 5000] });
+    expect(a.reachIn).toBeCloseTo(0.5, 1);
+  });
+
   it('names every catcher for the MARK_AHEAD s before the catch, however the light moves', () => {
     // enemies walking across the middle of an open map, the light walking a random path among them
     const L = level([
