@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { readData, shippedIds, checkLevel, claimOf, problems, TOL, casualTol, CASUAL_RUNS, SITE_CASUAL_RUNS, CASUAL_SEED } from './checks.ts';
+import { readData, shippedIds, checkLevel, claimOf, problems, TOL, BOOT, casualTol, CASUAL_RUNS, SITE_CASUAL_RUNS, CASUAL_SEED } from './checks.ts';
 
 const site = (process.argv[2] ?? 'https://hk-cloud9.fly.dev').replace(/\/+$/, '');
 const numbers = JSON.parse(fs.readFileSync(new URL('../numbers.json', import.meta.url), 'utf8'));
@@ -56,7 +56,7 @@ function report({ index, walk, levels }) {
     console.log(line(cells(c, claim)));
     for (const p of problems(c, claim)) found.push(`${id}: ${p}`);
   }
-  console.log(`tolerances: route arrival ${(TOL.arrival * 1000).toFixed(0)} ms, ${casualRule()}, close median ${TOL.close} units, two-arrow plans ${TOL.plans * 100}% of plans`);
+  console.log(`tolerances: route arrival ${(TOL.arrival * 1000).toFixed(0)} ms, ${casualRule()}, ${closeRule()}, two-arrow plans ${TOL.plans * 100}% of plans`);
   for (const p of found) console.log(`FAIL ${p}`);
   console.log(found.length ? `${found.length} problem(s)` : 'every shipped route holds, no single arrow clears a level, and every number agrees');
   return found.length === 0;
@@ -65,6 +65,11 @@ function report({ index, walk, levels }) {
 function casualRule() {
   const sd = `three standard deviations of the gap between ${CASUAL_RUNS} and ${SITE_CASUAL_RUNS} runs`;
   return `casual win rate ${sd}, at least ${Math.round(TOL.casualFloor * 100)} points (${(casualTol(0.45) * 100).toFixed(1)} at 45%)`;
+}
+
+function closeRule() {
+  const band = `the bot's ${Math.round(BOOT.level * 100)}% bootstrap interval of its median (${BOOT.resamples} resamples)`;
+  return `close median within ${TOL.close} units or inside ${band}`;
 }
 
 function cells(c, claim) {

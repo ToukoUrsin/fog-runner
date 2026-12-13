@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { readData, shippedIds, checkLevel, claimOf, problems, casualTol, TOL } from '../scripts/checks';
+import { readData, shippedIds, checkLevel, claimOf, problems, casualTol, closeStats, closeBand, TOL } from '../scripts/checks';
 import type { Check, Claim } from '../scripts/checks';
 
 const DATA = path.join(__dirname, '..', 'web', 'public', 'data');
@@ -51,5 +51,43 @@ describe('verify reports what differs', () => {
   it('fails two-arrow plans that differ in count or beyond one in a hundred', () => {
     expect(problems({ ...good, plans: { n: 99, wins: 3 } }, claim)).toHaveLength(1);
     expect(problems({ ...good, plans: { n: 100, wins: 5 } }, claim)).toHaveLength(1);
+  });
+});
+
+describe('verify allows the close median its bootstrap interval', () => {
+  const good: Check = { id: 'x', arrival: 20, singles: 0, plans: { n: 100, wins: 3 }, casual: 0.4, close: null, closeBand: null };
+  const claim: Claim = { arrival: 20, casual: 0.4, close: null, plans: { n: 100, wins: 3 } };
+  const spread = (n: number, lo: number, hi: number) => Array.from({ length: n }, (_, i) => lo + i * (hi - lo) / (n - 1));
+  // 90 wins, two ways round: 45 passing a sight at 150-450 units, 45 at 1,400-1,900; the median falls between, at 925
+  const bimodal = [...spread(45, 150, 450), ...spread(45, 1400, 1900)];
+  const tight = spread(90, 190, 210);
+  const closeProblems = (xs: number[], close: number) => problems({ ...good, ...closeStats(xs) }, { ...claim, close });
+
+  it('passes a claim at the inner edge of either cluster of a bimodal sample', () => {
+    expect(closeStats(bimodal).close).toBe(925);
+    expect(closeProblems(bimodal, 450)).toEqual([]);
+    expect(closeProblems(bimodal, 1400)).toEqual([]);
+  });
+
+  it('fails a claim outside the interval and names the interval', () => {
+    expect(closeProblems(bimodal, 2100)).toHaveLength(1);
+    expect(closeProblems(bimodal, 100)).toHaveLength(1);
+    const [p] = closeProblems(tight, 400);
+    const [lo, hi] = closeBand(tight);
+    expect(p).toBe(`casual median close distance (units) 200, the site says 400 (tolerance ${TOL.close}), outside the bot's 99% bootstrap interval ${lo} to ${hi}`);
+  });
+
+  it('keeps a tight sample to its median: within the tolerance, not 200 units off', () => {
+    expect(closeProblems(tight, 200 + TOL.close)).toEqual([]);
+    expect(closeProblems(tight, 200 - TOL.close)).toEqual([]);
+    expect(closeProblems(tight, 0)).toHaveLength(1);
+    const [lo, hi] = closeBand(tight);
+    expect(lo).toBeGreaterThanOrEqual(190);
+    expect(hi).toBeLessThanOrEqual(210);
+  });
+
+  it('draws the same interval every time (seeded)', () => {
+    expect(closeBand(bimodal)).toEqual(closeBand(bimodal));
+    expect(closeStats([Infinity])).toEqual({ close: null, closeBand: null });
   });
 });

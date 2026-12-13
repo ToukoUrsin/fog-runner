@@ -46,7 +46,8 @@ No GRID data and no pipeline needed (Node 22.18 or later). `scripts/verify.mjs` 
 - the shipped route reaches the goal unseen, at the arrival time `index.json` gives (within one frame plus its rounding);
 - none of the 8 arrows, held from the start with no switch, reaches the goal;
 - the plans that hold one arrow and then another (the ship gate) clear as often as the level file's `stats.hold` says, within 1% of the plans;
-- a casual bot, 400 runs from a fixed seed, wins at a rate close to the one in `index.json` (`numbers.json` for the featured level): within three standard deviations of the gap between two independent samples of 400 runs, `3 * sqrt(p * (1 - p) * (1/400 + 1/400))` with p the site's rate, and never tighter than 3 points (10.6 points at 45%, 7.6 at 15%); and its wins' median closest distance to a sight edge is within 50 units.
+- a casual bot, 400 runs from a fixed seed, wins at a rate close to the one in `index.json` (`numbers.json` for the featured level): within three standard deviations of the gap between two independent samples of 400 runs, `3 * sqrt(p * (1 - p) * (1/400 + 1/400))` with p the site's rate, and never tighter than 3 points (10.6 points at 45%, 7.6 at 15%);
+- the site's median closest distance of the bot's wins to a sight edge is within 50 units of the bot's own median or inside the bot's 99% bootstrap interval of that median (2,000 resamples from a fixed seed), because wins that pass a sight on either side make two clusters and the median of a few dozen wins jumps between them.
 
 It exits 1 when a route fails, a single held arrow clears a level, or a number is outside its tolerance. The bot uses its own seeded random numbers, not the pipeline's, so its figures match on every machine but differ a little from the pipeline's; that is what the tolerances allow for. `tests/verify.test.ts` runs the same checks on local level files, when they are present.
 
