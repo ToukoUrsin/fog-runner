@@ -535,7 +535,7 @@ function askLine(now: number) {
   if (state !== 'result' || lineCalled || callsAsking || now - callsAskedAt < CALLS_ASK_MS || !run || !session) return;
   callsAskedAt = now; callsAsking = true;
   const on = screen, level = { id: run.L.id, level: session.i };
-  fetch(`${CALLS_URL}?game=${encodeURIComponent(liveOut.src)}`)
+  fetch(`${CALLS_URL}?game=${encodeURIComponent(liveOut.src)}`, { cache: 'no-store' })
     .then(r => (r.ok ? r.json() : null))
     .then(v => { if (screen === on) lineCalled = calledLine(splitFor(asSplit(v?.line), level)); })
     .catch(() => {})

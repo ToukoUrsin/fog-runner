@@ -81,7 +81,7 @@ function connect() {
 async function findCallAddress() {
   const page = new URL(window.location.href);
   const local = isLoopbackHost(page.hostname);
-  const where: Where | null = local ? await fetch('api/where').then(r => (r.ok ? r.json() : null)).catch(() => null) : null;
+  const where: Where | null = local ? await fetch('api/where', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null) : null;
   setCallAddress(callAddress(page, where));
   if (local) window.setTimeout(findCallAddress, WHERE_EVERY_MS);
 }
