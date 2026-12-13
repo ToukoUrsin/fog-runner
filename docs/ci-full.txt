@@ -1,4 +1,4 @@
-CI on a40d73e, 13 Dec 2026, clean remote sandboxes (4 vCPU): unit job (E2E=0 bash ci.sh), then Playwright in 6 shards (--fully-parallel --workers=2).
+CI on a40d73e, 13 Dec 2026, clean remote sandboxes (4 vCPU): unit job (E2E=0 bash ci.sh), then Playwright in 6 jobs (--shard=k/6 --fully-parallel --workers=2). Correction (13 Dec): this suite does not split by --shard, so each of the 6 jobs ran the whole browser suite of 104 tests (1 skipped); all 104 passed in every job. The commit message of e128611 counted them 6 times ("617 Playwright passed"); the right count is 104.
 
 == unit
  ✓ tests/server.test.ts (103 tests) 3410ms

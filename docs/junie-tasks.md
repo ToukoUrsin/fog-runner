@@ -364,3 +364,13 @@ A judge: "At a Cloud9 booth one person plays and fifteen people wait." The stron
 3. Works with npm run booth on the booth laptop's own network (the QR uses the address the booth server is reached at) and on the hosted server. A booth with no phones plays exactly as now.
 4. Tests: server unit tests (one call per phone per level, calls close at the countdown's end, cap, cleared per run); Playwright with three contexts (the game, /board, a phone at 390x844 on /call): the phone calls, /board shows the split, the result line shows. Keep sight radii, speed and scoring as they are; keep every existing test passing.
 5. README: one short section on it.
+
+## Task 37: six tests from a clean remote run after Tasks 34-36
+
+1. tests/guide.test.ts "the intro camera > draws the card while the camera frames the pair, and has it gone before the camera moves": expected 1.5999999999999999 to be greater than or equal to 1.6 (a float sum; compare with a small epsilon or fix the timing arithmetic).
+2. tests/guide.test.ts "the intro card layout > keeps the card across the top when the pair, framed there, fills the screen": expected side 'top', got 'left' (Task 35.3 changed the card placement; decide whether the test's case still holds).
+3. tests/e2e/board.spec.ts:74 "a run signed in the game appears on /board within 2 s": expected __board.fresh() to contain "DCB 300", received "EDC 986 1797165818578" (since Task 35.2 fresh() seems to return another run's row with a time suffix: check that /board highlights the run just signed by this page, and what fresh() returns).
+4. tests/e2e/board.spec.ts:106 "a /board opened after the sign highlights the row just signed": waitForFunction timed out after 5 s at board.spec.ts:124.
+5. tests/e2e/line.spec.ts:97 "the result screen says nothing of the line when no phone called": TypeError: Cannot read properties of null (reading 'called') at line.spec.ts:104 (the hook the test reads returns null on that screen).
+6. tests/e2e/line.spec.ts:141 "the line calls a real chase ...": the beforeAll hook (startBooth) timed out after 120 s; other specs start the booth server the same way, so compare with them (port, data folder, the booth address for phones from Task 36.3).
+The e2e suite runs with --fully-parallel and 2 workers; tests must not depend on each other's board rows.
