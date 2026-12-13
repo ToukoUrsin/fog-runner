@@ -177,10 +177,12 @@ function paddedBody(bytes: number): string {
 const letters = (i: number) => 'O' + String.fromCharCode(65 + Math.floor(i / 26), 65 + (i % 26));
 const LIMIT = 20 * 1024;
 const RATE_MAX_POSTS = 30;   // server.mjs: POSTs per IP per minute
-// GET /api/scores/stream through node:http; next(n) waits for the n-th board pushed
+// GET /api/scores/stream through node:http; next(n) waits for the n-th board pushed, nextLive(n) for the n-th live
+// chase message (event: live, Task 35.4)
 type Pushed = { day: string; scores: (Entry & { at: number })[]; now: number };
 function watch(s: Server) {
   const boards: Pushed[] = [];
+  const lives: unknown[] = [];
   let wake = () => {};
   let type = '';
   const req = http.get({ host: '127.0.0.1', port: s.port, path: '/api/scores/stream', agent: false }, res => {
@@ -189,18 +191,22 @@ function watch(s: Server) {
     res.on('data', (d: Buffer) => {
       buf += d.toString();
       for (let i = buf.indexOf('\n\n'); i >= 0; i = buf.indexOf('\n\n')) {
-        const data = buf.slice(0, i).split('\n').find(l => l.startsWith('data: '));
+        const lines = buf.slice(0, i).split('\n');
+        const data = lines.find(l => l.startsWith('data: '));
         buf = buf.slice(i + 2);
-        if (data) { boards.push(JSON.parse(data.slice(6))); wake(); }
+        if (data) { (lines.includes('event: live') ? lives : boards).push(JSON.parse(data.slice(6))); wake(); }
       }
     });
   });
   req.on('error', () => {});
-  const next = (n: number) => new Promise<Pushed>(resolve => {
-    const check = () => { if (boards.length >= n) resolve(boards[n - 1]); else wake = check; };
+  const nth = <T>(list: T[], n: number) => new Promise<T>(resolve => {
+    const check = () => { if (list.length >= n) resolve(list[n - 1]); else wake = check; };
     check();
   });
-  return { next, type: () => type, close: () => req.destroy() };
+  return {
+    next: (n: number) => nth(boards, n), nextLive: (n: number) => nth(lives, n),
+    lives: () => lives.length, type: () => type, close: () => req.destroy(),
+  };
 }
 
 describe('GET /api/scores', () => {
@@ -739,6 +745,92 @@ describe('GET /api/scores/stream', () => {
     expect((await fetch(s.url + '/api/scores/stream', { method: 'POST' })).status).toBe(405);
     expect((await post(s, walked('AFT', 5))).status).toBe(200);
     await healthy(s);
+  });
+});
+
+// Task 35.4: the game's live chase message, re-sent at once to every /board watching; the server keeps nothing
+describe('POST /api/live', () => {
+  let s: Server;
+  beforeAll(async () => { s = await startServer(tempDir('live')); });
+  afterAll(() => s.stop());
+
+  const liveRun = { id: 'open-1', level: 0, levels: 3, phase: 'play', data: 'data/', runner: [1200, 1000], trail: [], enemies: [{ name: 'Busio', x: 2000, y: 2300 }] };
+  const message = (seq: number, run: unknown = liveRun) => ({ src: 'game1', seq, run });
+  const postLive = (body: unknown) => fetch(s.url + '/api/live', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: typeof body === 'string' ? body : JSON.stringify(body),
+  });
+
+  it('sends the message on to every watcher as it came, and answers 204', async () => {
+    const a = watch(s), b = watch(s);
+    try {
+      await a.next(1); await b.next(1);
+      const r = await postLive(message(1));
+      expect(r.status).toBe(204);
+      expect(await a.nextLive(1)).toEqual(message(1));
+      expect(await b.nextLive(1)).toEqual(message(1));
+      expect((await postLive(message(2, null))).status).toBe(204);
+      expect(await a.nextLive(2)).toEqual(message(2, null));
+    } finally {
+      a.close(); b.close();
+    }
+  });
+
+  it('keeps nothing: a board connecting later hears only the board, and GET /api/scores is unchanged', async () => {
+    expect((await postLive(message(3))).status).toBe(204);
+    const w = watch(s);
+    try {
+      expect(await w.next(1)).toEqual({ day: DAY, scores: [], now: expect.any(Number) });
+      await new Promise(res => setTimeout(res, 300));
+      expect(w.lives()).toBe(0);
+      expect(await board(s)).toEqual({ day: DAY, scores: [] });
+    } finally {
+      w.close();
+    }
+  });
+
+  const bad: [string, unknown][] = [
+    ['not JSON', '{"src":'],
+    ['no src', { seq: 1, run: null }],
+    ['no seq', { src: 'g', run: null }],
+    ['a fractional seq', { src: 'g', seq: 1.5, run: null }],
+    ['a long src', { src: 'g'.repeat(41), seq: 1, run: null }],
+    ['no run', { src: 'g', seq: 1 }],
+    ['a run without enemies', message(1, { ...liveRun, enemies: undefined })],
+    ['a map from elsewhere', message(1, { ...liveRun, data: 'https://example.com/' })],
+    ['a body over 8 KB', message(1, { ...liveRun, trail: Array.from({ length: 1000 }, () => [12345, 12345]) })],
+  ];
+  for (const [why, body] of bad) {
+    it(`refuses ${why} with 400 and sends nothing on`, async () => {
+      const w = watch(s);
+      try {
+        await w.next(1);
+        expect((await postLive(body)).status).toBe(400);
+        await new Promise(res => setTimeout(res, 100));
+        expect(w.lives()).toBe(0);
+      } finally {
+        w.close();
+      }
+    });
+  }
+
+  it('answers other methods with 405', async () => {
+    expect((await fetch(s.url + '/api/live')).status).toBe(405);
+  });
+
+  it('takes ten a second from one game, and slows down a flood', async () => {
+    const paced: number[] = [];
+    for (let i = 0; i < 20; i++) {
+      paced.push((await postLive(message(100 + i))).status);
+      await new Promise(res => setTimeout(res, 100));
+    }
+    expect(paced.every(c => c === 204)).toBe(true);
+    // 40 at once land in at most two of the server's seconds, 15 each at most
+    const flood = await Promise.all(Array.from({ length: 40 }, (_, i) => postLive(message(200 + i)).then(r => r.status)));
+    expect(flood.filter(c => c === 429).length).toBeGreaterThanOrEqual(10);
+    // another game window behind the same router still gets through
+    expect((await postLive({ ...message(1), src: 'game2' })).status).toBe(204);
+    await new Promise(res => setTimeout(res, 1100));
+    expect((await postLive(message(300))).status).toBe(204);
   });
 });
 

@@ -3,12 +3,18 @@
 // the level, the clock, the runner and its trail, every enemy and its sight, the towers that still see, and the goal.
 // /board draws it beside today's board (livemap.ts). When no run is playing the game says so once; a board that hears
 // nothing for LIVE_STALE_MS (the game window closed or hung) also goes back to the board alone. Pure (no DOM).
+// Task 35.4: the same message also goes to the server (POST api/live, ServerRelay), which re-sends it at once to every
+// /board over its event stream and keeps nothing, so a board in another browser or on another machine shows the chase;
+// the BroadcastChannel stays for a booth with no server. Each message names its game window (src) and counts (seq):
+// a board hearing both ways takes each message once, and follows one game at a time.
 import { Run, RC, RT, GOALR } from './engine';
 
 export const LIVE_CHANNEL = 'fog-live';
 export const LIVE_EVERY_MS = 100;     // ten times a second
 export const LIVE_STALE_MS = 1500;
 export const LIVE_TRAIL = 150;        // the runner's last points (Run.path keeps one every 0.1 s): 15 s of trail
+export const LIVE_URL = 'api/live';
+export const RELAY_REST_MS = 5000;    // after a failed POST (no server, offline) the relay rests this long
 
 export type Phase = 'intro' | 'play' | 'result';
 export interface LiveDot { name: string; x: number; y: number }
@@ -20,7 +26,7 @@ export interface LiveRun {
   sightR: number; towerR: number; goalR: number;
   outcome: 'reached' | 'caught' | 'time' | null; by: string | null;
 }
-export interface LiveMessage { run: LiveRun | null }
+export interface LiveMessage { src: string; seq: number; run: LiveRun | null }
 
 // where the run stands: level (0-based) of levels; data: the level data folder the board loads the map from; clock:
 // the real game's clock at the run's time
@@ -29,9 +35,9 @@ export function liveRun(r: Run, place: LivePlace): LiveRun {
   const t = r.outcome?.t ?? r.t;
   return {
     ...place, id: r.L.id, t, dur: r.L.dur,
-    runner: [r.x, r.y], trail: r.path.slice(-LIVE_TRAIL).map(([, x, y]): [number, number] => [x, y]), goal: r.L.goal,
+    runner: point(r.x, r.y), trail: r.path.slice(-LIVE_TRAIL).map(([, x, y]) => point(x, y)), goal: point(r.L.goal[0], r.L.goal[1]),
     enemies: dotsAt(r.enemies, t), allies: dotsAt(r.allies, t),
-    towers: r.enemyTowersAt(t).map((w): [number, number] => [w.x, w.y]),
+    towers: r.enemyTowersAt(t).map(w => point(w.x, w.y)),
     sightR: RC, towerR: RT, goalR: GOALR,
     outcome: r.outcome?.kind ?? null, by: r.outcome?.kind === 'caught' ? r.outcome.by : null,
   };
@@ -41,19 +47,23 @@ function dotsAt(actors: Run['enemies'], t: number): LiveDot[] {
   for (const a of actors) {
     if (!a.tr.isAlive(t)) continue;
     const [x, y] = a.tr.at(t);
-    if (!Number.isNaN(x)) out.push({ name: a.name, x, y });
+    if (!Number.isNaN(x)) out.push({ name: a.name, x: Math.round(x), y: Math.round(y) });
   }
   return out;
 }
+// whole map units (the map is 15000 across): the message stays small enough to relay ten times a second
+const point = (x: number, y: number): [number, number] => [Math.round(x), Math.round(y)];
 
 // the game's side: at most one message every LIVE_EVERY_MS; current() is only asked when one is due. The schedule
 // keeps its own beat, so frames that land a little early (99.9 ms on a 60 Hz screen) still give ten a second. No run
 // playing is said once, then nothing until the next run.
 export interface Post { postMessage(m: LiveMessage): void }
+const newSrc = () => Math.random().toString(36).slice(2, 10);
 export class LiveSender {
   private lastAt = -Infinity;
   private wasLive = false;
-  constructor(private out: Post | null) {}
+  private seq = 0;
+  constructor(private out: Post | null, readonly src = newSrc()) {}
   tick(now: number, current: () => LiveRun | null) {
     const since = now - this.lastAt;
     if (!this.out || since < LIVE_EVERY_MS) return;
@@ -61,23 +71,55 @@ export class LiveSender {
     const run = current();
     if (!run && !this.wasLive) return;
     this.wasLive = !!run;
-    this.out.postMessage({ run });
+    this.out.postMessage({ src: this.src, seq: ++this.seq, run });
   }
 }
 
-// the board's side: the last run heard, while it is fresh
+// the game's messages to the server: one POST at a time; a message due while one is on its way waits, and a newer one
+// takes its place, so the board always gets the latest state and the server never more than LiveSender sends. After a
+// failure it rests RELAY_REST_MS and drops what came meanwhile.
+export type Send = (body: string) => Promise<boolean>;
+export class ServerRelay implements Post {
+  private busy = false;
+  private waiting: LiveMessage | null = null;
+  private restUntil = -Infinity;
+  constructor(private send: Send, private now: () => number) {}
+  postMessage(m: LiveMessage) {
+    if (this.now() < this.restUntil) return;
+    if (this.busy) { this.waiting = m; return; }
+    this.busy = true;
+    this.send(JSON.stringify(m)).catch(() => false).then(ok => this.done(ok));
+  }
+  private done(ok: boolean) {
+    this.busy = false;
+    const next = this.waiting;
+    this.waiting = null;
+    if (!ok) this.restUntil = this.now() + RELAY_REST_MS;
+    else if (next) this.postMessage(next);
+  }
+}
+// every way out at once (the BroadcastChannel and the server)
+export const allOf = (outs: Post[]): Post => ({ postMessage: m => { for (const o of outs) o.postMessage(m); } });
+
+// the board's side: the last run heard, while it is fresh. A message heard already (the other way) is dropped, and so
+// is another game's while the one followed plays.
 export class LiveView {
   private run: LiveRun | null = null;
   private at = -Infinity;
+  private src = '';
+  private seq = 0;
   heard = 0;   // messages taken (the test build counts the rate)
   take(m: unknown, now: number) {
     if (!isLiveMessage(m)) return;
+    if (m.src === this.src ? m.seq <= this.seq : this.current(now) !== null) return;
+    this.src = m.src; this.seq = m.seq;
     this.run = m.run; this.at = now; this.heard++;
   }
   current(now: number): LiveRun | null { return now - this.at < LIVE_STALE_MS ? this.run : null; }
 }
 function isLiveMessage(m: unknown): m is LiveMessage {
   if (!m || typeof m !== 'object' || !('run' in m)) return false;
-  const r = (m as LiveMessage).run;
+  const { src, seq, run: r } = m as LiveMessage;
+  if (typeof src !== 'string' || !Number.isInteger(seq)) return false;
   return r === null || (typeof r === 'object' && typeof r.id === 'string' && Array.isArray(r.runner) && Array.isArray(r.enemies));
 }

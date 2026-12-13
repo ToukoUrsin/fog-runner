@@ -19,7 +19,7 @@ import { lessonIn, countWords, reallyLine, clockAt, whoLine, taskLine, madeItLin
 import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
 import { introCam, frameAll, introPoints, followCam, blendCam, playSpan, edgeArrow, clearOfSight, Circle, vignetteStrength, warningsOn, introLayout, ontoMap, IntroLayout, TOP_LAYOUT, BAND_FADE, cardAlpha, sightMark, SightMark, sightTarget, widenFor } from './guide';
 import { INTRO_S, INTRO_DEAF_S, WALK_OFF_S, INITIALS_DEAF_S, RESULT_DEAF_S, RESULT_WAIT_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
-import { LIVE_CHANNEL, LiveRun, LiveSender, liveRun } from './live';
+import { LIVE_CHANNEL, LIVE_URL, LiveRun, LiveSender, Post, ServerRelay, allOf, liveRun } from './live';
 import type { BotKind } from '../../scripts/bots.ts';
 
 type IndexEntry = DailyEntry & { title: string };
@@ -510,8 +510,16 @@ function frame(now: number) {
 }
 function spin(ms: number) { const end = performance.now() + ms; while (performance.now() < end); }
 // the live chase on the second monitor (live.ts, Task 28.5): the intro, play and result of the level being played, sent
-// to /board in another window of this browser; nothing on the other screens
-const liveOut = new LiveSender(typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(LIVE_CHANNEL) : null);
+// to /board in another window of this browser and, through the server (Task 35.4), to /board anywhere; nothing on the
+// other screens
+const liveOut = new LiveSender(allOf(liveOuts()));
+function liveOuts(): Post[] {
+  const relay = new ServerRelay(postLive, () => performance.now());
+  return typeof BroadcastChannel !== 'undefined' ? [new BroadcastChannel(LIVE_CHANNEL), relay] : [relay];
+}
+function postLive(body: string): Promise<boolean> {
+  return fetch(LIVE_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body }).then(r => r.ok);
+}
 function liveNow(): LiveRun | null {
   const phase = state === 'intro' || state === 'play' || state === 'result' ? state : null;
   if (!phase || !run || !session) return null;
@@ -1225,6 +1233,8 @@ if (TEST) {
     // start a session whose first level is this one (the day's others after it), as a fan pressing on the attract loop
     playFirst: (id: string) => newSession([id, ...pickLevels().filter(x => x !== id)].slice(0, LEVELS_PER_RUN)),
     run: () => run,
+    // the name this window's live chase messages carry (live.ts LiveSender): a test's /board follows only this game
+    liveSrc: () => liveOut.src,
     // the screen direction the gold goal arrow points (also while the goal is on screen and the arrow is not drawn)
     goalWay: () => (run ? goalWay(run) : null),
     // the intro card as last drawn (1920x1080 canvas units): the runner, the goal ring's points (at the height the

@@ -2,7 +2,8 @@
 // Live from the server's Server-Sent Events; with no server it shows this device's board, updated by the game window
 // on the same machine through a BroadcastChannel, so a laptop with two screens works with the Wi-Fi off.
 // On load it also sends again the runs this device signed today that the server lost (scores.ts resendLost).
-// While the game window plays a level, the live chase (live.ts, livemap.ts) shows beside the board.
+// While the game window plays a level, the live chase (live.ts, livemap.ts) shows beside the board: from the game in this
+// browser over a BroadcastChannel, and from a game anywhere through the server's event stream (event "live", Task 35.4).
 import { W, H, COL, FONT, text, panel, type Box } from './render';
 import { Entry, CHANNEL, localBoard, resendLost } from './scores';
 import { cacheForOffline } from './offline';
@@ -55,6 +56,7 @@ function showLocal() { if (!live) show(localBoard(), 'local'); }
 function connect() {
   const es = new EventSource('api/scores/stream');
   es.onmessage = m => fromServer(JSON.parse(m.data));
+  es.addEventListener('live', m => hearLive(JSON.parse((m as MessageEvent).data)));
   es.onerror = () => { es.close(); live = false; showLocal(); window.setTimeout(connect, RETRY_MS); };
 }
 function listenLocal() {
@@ -63,14 +65,18 @@ function listenLocal() {
   }
   window.setInterval(showLocal, LOCAL_POLL_MS);
 }
-const chase = new LiveView();
+let chase = new LiveView();
+// test builds: the one game this board takes (__board.follow), as the Playwright workers' games share one server
+let following: string | null = null;
 function listenLive() {
   if (typeof BroadcastChannel === 'undefined') return;
-  new BroadcastChannel(LIVE_CHANNEL).onmessage = e => {
-    chase.take(e.data, performance.now());
-    const r = chase.current(performance.now());
-    if (r) loadLiveMap(r.data);
-  };
+  new BroadcastChannel(LIVE_CHANNEL).onmessage = e => hearLive(e.data);
+}
+function hearLive(m: unknown) {
+  if (following !== null && (m as { src?: unknown } | null)?.src !== following) return;
+  chase.take(m, performance.now());
+  const r = chase.current(performance.now());
+  if (r) loadLiveMap(r.data);
 }
 
 // ---------- drawing ----------
@@ -138,6 +144,7 @@ if (import.meta.env.VITE_TEST === '1') {
       return r && { id: r.id, phase: r.phase, level: r.level, clock: r.clock, t: r.t, runner: r.runner, enemies: r.enemies.length, verdict: liveVerdict(r)[0], map: liveMapReady() };
     },
     heard: () => chase.heard,
+    follow: (src: string) => { following = src; chase = new LiveView(); },
     boxes: () => ({ board: boardBox(performance.now()), chase: liveBox() }),
   };
 } else if (import.meta.env.PROD) {

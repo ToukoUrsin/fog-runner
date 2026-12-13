@@ -31,6 +31,10 @@ const RUN_ID = /^[a-z0-9]{8,40}$/;
 const MAX_ASKED = 50;   // run ids one board request may ask about (scores.ts keeps at most this many a day)
 const MAX_WATCHERS = 100;
 const PUSH_EVERY_MS = 30000;
+const MAX_LIVE_BYTES = 8 * 1024;   // one live.ts message: about 2 KB with its 15 s trail
+const LIVE_MAX_PER_S = 15;         // live messages per game window in one second: the game sends ten
+const LIVE_IP_MAX_PER_S = 120;     // and per IP (a booth's laptops, or fans behind one venue router)
+const LIVE_DATA = new Set(['data/', 'sample/']);   // the level folders a live message may name (the board loads its map)
 
 // ---------- scores ----------
 const mem = new Map();
@@ -125,6 +129,7 @@ function storeRun(day, run, score) {
 const watchers = new Set();
 function pushBoard(res) { res.write(`data: ${JSON.stringify({ ...boardNow(), now: Date.now() })}\n\n`); }
 function pushToWatchers() { for (const res of watchers) pushBoard(res); }
+function pushLive(json) { for (const res of watchers) res.write(`event: live\ndata: ${json}\n\n`); }
 setInterval(pushToWatchers, PUSH_EVERY_MS).unref();
 function streamScores(req, res) {
   if (watchers.size >= MAX_WATCHERS) return send(res, 503, { error: 'busy' });
@@ -133,6 +138,30 @@ function streamScores(req, res) {
   watchers.add(res);
   req.on('close', () => watchers.delete(res));
   pushBoard(res);
+}
+
+// ---------- live chase relay (Task 35.4): the game's live.ts message, re-sent at once to every watcher; nothing kept ----------
+const isLive = m => !!m && typeof m === 'object' && typeof m.src === 'string' && m.src.length <= 40 && Number.isInteger(m.seq)
+  && (m.run === null || isLiveRun(m.run));
+const isLiveRun = r => !!r && typeof r === 'object' && typeof r.id === 'string' && LIVE_DATA.has(r.data)
+  && Array.isArray(r.runner) && Array.isArray(r.enemies);
+const parsedJson = s => { try { return JSON.parse(s); } catch { return null; } };
+function postLive(req, res) {
+  const ip = clientIp(req);
+  if (liveLimited(ip, LIVE_IP_MAX_PER_S)) return send(res, 429, { error: 'slow down' });
+  readBody(req, body => {
+    const m = body === null ? null : parsedJson(body);
+    if (!isLive(m)) return send(res, 400, { error: 'bad live message' });
+    if (liveLimited(`${ip} ${m.src}`, LIVE_MAX_PER_S)) return send(res, 429, { error: 'slow down' });
+    pushLive(JSON.stringify(m));
+    res.writeHead(204, { 'cache-control': 'no-store' }); res.end();
+  }, MAX_LIVE_BYTES);
+}
+const liveHits = new Map();   // "ip" or "ip src" -> { sec, n }: live messages in the current second
+function liveLimited(key, max) {
+  const sec = Math.floor(Date.now() / 1000), h = liveHits.get(key);
+  if (!h || h.sec !== sec) { liveHits.set(key, { sec, n: 1 }); return false; }
+  return ++h.n > max;
 }
 
 // ---------- rate limit: at most RATE_MAX_POSTS per IP in any RATE_WINDOW_MS ----------
@@ -147,6 +176,7 @@ function limited(ip) {
 function forgetIdleIps() {
   const now = Date.now();
   for (const [ip, h] of hits) if (h.every(t => now - t >= RATE_WINDOW_MS)) hits.delete(ip);
+  for (const [key, h] of liveHits) if (now - h.sec * 1000 >= RATE_WINDOW_MS) liveHits.delete(key);
 }
 setInterval(forgetIdleIps, RATE_WINDOW_MS).unref();
 const clientIp = req => (TRUST_FLY_IP && req.headers['fly-client-ip']) || req.socket.remoteAddress || '';
@@ -155,11 +185,11 @@ const clientIp = req => (TRUST_FLY_IP && req.headers['fly-client-ip']) || req.so
 function send(res, code, body, type = 'application/json') {
   res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store' }); res.end(typeof body === 'string' ? body : JSON.stringify(body));
 }
-// Reads the whole body; a body over MAX_BODY_BYTES is drained and reported as null so the client still gets an answer.
-function readBody(req, done) {
+// Reads the whole body; a body over max bytes is drained and reported as null so the client still gets an answer.
+function readBody(req, done, max = MAX_BODY_BYTES) {
   const chunks = []; let size = 0;
-  req.on('data', d => { size += d.length; if (size <= MAX_BODY_BYTES) chunks.push(d); });
-  req.on('end', () => done(size > MAX_BODY_BYTES ? null : Buffer.concat(chunks).toString('utf8')));
+  req.on('data', d => { size += d.length; if (size <= max) chunks.push(d); });
+  req.on('end', () => done(size > max ? null : Buffer.concat(chunks).toString('utf8')));
   req.on('error', () => {});
 }
 function postScore(req, res) {
@@ -213,6 +243,7 @@ function route(req, res) {
   const { pathname, searchParams } = new URL(req.url, 'http://x');
   if (pathname === '/healthz') return send(res, 200, { ok: true });
   if (pathname === '/api/scores/stream') return req.method === 'GET' ? streamScores(req, res) : send(res, 405, { error: 'method' });
+  if (pathname === '/api/live') return req.method === 'POST' ? postLive(req, res) : send(res, 405, { error: 'method' });
   if (pathname === '/api/scores') {
     if (req.method === 'GET') return send(res, 200, searchParams.has('have') ? { ...boardNow(), have: heldRuns(searchParams.get('have')) } : boardNow());
     if (req.method === 'POST') return postScore(req, res);

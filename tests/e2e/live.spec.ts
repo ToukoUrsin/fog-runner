@@ -1,6 +1,9 @@
 // Task 28.5: the live chase on the second monitor. The game on one page, /board on another page of the same browser
 // context (the booth laptop's two screens): while a level is on (intro, play, result) /board shows it beside today's
 // board, from the game's own state sent over a BroadcastChannel ten times a second; otherwise the board alone.
+// Task 35.4: the game also posts each message to the server, which sends it on to every /board over its event stream,
+// so /board in another browser (its own context) shows the chase too. The workers' games share the one test server:
+// each test's board follows its own game only (__board.follow).
 // Runs against the test build (npm run build:test); the board exposes __board there, the game __fog.
 import { test, expect, Page } from '@playwright/test';
 import { existsSync } from 'node:fs';
@@ -27,6 +30,10 @@ async function waitChase(board: Page, phase: string | null, level?: number) {
     [phase, level] as const,
     { timeout: 2000, polling: 50 },
   );
+}
+async function follow(board: Page, game: Page) {
+  const src = await game.evaluate(() => (window as any).__fog.liveSrc());
+  await board.evaluate(s => (window as any).__board.follow(s), src);
 }
 const overlap = (a: number[], b: number[]) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 const onCanvas = (b: number[]) => b[0] >= 0 && b[1] >= 0 && b[2] <= 1920 && b[3] <= 1080;
@@ -58,6 +65,7 @@ test.describe('the live chase on the second monitor', () => {
     await game.goto('/');
     await game.bringToFront();                  // the board takes the messages in the background, like a second screen
     await waitState(game, 'attract', 30000);
+    await follow(board, game);
 
     // attract: no run, nothing sent, the board alone in the middle
     await game.waitForTimeout(1000);
@@ -130,10 +138,57 @@ test.describe('the live chase on the second monitor', () => {
     await game.goto('/');
     await game.bringToFront();
     await waitState(game, 'attract', 30000);
+    await follow(board, game);
     await tap(game);
     await startLevel(game);
     await waitChase(board, 'play', 0);
     await game.close();
     await waitChase(board, null);
+  });
+
+  test('/board in another browser shows the chase through the server', async ({ browser, context }) => {
+    const elsewhere = await browser.newContext({ viewport: { width: 1920, height: 1080 } });   // no BroadcastChannel reaches it
+    try {
+      const errors: string[] = [];
+      const board = await elsewhere.newPage();
+      const game = await context.newPage();
+      for (const p of [game, board]) p.on('pageerror', e => errors.push(String(e)));
+      await board.goto('/board');
+      await board.waitForFunction(() => (window as any).__board?.live() === true, null, { timeout: 10000 });
+      await game.goto('/');
+      await waitState(game, 'attract', 30000);
+      await follow(board, game);
+
+      await tap(game);
+      await waitState(game, 'intro');
+      await waitChase(board, 'intro', 0);
+
+      await startLevel(game);
+      await game.keyboard.down('ArrowRight');
+      await waitChase(board, 'play', 0);
+      const h0 = await heard(board);
+      await game.waitForTimeout(2000);
+      const h1 = await heard(board);
+      expect(h1 - h0).toBeGreaterThanOrEqual(14);
+      expect(h1 - h0).toBeLessThanOrEqual(22);
+      const ours = await game.evaluate(() => { const r = (window as any).__fog.run(); return { id: r.L.id, x: r.x, y: r.y, ended: !!r.outcome }; });
+      const shown = await chase(board);
+      expect(shown.id).toBe(ours.id);
+      expect(shown.enemies).toBeGreaterThan(0);
+      if (!ours.ended) expect(Math.hypot(shown.runner[0] - ours.x, shown.runner[1] - ours.y)).toBeLessThan(300);
+      await board.waitForFunction(() => (window as any).__board.chase()?.map === true, null, { timeout: 10000, polling: 100 });
+
+      await game.evaluate(() => (window as any).__fog.setSpeed(30));
+      await waitState(game, 'result');
+      await game.keyboard.up('ArrowRight');
+      await waitChase(board, 'result', 0);
+
+      // the game window closes: the board alone again
+      await game.close();
+      await waitChase(board, null);
+      expect(errors).toEqual([]);
+    } finally {
+      await elsewhere.close();
+    }
   });
 });
