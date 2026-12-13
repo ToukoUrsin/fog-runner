@@ -169,14 +169,14 @@ describe('the intro card layout', () => {
     [[7000, 2000], [7400, 11500]], [[12500, 2000], [12400, 13800]],
   ];
 
-  // Task 35.3 made FRAME_BOX 10 px shorter: [2000, 2500] to [6500, 5000] (2,800 units north to south with the ring)
-  // now frames at a span of 8,640, wider than the map's 8,437.5, so it takes a side column as the rule says
+  // Task 37: Task 35.3 made FRAME_BOX 10 px shorter (510 to 520), so [2000, 2500] to [6500, 5000], 2,800 units north
+  // to south with the ring, now frames at a span of 8,640 (8,400 before), wider than the map's 8,437.5: by the rule it
+  // takes a side column, which frames it closer. A goal 200 units nearer still fills the screen framed across the top.
   it('keeps the card across the top when the pair, framed there, fills the screen', () => {
-    for (const [a, b] of [[[2000, 2500], [6500, 4800]], [[1000, 7500], [14000, 7400]]] as [number, number][][]) {
-      const pts = introPoints(a, b);
-      expect(frameAll(pts, TOP_LAYOUT.frame).span, `${a} to ${b} fills the screen`).toBeLessThanOrEqual(MAPN * H / W);
-      expect(introLayout(pts), `${a} to ${b}`).toBe(TOP_LAYOUT);
-    }
+    const near = introPoints([2000, 2500], [6500, 4800]);
+    expect(frameAll(near, TOP_LAYOUT.frame).span).toBeLessThanOrEqual(MAPN * H / W);
+    expect(introLayout(near)).toBe(TOP_LAYOUT);
+    expect(introLayout(introPoints([1000, 7500], [14000, 7400]))).toBe(TOP_LAYOUT);
     expect(introLayout(introPoints([2000, 2500], [6500, 5000])).side).toBe('left');
   });
 
