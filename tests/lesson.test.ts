@@ -172,14 +172,16 @@ describe('the lesson in a word budget', () => {
   });
   it('is the full lesson when it fits, a shorter form when not, nothing when none fits', () => {
     expect(lessonIn(r(), null, 25)).toBe(lesson(r(), null));
-    expect(lessonIn(r(), null, 6)).toBe("Closest call: 250 units from Busio's sight.");
+    expect(lessonIn(r(), null, 7)).toBe("Closest call: 250 units from Busio's sight.");
+    expect(lessonIn(r(), null, 6)).toBe('Closest call: 250 units.');
     expect(lessonIn(r(), null, 4)).toBe('Closest call: 250 units.');
     expect(lessonIn(r(), null, 3)).toBe('');
   });
   it('a caught run keeps the side the route went', () => {
     const caught = play(level([enemy('Quid', 4200, 5000)]), 1, 0);
     expect(caught.outcome!.kind).toBe('caught');
-    const side = route([[3000, 5000], [3000, 4000], [3000, 3000], ...Array.from({ length: 200 }, (): [number, number] => [5000, 3000])], 7);
+    // the catch point is about (3057, 5000); the route keeps over PASS_NEAR units from it, so it says a side, not when
+    const side = route([[3000, 4600], [3000, 4000], [3000, 3000], ...Array.from({ length: 200 }, (): [number, number] => [5000, 3000])], 7);
     const full = lesson(caught, side), short = lessonIn(caught, side, 4);
     const word = full.match(/the route went ([a-z-]+) of it/)?.[1];
     expect(word, full).toBeDefined();
