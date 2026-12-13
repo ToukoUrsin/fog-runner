@@ -21,7 +21,8 @@ const onCanvas = (b: number[]) => b[0] >= 0 && b[1] >= 0 && b[2] <= 1920 && b[3]
 const line = (board: Page) => board.evaluate(() => (window as any).__board.line());
 const result = (game: Page) => game.evaluate(() => (window as any).__fog.result());
 
-// the game's level 1 played to its result, holding Right at 30x
+// the game's level 1 played to its result, holding Right at 30x; the result then runs in real time (Task 37: at 30x
+// its 20 s wait for a press, session.ts RESULT_WAIT_S, is under a second, and the screen is gone before it is read)
 async function playLevel1(game: Page) {
   await tap(game);
   await waitState(game, 'intro');
@@ -32,6 +33,7 @@ async function playLevel1(game: Page) {
   await game.evaluate(() => (window as any).__fog.setSpeed(30));
   await game.keyboard.down('ArrowRight');
   await waitState(game, 'result');
+  await game.evaluate(() => (window as any).__fog.setSpeed(1));
   await game.keyboard.up('ArrowRight');
 }
 // api/calls?game= answers with this level's split, settled with right of made + caught calls
@@ -108,20 +110,26 @@ test.describe("the line's calls", () => {
 
 // ---------- three contexts on a server of their own ----------
 type Booth = { url: string; port: number; stop: () => void };
-// server.mjs on a free port, serving the test build, scores in memory
+// server.mjs on a free port, serving the test build, scores in memory (no DATA_DIR), started as playwright.config's
+// webServer starts the suite's: plain node with only the variables it reads. Task 37: it was given the worker's whole
+// environment (NODE_OPTIONS with Playwright's own loader hooks among it, which can take over the server's web/src/*.ts
+// imports meant for Node's type stripping) and never got to listen; a server still not up says why within 20 s
+const BOOTH_START_MS = 20000;
 function startBooth(): Promise<Booth> {
-  const env: NodeJS.ProcessEnv = { ...process.env, PORT: '0', WEB_ROOT: 'web/dist-test' };
-  delete env.DATA_DIR; delete env.FLY_APP_NAME; delete env.HOST;
-  const child: ChildProcess = spawn(process.execPath, ['server/server.mjs'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, PORT: '0', WEB_ROOT: 'web/dist-test' };
+  const child: ChildProcess = spawn(process.execPath, ['server/server.mjs'], { cwd: process.cwd(), env, stdio: ['ignore', 'pipe', 'pipe'] });
   return new Promise((resolve, reject) => {
     let out = '', err = '';
+    const late = setTimeout(() => { child.kill(); reject(new Error(`server not up in ${BOOTH_START_MS} ms: ${out}${err}`)); }, BOOTH_START_MS);
     child.stdout!.on('data', (d: Buffer) => {
       out += d.toString();
       const m = /fog-runner on (\d+)/.exec(out);
-      if (m) resolve({ url: `http://127.0.0.1:${m[1]}`, port: Number(m[1]), stop: () => child.kill() });
+      if (!m) return;
+      clearTimeout(late);
+      resolve({ url: `http://127.0.0.1:${m[1]}`, port: Number(m[1]), stop: () => child.kill() });
     });
     child.stderr!.on('data', (d: Buffer) => { err += d.toString(); });
-    child.once('exit', code => reject(new Error(`server exited early (${code}): ${err}`)));
+    child.once('exit', code => { clearTimeout(late); reject(new Error(`server exited early (${code}): ${err}`)); });
   });
 }
 // the flat view with the speed guard off, as the flat project's own pages have it
