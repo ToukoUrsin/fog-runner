@@ -63,7 +63,7 @@ The first load fetches only what the attract screen's first frame draws: the ind
 
 ## Built with JetBrains Junie
 
-Thirty-two of the jobs were done by Junie, JetBrains' coding agent, through the Junie CLI on this repo with Claude Opus 5.5 as its model and `.junie/AGENTS.md` as its guidelines; Tasks 14, 16 and 17 ran as tasks in JetBrains Air. Each job was a written brief in `docs/junie-tasks.md`; when CI failed after a job, Junie got the failure log and fixed it. `bash scripts/authorship.sh ecce09e` counts the split from git up to the last Task 32 commit: Junie was co-author of 157 of the 266 commits, which added 13,846 of the 24,991 lines added to `web/`, `server/`, `scripts/`, `tests/` and `pipeline/`. The jobs that shaped the game:
+Thirty-three of the jobs were done by Junie, JetBrains' coding agent, through the Junie CLI on this repo with Claude Opus 5.5 as its model and `.junie/AGENTS.md` as its guidelines; Tasks 14, 16 and 17 ran as tasks in JetBrains Air. Each job was a written brief in `docs/junie-tasks.md`; when CI failed after a job, Junie got the failure log and fixed it. `bash scripts/authorship.sh 7da4cf6` counts the split from git up to the last Task 33 commit: Junie was co-author of 159 of the 272 commits, which added 13,919 of the 25,080 lines added to `web/`, `server/`, `scripts/`, `tests/` and `pipeline/`. The jobs that shaped the game:
 
 - the 3D slab view, drawn in three.js at the engine's exact sight radius (Tasks 11, 20);
 - server-side replay of every signed run, the live second-monitor board and the offline booth (Task 6);
