@@ -374,3 +374,22 @@ A judge: "At a Cloud9 booth one person plays and fifteen people wait." The stron
 5. tests/e2e/line.spec.ts:97 "the result screen says nothing of the line when no phone called": TypeError: Cannot read properties of null (reading 'called') at line.spec.ts:104 (the hook the test reads returns null on that screen).
 6. tests/e2e/line.spec.ts:141 "the line calls a real chase ...": the beforeAll hook (startBooth) timed out after 120 s; other specs start the booth server the same way, so compare with them (port, data folder, the booth address for phones from Task 36.3).
 The e2e suite runs with --fully-parallel and 2 workers; tests must not depend on each other's board rows.
+
+## Task 38: one browser test after Task 37
+
+tests/e2e/line.spec.ts:149 "the line calls a real chase > a phone at 390x844 calls level 1, /board shows the split, the result says how the line called it":
+    Expected: "Call MADE IT or CAUGHT before GO"
+    Received: "Line says: 0 MADE IT · 0 CAUGHT"
+The relevant log lines:
+[12/142] [flat] › tests/e2e/line.spec.ts:149:3 › the line calls a real chase › a phone at 390x844 calls level 1, /board shows the split, the result says how the line called it
+  1) [flat] › tests/e2e/line.spec.ts:149:3 › the line calls a real chase › a phone at 390x844 calls level 1, /board shows the split, the result says how the line called it 
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: "Call MADE IT or CAUGHT before GO"
+    Received: "Line says: 0 MADE IT · 0 CAUGHT"
+        at /home/ubuntu/work/personal/hackathons/entries/devpost-cloud9-fog-runner-ci27/tests/e2e/line.spec.ts:177:41
+    Error Context: test-results/line-the-line-calls-a-real-7f5ef-says-how-the-line-called-it-flat/error-context.md
+    Error Context: test-results/line-the-line-calls-a-real-7f5ef-says-how-the-line-called-it-flat/error-context.md
+[17/142] [flat] › tests/e2e/offline.spec.ts:29:1 › with the worker active, /?view=flat and /?x=1 load online
+[18/142] [flat] › tests/e2e/offline.spec.ts:34:1 › with the worker active and the network gone, /?view=flat and /?x=1 load from the cached game page
+[19/142] [flat] › tests/e2e/offscreen.spec.ts:56:7 › no catch from off the screen at 1920x1080 › the casual bot's catches on today were on screen or marked for 1 s
+Find whether /board (or /call) shows the split line where the test expects the "call before GO" prompt (the call window open, no calls yet), decide which is right against Task 36 in docs/junie-tasks.md (while calls are open and none came in, the line should be asked to call; the split shows once a call came in or the window closed), fix it, and keep the rest of line.spec passing.
