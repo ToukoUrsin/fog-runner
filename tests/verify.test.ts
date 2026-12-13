@@ -23,7 +23,7 @@ describe('verify on the local level files', () => {
 });
 
 describe('verify reports what differs', () => {
-  const good: Check = { id: 'x', arrival: 20, singles: 0, plans: { n: 100, wins: 3 }, casual: 0.4, close: 200 };
+  const good: Check = { id: 'x', arrival: 20, singles: 0, plans: { n: 100, wins: 3 }, casual: 0.4, close: 200, closeBand: null };
   const claim: Claim = { arrival: 20, casual: 0.4, close: 200, plans: { n: 100, wins: 3 } };
 
   it('passes a level whose numbers agree within the tolerances', () => {

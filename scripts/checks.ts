@@ -4,7 +4,8 @@
 // two-arrow plans of the ship gate (holdRate) and the casual bot (scripts/bots.ts) must come out as index.json, the
 // level file's stats.hold and numbers.json (featured) say, within TOL (the casual win rate: within casualTol). The bot
 // runs CASUAL_RUNS times from starts jittered as pipeline/lib.py starts() does, with this file's own seeded random
-// numbers, so its numbers come out the same on every machine but are not the pipeline's runs: hence the tolerance.
+// numbers, so its numbers come out the same on every machine but are not the pipeline's runs: hence the tolerance. Its
+// wins' median close distance agrees within TOL.close or inside its own bootstrap interval (closeBand, BOOT).
 // Node type stripping imports this file: types only, no TypeScript-only syntax.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,6 +24,7 @@ export const TOL = {
   close: 50,                      // map units: the median closest call of its winning runs
   plans: 0.01,                    // the share of two-arrow plans that may end the other way (a frame on a sight edge)
 };
+export const BOOT = { resamples: 2000, level: 0.99 };  // the bootstrap interval of the close median (closeBand)
 
 // how far the bot's casual win rate may be from the site's rate p: three standard deviations of the difference of two
 // independent samples (CASUAL_RUNS here, SITE_CASUAL_RUNS in the pipeline), at least TOL.casualFloor; 0.106 at p = 0.45
@@ -34,7 +36,7 @@ export interface IndexEntry { id: string; arrival?: number; casual?: number; clo
 export interface Index { levels: IndexEntry[]; featured?: string | null }
 export interface Data { index: Index; walk: Walk; levels: Map<string, LevelData> }
 export interface Plans { n: number; wins: number }
-export interface Check { id: string; arrival: number | null; singles: number; plans: Plans; casual: number | null; close: number | null }
+export interface Check { id: string; arrival: number | null; singles: number; plans: Plans; casual: number | null; close: number | null; closeBand: [number, number] | null }
 export interface Claim { arrival?: number; casual?: number; close?: number | null; plans?: Plans }
 
 // the levels a browser can be given: the daily pool, then the featured level
@@ -66,8 +68,9 @@ export function singleHoldsCleared(L: LevelData, walk: Walk): number {
 }
 
 // the casual bot CASUAL_RUNS times: its win rate (to the 0.001 as the level files store it) and the median, over its
-// wins, of the closest it came to an enemy player's sight edge, in whole units (pipeline/lib.py sim() close_median)
-export function casualBot(L: LevelData, walk: Walk): { casual: number | null; close: number | null } {
+// wins, of the closest it came to an enemy player's sight edge, in whole units (pipeline/lib.py sim() close_median),
+// with that median's bootstrap interval
+export function casualBot(L: LevelData, walk: Walk): { casual: number | null } & CloseStats {
   const rand = random(CASUAL_SEED);
   const starts = startsNear(L, walk, rand);
   const closes: number[] = [];
@@ -76,9 +79,27 @@ export function casualBot(L: LevelData, walk: Walk): { casual: number | null; cl
     const run = playLevel({ ...L, start }, walk, 'casual', rand, r => { close = Math.min(close, sightGap(r)); });
     if (run.outcome?.kind === 'reached') closes.push(close);
   }
-  if (!starts.length) return { casual: null, close: null };
+  if (!starts.length) return { casual: null, close: null, closeBand: null };
+  return { casual: Math.round(closes.length / starts.length * 1000) / 1000, ...closeStats(closes) };
+}
+
+export interface CloseStats { close: number | null; closeBand: [number, number] | null }
+
+// the median of the finite closest distances, in whole units, and its bootstrap interval; nulls with none
+export function closeStats(closes: number[]): CloseStats {
   const finite = closes.filter(Number.isFinite);
-  return { casual: Math.round(closes.length / starts.length * 1000) / 1000, close: finite.length ? Math.round(median(finite)) : null };
+  return finite.length ? { close: Math.round(median(finite)), closeBand: closeBand(finite) } : { close: null, closeBand: null };
+}
+
+// the BOOT.level bootstrap interval of the median of xs (not empty), widened to whole units: BOOT.resamples resamples
+// drawn with a fresh random(CASUAL_SEED), so the same xs give the same interval on every machine
+export function closeBand(xs: number[]): [number, number] {
+  const rand = random(CASUAL_SEED);
+  const medians: number[] = [];
+  for (let i = 0; i < BOOT.resamples; i++) medians.push(median(xs.map(() => xs[Math.floor(rand() * xs.length)])));
+  medians.sort((a, b) => a - b);
+  const tail = Math.round(BOOT.resamples * (1 - BOOT.level) / 2);
+  return [Math.floor(medians[tail]), Math.ceil(medians[BOOT.resamples - 1 - tail])];
 }
 
 // up to CASUAL_RUNS floor points within JITTER of the level start that no one sees at the first moment
@@ -129,8 +150,18 @@ export function problems(c: Check, claim: Claim): string[] {
   if (c.singles > 0) out.push(`${c.singles} of 8 single held arrows clear the level`);
   out.push(...plansDiffer(c.plans, claim.plans));
   out.push(...differs('casual win rate', c.casual, claim.casual, casualTol(claim.casual ?? 0)));
-  out.push(...differs('casual median close distance (units)', c.close, claim.close, TOL.close));
+  out.push(...closeDiffers(c, claim.close));
   return out;
+}
+
+// the close median agrees within TOL.close or when the claim is inside the bot's closeBand: the wins' closest distances
+// can be bimodal (the two ways round), so the median of a few dozen wins jumps between the clusters from seed to seed
+function closeDiffers(c: Check, claimed: number | null | undefined): string[] {
+  const out = differs('casual median close distance (units)', c.close, claimed, TOL.close);
+  const band = c.closeBand;
+  if (!out.length || !band || typeof claimed !== 'number') return out;
+  if (claimed >= band[0] && claimed <= band[1]) return [];
+  return [`${out[0]}, outside the bot's ${Math.round(BOOT.level * 100)}% bootstrap interval ${band[0]} to ${band[1]}`];
 }
 
 function differs(what: string, got: number | null, claimed: number | null | undefined, tol: number): string[] {
