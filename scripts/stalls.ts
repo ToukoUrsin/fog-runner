@@ -2,8 +2,8 @@
 // each of the 8 arrows held for STALL_S seconds, moving as Run moves the light (slide() with the level's goalField()
 // and the step across kept while the arrows stay the same), must take the light at least STALL_MIN units away from
 // where it started, unless it is pressed into a corner of two walls facing it (cornered()). tests/stalls.test.ts checks
-// the local level files; scripts/stalls.mjs prints the counts. Node type stripping imports this file: types only, no
-// TypeScript-only syntax.
+// the local level files; scripts/stalls.mjs prints the counts. Import it as stalls.ts: without the extension Vite finds
+// stalls.mjs first and runs the script. Node type stripping imports this file: types only, no TypeScript-only syntax.
 import { slide, goalField, HOLD_DIRS, FPS, SPEED, WC } from '../web/src/engine.ts';
 import type { LevelData, Walk, Vec, Field } from '../web/src/engine.ts';
 import { replayRoute } from '../web/src/route.ts';

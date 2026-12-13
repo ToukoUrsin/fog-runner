@@ -6,8 +6,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Walk, NWC, HOLD_DIRS, goalField } from '../web/src/engine';
 import type { Vec } from '../web/src/engine';
-import { readData, shippedIds } from '../scripts/checks';
-import { routeHolds, stalled, heldMove, cornered, STALL_POINTS, STALL_MIN } from '../scripts/stalls';
+import { readData, shippedIds } from '../scripts/checks.ts';
+// with the extension: '../scripts/stalls' alone resolves to scripts/stalls.mjs (Vite tries .mjs before .ts), the script
+import { routeHolds, stalled, heldMove, cornered, STALL_POINTS, STALL_MIN } from '../scripts/stalls.ts';
 
 const DATA = path.join(__dirname, '..', 'web', 'public', 'data');
 const hasData = fs.existsSync(path.join(DATA, 'index.json')) && fs.existsSync(path.join(DATA, 'walk.bin'));
