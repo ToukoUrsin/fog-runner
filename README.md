@@ -69,6 +69,20 @@ Booth pairing: the calls belong to a booth code, four letters without I or O, pr
 
 The line pings the danger: while a level plays, `/call` shows the whole live map (the runner, its trail, the goal, every sight and tower, from the same live state `/board` gets), and a tap on it pings that spot. The fan's screen and `/board` draw the ping as a pulsing gold ring marked LINE for 2 s, so the queue can warn the player as teammates do. A phone pings at most once every 4 s, at most 3 pings show at once, and the server takes pings only while the booth's level plays and keeps them in memory only. The result screen adds "The line pinged N times" when N > 0. `tests/server.test.ts` and `tests/pings.test.ts` cover the rules; `tests/e2e/line.spec.ts` has a phone ping a real chase.
 
+## For the events team: /staff
+
+`/staff` is a plain page for the events team with today's counts. It has no login and no script, it reloads itself every minute, and nothing in the game, `/board` or `/call` links to it. It shows:
+
+- runs today, and the share of runs whose level 1, 2 and 3 runner got out;
+- the median run length (from the run's first live message to its last);
+- the phones that joined the line, the calls and the pings;
+- the line now (phones heard in the last 5 minutes) and the day's peak line, with its hour;
+- a table with one row per hour.
+
+"Download today's CSV" (`/api/staff.csv`, also as JSON at `/api/staff`) gives one row per UTC hour, then one row for the whole day, with these columns: `day, hour_utc, runs, level_N_out, level_N_out_pct, median_run_s, phones_joined, calls, pings, peak_line`.
+
+The day is the board's day (the UTC date). The server counts runs from the live messages the game already sends. A phone joins the line the first time it opens `/call`, calls or pings. The counts are saved as `tally-<day>.json` next to the day's board in `DATA_DIR` (`./booth-data` at the booth): with each signed run, every 5 minutes when they change, and when the server stops. Nothing saved or shown names a fan or a phone; phone ids stay in memory, only to count each phone once. `web/src/tally.ts` holds the rules (`tests/tally.test.ts`), and `tests/server.test.ts` checks the page, the CSV and a restart.
+
 ## Built with JetBrains Junie
 
 Thirty-eight of the jobs were done by Junie, JetBrains' coding agent, through the Junie CLI on this repo with Claude Opus 5.5 as its model and `.junie/AGENTS.md` as its guidelines; Tasks 14, 16 and 17 ran as tasks in JetBrains Air. Each job was a written brief in `docs/junie-tasks.md`; when CI failed after a job, Junie got the failure log and fixed it. `bash scripts/authorship.sh ba636f5` counts the split from git up to the last Task 38 commit: Junie was co-author of 185 of the 303 commits, which added 16,581 of the 27,742 lines added to `web/`, `server/`, `scripts/`, `tests/` and `pipeline/`. The jobs that shaped the game:
