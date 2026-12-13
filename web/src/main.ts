@@ -1,5 +1,5 @@
 import { LevelData, Run, Walk, FPS, RC, MAPN, GOALR, downhill, wayPath, danger, alertLevel, closingSights, Closing } from './engine';
-import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, RUNNER_Z, RUNNER_HALO, drawMap, drawWorld, drawBump, drawClose, drawSlabOverlay, drawGoalArrow, arrowFootprint, arrowBox, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN, drawDotsOver, raisedDots, drawSightMark } from './render';
+import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, RUNNER_Z, RUNNER_HALO, drawMap, drawWorld, drawBump, drawClose, drawPing, drawSlabOverlay, drawGoalArrow, arrowFootprint, arrowBox, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN, drawDotsOver, raisedDots, drawSightMark } from './render';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, tagMin, resultScale, HUD_SMALLEST, MINI_SIZE } from './hud';
 import { Placed, Tag, placeTags } from './labels';
 import { stackLines, lineBox } from './card';
@@ -21,6 +21,7 @@ import { introCam, frameAll, introPoints, followCam, blendCam, playSpan, edgeArr
 import { INTRO_S, INTRO_DEAF_S, WALK_OFF_S, INITIALS_DEAF_S, RESULT_DEAF_S, RESULT_WAIT_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
 import { LIVE_CHANNEL, LIVE_URL, LiveRun, LiveSender, Post, ServerRelay, allOf, liveRun } from './live';
 import { asSplit, calledLine, splitFor } from './line';
+import { PING_WORD, asPingView, keepPings, pingPulse, pingedLine, type HeldPing } from './pings';
 import type { BotKind } from '../../scripts/bots.ts';
 
 type IndexEntry = DailyEntry & { title: string };
@@ -268,7 +269,7 @@ function frameIntro(r: Run): Cam {
 const introClock = () => (countFrom === null ? 0 : stateT - countFrom);
 function go(s: State) {
   if (state !== 'loading') screen++;   // a press on the loading screen is meant for attract: it starts the run (Task 22)
-  state = s; stateT = 0; idleT = 0; asking = false; lineCalled = null;
+  state = s; stateT = 0; idleT = 0; asking = false; lineCalled = null; linePinged = null; heldPings = [];
   if (s !== 'result') slab?.setPaths(null);
   if (s === 'play') { startDrone(); sfx.start(); }
   if (s === 'result') { stopDrone(); }
@@ -508,6 +509,7 @@ function frame(now: number) {
   if (!manual) { watchSpeed(ms); update(frameSeconds(ms, speed)); draw(); }
   liveOut.tick(now, liveNow);
   askLine(now);
+  askPings(now);
   requestAnimationFrame(frame);
 }
 function spin(ms: number) { const end = performance.now() + ms; while (performance.now() < end); }
@@ -522,24 +524,56 @@ function liveOuts(): Post[] {
 function postLive(body: string): Promise<boolean> {
   return fetch(LIVE_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body }).then(r => r.ok);
 }
-// ---------- the line's calls (Task 36) ----------
+// ---------- the line's calls (Task 36) and pings (Task 39.1) ----------
 // While the result shows, the game asks the server what the line called on this level (?game=: its own line only, so
-// a second game on the same server never shows another's). The one line shows once the level is settled, and only when
-// a phone called; with no server nothing shows.
+// a second game on the same server never shows another's), and how many times it pinged. The called line shows once
+// the level is settled, and only when a phone called; the pinged line only when a phone pinged; with no server neither.
 const CALLS_URL = 'api/calls';
 const CALLS_ASK_MS = 1000;
+const PINGS_URL = 'api/pings';
 let lineCalled: string | null = null;   // "The line called it: 7 of 10" on this result screen
+let linePinged: string | null = null;   // "The line pinged 4 times" on this result screen
 let callsAskedAt = -Infinity;
 let callsAsking = false;
+const askGame = (url: string) => fetch(`${url}?game=${encodeURIComponent(liveOut.src)}`, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null));
 function askLine(now: number) {
   if (state !== 'result' || lineCalled || callsAsking || now - callsAskedAt < CALLS_ASK_MS || !run || !session) return;
   callsAskedAt = now; callsAsking = true;
   const on = screen, level = { id: run.L.id, level: session.i };
-  fetch(`${CALLS_URL}?game=${encodeURIComponent(liveOut.src)}`, { cache: 'no-store' })
-    .then(r => (r.ok ? r.json() : null))
-    .then(v => { if (screen === on) lineCalled = calledLine(splitFor(asSplit(v?.line), level)); })
+  Promise.all([askGame(CALLS_URL), askGame(PINGS_URL)])
+    .then(([c, p]) => {
+      if (screen !== on) return;
+      lineCalled = calledLine(splitFor(asSplit(c?.line), level));
+      linePinged = pingedLine(asPingView(p).pinged);
+    })
     .catch(() => {})
     .finally(() => { callsAsking = false; });
+}
+// While a level plays, the game asks for the line's pings twice a second and rings each for PING_MS where it was
+// tapped (pings.ts); only pings on this level, and none once the level ends.
+const PINGS_ASK_MS = 500;
+const PING_UNITS = 500;   // a ping ring's radius in map units
+let heldPings: HeldPing[] = [];
+let pingsAskedAt = -Infinity;
+let pingsAsking = false;
+function askPings(now: number) {
+  if (state !== 'play' || pingsAsking || now - pingsAskedAt < PINGS_ASK_MS || !run) return;
+  pingsAskedAt = now; pingsAsking = true;
+  const on = screen, id = run.L.id;
+  askGame(PINGS_URL)
+    .then(v => {
+      const p = asPingView(v);
+      if (screen === on && p.id === id) heldPings = keepPings(heldPings, p.pings, performance.now());
+    })
+    .catch(() => {})
+    .finally(() => { pingsAsking = false; });
+}
+function drawPings() {
+  const now = performance.now(), size = Math.max(36, PING_UNITS * H / cam.span);
+  for (const p of heldPings) {
+    const [x, y] = onScreen(p.x, p.y);
+    drawPing(g, x, y, size, PING_WORD, pingPulse(now - p.at));
+  }
 }
 function liveNow(): LiveRun | null {
   const phase = state === 'intro' || state === 'play' || state === 'result' ? state : null;
@@ -940,6 +974,7 @@ function drawPlay() {
     const [sx, sy] = slab ? onSlab(r.x, r.y, PUCK_H) : toScreen(cam, r.x, r.y);
     drawClose(g, sx, sy, t - closeAt);
   }
+  drawPings();
   if (arrow) drawGoalArrow(g, arrow);
   shownSights = sightsShown(r, t);
   for (const s of shownSights) if (s.mark) drawSightMark(g, s.mark, hudK);
@@ -1072,18 +1107,24 @@ function drawResult() {
   drawCalled(view);
   drawLineTags(view.k);
 }
-// "The line called it: 7 of 10" in its own panel under the result panel, which stays as laid out (Task 36)
+// "The line called it: 7 of 10" and "The line pinged 4 times" in their own panel under the result panel, which stays
+// as laid out (Tasks 36, 39.1)
 const CALLED_SIZE = 36, CALLED_PAD = 18, CALLED_GAP = 16;
+const lineNotes = () => [lineCalled, linePinged].filter((s): s is string => !!s);
 function calledBox(view: ResultView): Box | null {
-  if (!lineCalled) return null;
+  const n = lineNotes().length;
+  if (!n) return null;
   const y0 = view.box[3] + Math.round(CALLED_GAP * view.k);
-  return [view.box[0], y0, view.box[2], y0 + Math.round((CALLED_SIZE * 1.3 + 2 * CALLED_PAD) * view.k)];
+  return [view.box[0], y0, view.box[2], y0 + Math.round((n * CALLED_SIZE * 1.3 + 2 * CALLED_PAD) * view.k)];
 }
 function drawCalled(view: ResultView) {
   const b = calledBox(view);
-  if (!b || !lineCalled) return;
+  if (!b) return;
   panel(g, b[0], b[1], b[2] - b[0], b[3] - b[1], 0.88);
-  text(g, lineCalled, PANEL_X + PANEL_PAD, b[1] + Math.round((CALLED_PAD + CALLED_SIZE) * view.k), CALLED_SIZE * view.k, COL.goal, 800);
+  lineNotes().forEach((s, i) => {
+    const y = b[1] + Math.round((CALLED_PAD + CALLED_SIZE + i * CALLED_SIZE * 1.3) * view.k);
+    text(g, s, PANEL_X + PANEL_PAD, y, CALLED_SIZE * view.k, COL.goal, 800);
+  });
 }
 // what the name tags and line tags keep off: the result panel, and the line's call under it when shown
 function resultPanels(view: ResultView): Box[] {

@@ -425,6 +425,23 @@ export function drawClose(g: CanvasRenderingContext2D, sx: number, sy: number, a
   g.globalAlpha = 1; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
 }
 
+// the line's ping (Task 39.1): a gold ring at (sx, sy) on screen pulsing out to `size` px, a still inner ring and the
+// word above it, outlined dark to read on any ground; pulse: pings.ts pingPulse at the ping's age
+const PING_FONT = 34;
+export function drawPing(g: CanvasRenderingContext2D, sx: number, sy: number, size: number, word: string, pulse: { grow: number; alpha: number }) {
+  if (pulse.alpha <= 0) return;
+  g.globalAlpha = pulse.alpha;
+  g.lineWidth = 10; g.strokeStyle = 'rgba(3,6,12,0.75)';
+  g.beginPath(); g.arc(sx, sy, size * pulse.grow, 0, Math.PI * 2); g.stroke();
+  g.lineWidth = 6; g.strokeStyle = COL.gold; g.stroke();
+  g.beginPath(); g.arc(sx, sy, size * 0.25, 0, Math.PI * 2); g.lineWidth = 5; g.stroke();
+  g.font = `800 ${PING_FONT}px ${FONT.ui}`; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+  g.lineJoin = 'round'; g.lineWidth = 8; g.strokeStyle = 'rgba(3,6,12,0.9)';
+  g.strokeText(word, sx, sy - size - 12);
+  g.fillStyle = COL.gold; g.fillText(word, sx, sy - size - 12);
+  g.globalAlpha = 1;
+}
+
 function drawFan(g: CanvasRenderingContext2D, c: Cam, run: Run, x: number, y: number, t: number, amber: boolean) {
   const s = H / c.span;
   // trail
