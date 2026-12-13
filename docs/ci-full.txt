@@ -1,65 +1,8 @@
-CI on a40d73e, 13 Dec 2026, clean remote sandboxes (4 vCPU): unit job (E2E=0 bash ci.sh), then Playwright in 6 jobs (--shard=k/6 --fully-parallel --workers=2). Correction (13 Dec): this suite does not split by --shard, so each of the 6 jobs ran the whole browser suite of 104 tests (1 skipped); all 104 passed in every job. The commit message of e128611 counted them 6 times ("617 Playwright passed"); the right count is 104.
+CI on ba636f5, 13 Dec 2026, clean E2B sandboxes (4 vCPU / 8 GiB):
+- typecheck, build, build:test: OK
+- pytest pipeline/tests: 97 passed
+- vitest: 32 files, 720 tests passed
+- scripts/measure.py: numbers.json
+- Playwright (3 workers): 142 tests, 141 passed, 1 skipped (17.3 min)
 
-== unit
- ✓ tests/server.test.ts (103 tests) 3410ms
- Test Files  1 passed (1)
-      Tests  103 passed (103)
-97 passed, 13 warnings in 8.26s
- ✓ tests/engine.test.ts (100 tests) 264ms
- ✓ tests/slab.test.ts (30 tests) 198ms
- ✓ tests/labels.test.ts (35 tests) 15ms
- ✓ tests/guide.test.ts (31 tests) 43ms
- ✓ tests/daily.test.ts (17 tests) 163ms
- ✓ tests/scores.test.ts (19 tests) 49ms
- ✓ tests/walls.test.ts (16 tests) 375ms
- ✓ tests/lesson.test.ts (23 tests) 993ms
- ✓ tests/speed.test.ts (20 tests) 135ms
- ✓ tests/session.test.ts (11 tests) 29ms
- ✓ tests/danger.test.ts (9 tests) 11ms
- ✓ tests/presses.test.ts (18 tests) 21ms
- ✓ tests/route.test.ts (7 tests) 456ms
- ✓ tests/touch.test.ts (13 tests) 11ms
- ✓ tests/record.test.ts (9 tests) 25ms
- ✓ tests/server.test.ts (103 tests) 3827ms
- ✓ tests/goalring.test.ts (4 tests) 17ms
- ✓ tests/stalls.test.ts (34 tests) 828ms
- ✓ tests/live.test.ts (9 tests) 4ms
- ✓ tests/pad.test.ts (10 tests) 5ms
- ✓ tests/text.test.ts (9 tests) 3ms
- ✓ tests/bump.test.ts (5 tests) 12ms
- ✓ tests/card.test.ts (15 tests) 4ms
- ✓ tests/sample.test.ts (4 tests) 23ms
- ✓ tests/parity.test.ts (32 tests) 15198ms
- ✓ tests/verify.test.ts (41 tests) 221888ms
- Test Files  26 passed (26)
-      Tests  624 passed (624)
-
-== e2e shard 1/6
-Running 104 tests using 2 workers, shard 1 of 6
-  1 skipped
-  103 passed (8.4m)
-
-== e2e shard 2/6
-Running 104 tests using 2 workers, shard 2 of 6
-  1 skipped
-  103 passed (7.8m)
-
-== e2e shard 3/6
-Running 104 tests using 2 workers, shard 3 of 6
-  1 skipped
-  103 passed (6.7m)
-
-== e2e shard 4/6
-Running 104 tests using 2 workers, shard 4 of 6
-  1 skipped
-  103 passed (7.4m)
-
-== e2e shard 5/6
-Running 104 tests using 2 workers, shard 5 of 6
-  1 skipped
-  103 passed (7.1m)
-
-== e2e shard 6/6
-Running 103 tests using 2 workers, shard 6 of 6
-  1 skipped
-  102 passed (6.9m)
+Earlier record (a40d73e, 13 Dec): 103 pytest, 624 vitest, 104 Playwright passed. The commit message of e128611 counted the Playwright tests 6 times ("617"), because each of its 6 --shard jobs ran the whole suite; the right count is 104.
