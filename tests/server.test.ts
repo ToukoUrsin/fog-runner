@@ -1190,6 +1190,113 @@ describe('the line pings the danger (/api/pings)', () => {
   });
 });
 
+// Task 39.4: /staff for the events team. The server counts today's runs from the game's live messages, and the line's
+// phones, calls and pings, and keeps the counts (no phone ids) as tally-<day>.json next to the day's board.
+describe('the staff counts (/staff)', () => {
+  let s: Server;
+  const dataDir = tempDir('staff');
+  beforeAll(async () => { s = await startServer(dataDir, `${DAY}T10:00:00.000Z`, SITE.webRoot, BOOTH); });
+  afterAll(() => s.stop());
+
+  const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
+  let seq = 0;
+  const at = (level: number, phase: string, outcome: string | null = null) => ({
+    id: IDS[level], level, levels: 3, phase, data: 'data/', goalName: 'the goal', runner: [1000, 1000], trail: [], enemies: [], outcome,
+  });
+  async function live(run: unknown, clock?: string) {
+    if (clock) await s.setClock(`${DAY}T${clock}Z`);
+    const r = await fetch(s.url + '/api/live', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ src: 'booth', seq: ++seq, run }) });
+    expect(r.status).toBe(204);
+    await sleep(70);
+  }
+  const look = (phone: string) => fetch(s.url + `/api/calls?b=TEST&phone=${phone}`);
+  const send = (url: string, body: object) => fetch(s.url + url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ b: 'TEST', ...body }) });
+  const staff = async () => (await fetch(s.url + '/api/staff')).json();
+
+  // run 1 at 10:00, 90 s: level 1's runner got out, caught on level 2; one call, one ping. Run 2 at 11:00, 30 s.
+  beforeAll(async () => {
+    await live(at(0, 'intro'));
+    expect((await look('phone0001')).status).toBe(200);
+    expect((await look('phone0002')).status).toBe(200);
+    expect((await send('/api/calls', { phone: 'phone0001', run: 1, level: 0, call: 'made' })).status).toBe(200);
+    await live(at(0, 'play'));
+    expect((await send('/api/pings', { phone: 'phone0002', run: 1, level: 0, x: 5000, y: 6000 })).status).toBe(200);
+    await live(at(0, 'result', 'reached'));
+    await live(at(1, 'intro'));
+    await live(at(1, 'result', 'caught'), '10:01:30.000');
+    await live(null);
+    await live(at(0, 'intro'), '11:00:00.000');
+    await look('phone0001'); await look('phone0002');
+    await live(at(0, 'result', 'caught'), '11:00:30.000');
+  });
+
+  it("counts today's runs, the levels got out, the median run, the phones, calls, pings and the line", async () => {
+    const t = await staff();
+    expect(t).toMatchObject({ day: DAY, runs: 2, out: [1, 0, 0], medianS: 60, phones: 2, calls: 1, pings: 1, peak: 2, peakHour: 10, lineNow: 2 });
+    expect(t.hours[10]).toEqual({ hour: 10, runs: 1, out: [1, 0, 0], medianS: 90, phones: 2, calls: 1, pings: 1, peak: 2 });
+    expect(t.hours[11]).toEqual({ hour: 11, runs: 1, out: [0, 0, 0], medianS: 30, phones: 0, calls: 0, pings: 0, peak: 2 });
+  });
+
+  it("downloads the day's CSV: a row per hour, then the day", async () => {
+    const r = await fetch(s.url + '/api/staff.csv');
+    expect(r.status).toBe(200);
+    expect(r.headers.get('content-type')).toMatch(/^text\/csv/);
+    expect(r.headers.get('content-disposition')).toBe(`attachment; filename="fog-runner-${DAY}.csv"`);
+    const lines = (await r.text()).split('\r\n');
+    expect(lines[0]).toMatch(/^day,hour_utc,runs,level_1_out,/);
+    expect(lines[1 + 10]).toBe(`${DAY},10,1,1,0,0,100,0,0,90,2,1,1,2`);
+    expect(lines[1 + 24]).toBe(`${DAY},all,2,1,0,0,50,0,0,60,2,1,1,2`);
+  });
+
+  it('shows the plain page, with no phone id or booth code on it', async () => {
+    const r = await fetch(s.url + '/staff');
+    expect(r.status).toBe(200);
+    expect(r.headers.get('content-type')).toMatch(/^text\/html/);
+    const html = await r.text();
+    for (const words of ['Runs today', '50% (1)', 'Median run', '1:00', 'Peak line', '2 (at 10:00)', '11:00', 'href="api/staff.csv"']) expect(html).toContain(words);
+    expect(html).not.toMatch(/phone0|TEST/);
+  });
+
+  it('is linked nowhere in the game, the board or the phone page', () => {
+    for (const page of ['index.html', 'board.html', 'call.html']) {
+      expect(fs.readFileSync(path.join(__dirname, '..', 'web', page), 'utf8'), page).not.toContain('staff');
+    }
+  });
+
+  it("keeps the counts next to the day's board, with no phone id, and reads them back after a restart", async () => {
+    await s.stop();
+    const file = path.join(dataDir, `tally-${DAY}.json`);
+    expect(fs.readFileSync(file, 'utf8')).not.toMatch(/phone0|TEST/);
+    s = await startServer(dataDir, `${DAY}T11:10:00.000Z`, SITE.webRoot, BOOTH);
+    expect(await staff()).toMatchObject({ runs: 2, out: [1, 0, 0], phones: 2, calls: 1, pings: 1, peak: 2, lineNow: 0 });
+  });
+
+  it('starts a new day with nothing counted', async () => {
+    await s.setClock(`${NEXT_DAY}T08:00:00.000Z`);
+    expect(await staff()).toMatchObject({ day: NEXT_DAY, runs: 0, phones: 0, calls: 0, pings: 0, peak: 0, peakHour: null, medianS: null });
+  });
+});
+
+// The hosted image (Dockerfile) copies the game files the server imports one by one; a file left out stops the server.
+describe('the Dockerfile', () => {
+  it('copies every game file the server imports, and the files those import', () => {
+    const root = path.join(__dirname, '..');
+    const copied = fs.readFileSync(path.join(root, 'Dockerfile'), 'utf8');
+    const needed = new Set<string>();
+    const imports = (file: string, from: RegExp) => [...fs.readFileSync(file, 'utf8').matchAll(from)].map(m => m[1]);
+    const visit = (name: string) => {
+      if (needed.has(name)) return;
+      needed.add(name);
+      for (const next of imports(path.join(root, 'web', 'src', name), /from '\.\/([\w-]+\.ts)'/g)) visit(next);
+    };
+    for (const f of fs.readdirSync(path.join(root, 'server')).filter(f => f.endsWith('.mjs'))) {
+      for (const name of imports(path.join(root, 'server', f), /from '\.\.\/web\/src\/([\w-]+\.ts)'/g)) visit(name);
+    }
+    expect(needed.has('tally.ts')).toBe(true);
+    for (const name of needed) expect(copied, name).toContain(`web/src/${name}`);
+  });
+});
+
 // Task 39.2: booth pairing. A booth server without a good BOOTH_CODE makes its own; the hosted server (PAIRING=game)
 // gives each game window its own code with its first run, so two visitors never share calls.
 describe('booth codes (Task 39.2)', () => {

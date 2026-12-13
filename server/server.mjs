@@ -14,7 +14,9 @@ import { LEVELS_PER_RUN, pickLevels, today } from '../web/src/daily.ts';
 import { topRuns } from '../web/src/rows.ts';
 import { boothCodeFrom, isBoothCode, newBoothCode } from '../web/src/pairing.ts';
 import { PING_MS, PING_EVERY_MS, MAX_PINGS, isMapSpot } from '../web/src/pings.ts';
+import { asTally, count, lineNow, newHeard, newTally, phoneHeard, runHeard, runnerOut, startRun, summary, tallyCsv } from '../web/src/tally.ts';
 import { reachableHost } from './lan.mjs';
+import { staffPage } from './staff.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(process.env.WEB_ROOT || path.join(HERE, '..', 'web', 'dist'));
@@ -47,6 +49,7 @@ const CALLS = new Set(['made', 'caught']);
 const PHASES = new Set(['intro', 'play', 'result']);
 const FOLLOW_STALE_MS = 1500;      // live.ts LIVE_STALE_MS: a game this quiet is no longer followed
 const PINGS_IP_MAX_PER_S = 20;     // pings per IP in one second (fans behind one venue router)
+const SAVE_TALLY_MS = 5 * 60000;   // the staff counts are written at least this often (and with the board, and on stop)
 
 // ---------- scores ----------
 const mem = new Map();
@@ -66,12 +69,16 @@ function load(day) {
 }
 function save(day, s) {
   mem.set(day, s);
+  writeData(scoreFile(day), s);
+  saveTally();
+}
+// a file in DATA_DIR, written whole or not at all
+function writeData(file, value) {
   if (!DATA) return;
   try {
     fs.mkdirSync(DATA, { recursive: true });
-    const tmp = scoreFile(day) + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(s));
-    fs.renameSync(tmp, scoreFile(day));
+    fs.writeFileSync(file + '.tmp', JSON.stringify(value));
+    fs.renameSync(file + '.tmp', file);
   } catch (e) { console.error('save', e.message); }
 }
 // every run is its own row, ties by the earlier run (rows.ts, as the game lists them); two runs with the same initials
@@ -257,11 +264,15 @@ function follow(b, m, now) {
   b.live = m.run;
   if (m.run?.phase !== 'play') b.pings = [];
   if (!m.run) return;
-  lineHears(b, m.run, was);
+  lineHears(b, m.run, was, now);
   pushSplit(b);
 }
-function lineHears(b, r, was) {
-  if (was === null || (placeOf(r) === '0 intro' && was !== '0 intro')) b.line = { n: ++b.runs, levels: r.levels, right: new Map(), level: null };
+function lineHears(b, r, was, now) {
+  if (was === null || (placeOf(r) === '0 intro' && was !== '0 intro')) {
+    b.line = { n: ++b.runs, levels: r.levels, right: new Map(), level: null };
+    b.tallied = startRun(tallyNow(), now);
+  }
+  tallyHears(b.tallied, r, now);
   const line = b.line;
   if (line.level?.n !== r.level) line.level = levelCalls(r);
   const L = line.level;
@@ -312,6 +323,7 @@ function getCalls(q, res) {
   if (q.has('game')) return send(res, 200, gameView(q.get('game')));
   const b = boothNamed(q.get('b'));
   if (!b) return send(res, 404, { error: 'code' });
+  if (PHONE_ID.test(q.get('phone') || '')) tallyPhone(q.get('phone'));
   send(res, 200, phoneView(b, q.get('phone')));
 }
 // { b, phone, run, level, call }: the booth, and the run and level the phone saw open, so a late call never lands on the
@@ -330,6 +342,7 @@ function takeCall(c) {
   if (L.calls.has(c.phone)) return { code: 409, body: { error: 'called', yours: L.calls.get(c.phone) } };
   if (L.calls.size >= MAX_PHONES) return { code: 409, body: { error: 'full' } };
   L.calls.set(c.phone, c.call);
+  tallyPhone(c.phone, 'calls');
   pushSplit(b);
   return { code: 200, body: { ok: true, yours: c.call } };
 }
@@ -376,6 +389,7 @@ function takePing(p, now) {
   if (freshPings(b, now).length >= MAX_PINGS) return { code: 409, body: { error: 'full' } };
   const ping = { id: ++lastPingId, x: Math.round(p.x), y: Math.round(p.y), at: now };
   b.pings.push(ping); b.pingedAt.set(p.phone, now); L.pinged++;
+  tallyPhone(p.phone, 'pings');
   pushPings(b, now);
   return { code: 200, body: { ok: true, id: ping.id } };
 }
@@ -402,6 +416,59 @@ function getPings(q, res) {
   const b = boothNamed(q.get('b'));
   if (!b) return send(res, 404, { error: 'code' });
   send(res, 200, pingView(b, now, true));
+}
+
+// ---------- the staff counts (Task 39.4, web/src/tally.ts): /staff, api/staff and api/staff.csv ----------
+// One Tally a day, kept as tally-<day>.json next to the day's board: written with each new score, every SAVE_TALLY_MS
+// when it changed, and when the server stops. A run is counted from the live messages its game already posts (the
+// booth's followed game: its level-0 intro to its last message); a phone joins with its first look at /call (a valid
+// phone id asking for a booth's calls), a call or a ping. Phone ids stay in memory (heard), never on disk.
+const tallyFile = day => path.join(DATA, `tally-${day}.json`);
+let tally = null;
+let heard = newHeard();
+let tallyChanged = false;
+function readTally(day) {
+  if (!DATA) return null;
+  try { return asTally(JSON.parse(fs.readFileSync(tallyFile(day), 'utf8')), day); } catch { return null; }
+}
+// today's tally (a new day saves the old one and starts its own; the phones heard start again)
+function tallyNow() {
+  const day = today();
+  if (tally?.day === day) return tally;
+  saveTally();
+  tally = readTally(day) ?? newTally(day);
+  heard = newHeard();
+  return tally;
+}
+function saveTally() {
+  if (!tally || !tallyChanged) return;
+  writeData(tallyFile(tally.day), tally);
+  tallyChanged = false;
+}
+setInterval(saveTally, SAVE_TALLY_MS).unref();
+for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => { saveTally(); process.exit(0); });
+// a live message of a counted run (null: the day keeps no more runs): how long it has run, and a level got out
+function tallyHears(run, r, now) {
+  if (!run) return;
+  runHeard(run, now);
+  if (r.phase === 'result' && r.outcome === 'reached') runnerOut(run, r.level);
+  tallyChanged = true;
+}
+// a phone heard, and what it did (a call or a ping), if anything
+function tallyPhone(phone, did) {
+  const t = tallyNow(), now = Date.now();
+  phoneHeard(t, heard, phone, now);
+  if (did) count(t, did, now);
+  tallyChanged = true;
+}
+const staffSummary = () => summary(tallyNow(), lineNow(heard, Date.now()));
+function getStaffCsv(res) {
+  const t = tallyNow();
+  res.writeHead(200, {
+    'content-type': 'text/csv; charset=utf-8', 'cache-control': 'no-store',
+    'content-disposition': `attachment; filename="fog-runner-${t.day}.csv"`,
+  });
+  res.end(tallyCsv(t));
 }
 
 // ---------- rate limit: at most RATE_MAX_POSTS per IP in any RATE_WINDOW_MS ----------
@@ -495,6 +562,9 @@ function route(req, res) {
     if (req.method === 'POST') return postPing(req, res);
     return send(res, 405, { error: 'method' });
   }
+  if (pathname === '/staff') return send(res, 200, staffPage(staffSummary()), 'text/html; charset=utf-8');
+  if (pathname === '/api/staff') return send(res, 200, staffSummary());
+  if (pathname === '/api/staff.csv') return getStaffCsv(res);
   if (pathname === '/api/scores') {
     if (req.method === 'GET') return send(res, 200, searchParams.has('have') ? { ...boardNow(), have: heldRuns(searchParams.get('have')) } : boardNow());
     if (req.method === 'POST') return postScore(req, res);

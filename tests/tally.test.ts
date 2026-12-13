@@ -117,7 +117,7 @@ describe('summary', () => {
       expect(CSV_HEAD).toBe('day,hour_utc,runs,level_1_out,level_2_out,level_3_out,level_1_out_pct,level_2_out_pct,level_3_out_pct,'
         + 'median_run_s,phones_joined,calls,pings,peak_line');
       expect(lines.length).toBe(1 + HOURS + 1 + 1);
-      expect(lines.at(-1)).toBe('');
+      expect(lines[lines.length - 1]).toBe('');
       const cols = CSV_HEAD.split(',').length;
       for (const l of lines.slice(1, -1)) expect(l.split(',').length).toBe(cols);
     });
