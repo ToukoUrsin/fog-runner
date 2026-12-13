@@ -3,7 +3,8 @@
 // the level, the goal or the verdict, and the real game's clock. Readable from five metres, like the board.
 import { MAPN } from './engine';
 import { LiveRun } from './live';
-import { W, COL, FONT, text, drawMapSquare, setMap, setWalls, type Box } from './render';
+import { W, COL, FONT, text, drawMapSquare, drawPing, setMap, setWalls, type Box } from './render';
+import { PING_UNITS, PING_WORD, pingPulse, type HeldPing } from './pings';
 
 export const LIVE_MAP = { x: 1030, y: 180, size: 850 };   // the map's square (1920x1080 canvas units)
 export const LIVE_BOARD_X = 500;                          // the board's centre while the chase shows beside it
@@ -28,7 +29,13 @@ async function mapImage(data: string) {
   return img;
 }
 
-export function drawLive(g: CanvasRenderingContext2D, r: LiveRun) {
+// the chase with the line's pings on it (Task 39.1): pings as /board and /call hold them, drawn at local time now
+export function drawLive(g: CanvasRenderingContext2D, r: LiveRun, pings: HeldPing[] = [], now = 0) {
+  drawLiveMap(g, r, pings, now);
+  drawHeader(g, r);
+}
+// the map square alone, in LIVE_MAP's canvas units: /call scales it onto the phone's canvas (Task 39.1)
+export function drawLiveMap(g: CanvasRenderingContext2D, r: LiveRun, pings: HeldPing[], now: number) {
   const { x: x0, y: y0, size } = LIVE_MAP;
   g.fillStyle = 'rgba(3,6,12,0.9)'; g.fillRect(x0 - 8, y0 - 8, size + 16, size + 16);
   drawMapSquare(g, x0, y0, size);
@@ -41,14 +48,23 @@ export function drawLive(g: CanvasRenderingContext2D, r: LiveRun) {
   for (const a of r.allies) dot(g, a.x, a.y, 7, COL.ally);
   for (const e of r.enemies) dot(g, e.x, e.y, 9, COL.enemy);
   drawRunner(g, r);
+  for (const p of pings) {
+    const [sx, sy] = at(p.x, p.y);
+    drawPing(g, sx, sy, Math.max(30, scale(PING_UNITS)), PING_WORD, pingPulse(now - p.at));
+  }
   g.restore();
-  drawHeader(g, r);
 }
 
 // map units to the square (y up on the map, down on the screen)
 function at(x: number, y: number): [number, number] {
   const { x: x0, y: y0, size } = LIVE_MAP;
   return [x0 + x / MAPN * size, y0 + (1 - y / MAPN) * size];
+}
+// a point of the square back to map units (null: off the square)
+export function fromLiveMap(sx: number, sy: number): [number, number] | null {
+  const { x: x0, y: y0, size } = LIVE_MAP;
+  const fx = (sx - x0) / size, fy = (sy - y0) / size;
+  return fx >= 0 && fx <= 1 && fy >= 0 && fy <= 1 ? [Math.round(fx * MAPN), Math.round((1 - fy) * MAPN)] : null;
 }
 const scale = (d: number) => d / MAPN * LIVE_MAP.size;
 

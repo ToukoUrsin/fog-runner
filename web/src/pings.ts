@@ -11,6 +11,7 @@ export const PING_MS = 2000;
 export const PING_EVERY_MS = 4000;
 export const MAX_PINGS = 3;
 export const PING_WORD = 'LINE';
+export const PING_UNITS = 500;   // a ping ring's radius in map units
 
 // a ping as the server sends it: its id (unique on that server), the spot in map units, and its age in ms
 export interface Ping { id: number; x: number; y: number; age: number }

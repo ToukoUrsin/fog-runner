@@ -21,7 +21,7 @@ import { introCam, frameAll, introPoints, followCam, blendCam, playSpan, edgeArr
 import { INTRO_S, INTRO_DEAF_S, WALK_OFF_S, INITIALS_DEAF_S, RESULT_DEAF_S, RESULT_WAIT_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
 import { LIVE_CHANNEL, LIVE_URL, LiveRun, LiveSender, Post, ServerRelay, allOf, liveRun } from './live';
 import { asSplit, calledLine, splitFor } from './line';
-import { PING_WORD, asPingView, keepPings, pingPulse, pingedLine, type HeldPing } from './pings';
+import { PING_UNITS, PING_WORD, asPingView, keepPings, pingPulse, pingedLine, type HeldPing } from './pings';
 import type { BotKind } from '../../scripts/bots.ts';
 
 type IndexEntry = DailyEntry & { title: string };
@@ -552,7 +552,6 @@ function askLine(now: number) {
 // While a level plays, the game asks for the line's pings twice a second and rings each for PING_MS where it was
 // tapped (pings.ts); only pings on this level, and none once the level ends.
 const PINGS_ASK_MS = 500;
-const PING_UNITS = 500;   // a ping ring's radius in map units
 let heldPings: HeldPing[] = [];
 let pingsAskedAt = -Infinity;
 let pingsAsking = false;

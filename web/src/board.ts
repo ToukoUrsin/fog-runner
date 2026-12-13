@@ -8,6 +8,7 @@
 // level, with the split from the event stream (event "calls") and after the level how many called it; the board moves
 // down below them. Task 39.2: the QR code opens /call?b=CODE for the booth code of the game in the chase (the booth
 // server's own code, or the one the hosted server gave that game), printed small under it; the split shown is that code's.
+// Task 39.1: the line's pings of that code (event "pings") ring on the chase while its level plays.
 import { W, H, COL, FONT, text, panel, type Box } from './render';
 import { Entry, CHANNEL, localBoard, resendLost } from './scores';
 import { cacheForOffline } from './offline';
@@ -17,6 +18,7 @@ import { drawLive, loadLiveMap, liveMapReady, liveBox, liveVerdict, LIVE_BOARD_X
 import { qrCode, QR_QUIET, type QR } from './qr';
 import type { Split } from './calls';
 import { asSplit, boardCode, boardLine, callAddress, isLoopbackHost, liveCode, shortAddress, splitFor, type Where } from './line';
+import { asPingView, keepPings, type HeldPing } from './pings';
 
 type Source = 'server' | 'local';
 
@@ -56,6 +58,8 @@ let where: Where | null = null;
 let chaseCode = { src: '', code: '' };
 let callUrl: string | null = null;
 let callQr: QR | null = null;
+// the line's pings (Task 39.1) of the booth code they came under
+let pings: { code: string; held: HeldPing[] } = { code: '', held: [] };
 
 const key = (e: Entry) => `${e.initials} ${e.score} ${e.at ?? ''}`;
 
@@ -84,12 +88,24 @@ function connect() {
   es.onmessage = m => fromServer(JSON.parse(m.data));
   es.addEventListener('live', m => hearLive(JSON.parse((m as MessageEvent).data)));
   es.addEventListener('calls', m => keepSplit(asSplit(JSON.parse((m as MessageEvent).data))));
+  es.addEventListener('pings', m => hearPings(JSON.parse((m as MessageEvent).data)));
   es.onerror = () => { es.close(); live = false; splits.clear(); showLocal(); window.setTimeout(connect, RETRY_MS); };
 }
 function keepSplit(s: Split | null) {
   if (!s) return;
   splits.delete(s.b); splits.set(s.b, s);
   if (splits.size > MAX_SPLITS) splits.delete(splits.keys().next().value!);
+}
+// only the chase's booth code's pings are kept: the hosted server sends every game's
+function hearPings(m: { b?: unknown }) {
+  const b = code();
+  if (!b || m?.b !== b) return;
+  pings = { code: b, held: keepPings(pings.code === b ? pings.held : [], asPingView(m).pings, performance.now()) };
+}
+// the pings to draw on the chase now: its code's, while its level plays
+function chasePings(run: LiveRun, now: number): HeldPing[] {
+  if (run.phase !== 'play' || pings.code !== code()) return [];
+  return keepPings(pings.held, [], now);
 }
 // the booth code of the game in the chase (null: none known yet)
 const code = () => boardCode(chaseCode.src === chase.source() ? chaseCode.code : null, where);
@@ -147,7 +163,7 @@ function draw(now: number) {
   if (!rows.length) text(g, 'No runs yet today', cx, lay.rowY + 4 * lay.rowH, 60, COL.dim, 700, 'center');
   rows.forEach((e, i) => drawRow(e, i, now, lay));
   if (lay.foot) text(g, rows.length ? `Beat today's best: ${rows[0].score}` : 'Be the first on the board', cx, 1036, 60, COL.gold, 800, 'center');
-  if (run) drawLive(g, run);
+  if (run) drawLive(g, run, chasePings(run, now), now);
   if (run && callQr && lay === UNDER_LINE) drawLine(run, callQr);
   requestAnimationFrame(draw);
 }
@@ -227,6 +243,11 @@ if (import.meta.env.VITE_TEST === '1') {
     line: () => {
       const r = chase.current(performance.now());
       return { shown: lineShown(performance.now()), url: callUrl, qr: callQr?.length ?? 0, words: r ? boardLine(splitFor(codeSplit(), r)) : null, code: code() };
+    },
+    // the line's pings ringing on the chase now (Task 39.1), in map units
+    pings: () => {
+      const r = chase.current(performance.now());
+      return r ? chasePings(r, performance.now()).map(p => [p.x, p.y]) : [];
     },
   };
 } else if (import.meta.env.PROD) {
