@@ -386,7 +386,7 @@ The relevant log lines:
     Error: expect(received).toBe(expected) // Object.is equality
     Expected: "Call MADE IT or CAUGHT before GO"
     Received: "Line says: 0 MADE IT · 0 CAUGHT"
-        at /home/ubuntu/work/personal/hackathons/entries/devpost-cloud9-fog-runner-ci27/tests/e2e/line.spec.ts:177:41
+        at <repo>/tests/e2e/line.spec.ts:177:41
     Error Context: test-results/line-the-line-calls-a-real-7f5ef-says-how-the-line-called-it-flat/error-context.md
     Error Context: test-results/line-the-line-calls-a-real-7f5ef-says-how-the-line-called-it-flat/error-context.md
 [17/142] [flat] › tests/e2e/offline.spec.ts:29:1 › with the worker active, /?view=flat and /?x=1 load online
