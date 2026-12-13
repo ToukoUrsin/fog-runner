@@ -121,8 +121,9 @@ function storeRun(day, run, score) {
 }
 
 // ---------- live board: Server-Sent Events, the list on connect, on each new score and every PUSH_EVERY_MS ----------
+// with the server's clock (now), so /board tells the run just signed by its time on the clock that stamped it
 const watchers = new Set();
-function pushBoard(res) { res.write(`data: ${JSON.stringify(boardNow())}\n\n`); }
+function pushBoard(res) { res.write(`data: ${JSON.stringify({ ...boardNow(), now: Date.now() })}\n\n`); }
 function pushToWatchers() { for (const res of watchers) pushBoard(res); }
 setInterval(pushToWatchers, PUSH_EVERY_MS).unref();
 function streamScores(req, res) {

@@ -178,8 +178,9 @@ const letters = (i: number) => 'O' + String.fromCharCode(65 + Math.floor(i / 26)
 const LIMIT = 20 * 1024;
 const RATE_MAX_POSTS = 30;   // server.mjs: POSTs per IP per minute
 // GET /api/scores/stream through node:http; next(n) waits for the n-th board pushed
+type Pushed = { day: string; scores: (Entry & { at: number })[]; now: number };
 function watch(s: Server) {
-  const boards: { day: string; scores: Entry[] }[] = [];
+  const boards: Pushed[] = [];
   let wake = () => {};
   let type = '';
   const req = http.get({ host: '127.0.0.1', port: s.port, path: '/api/scores/stream', agent: false }, res => {
@@ -195,7 +196,7 @@ function watch(s: Server) {
     });
   });
   req.on('error', () => {});
-  const next = (n: number) => new Promise<{ day: string; scores: Entry[] }>(resolve => {
+  const next = (n: number) => new Promise<Pushed>(resolve => {
     const check = () => { if (boards.length >= n) resolve(boards[n - 1]); else wake = check; };
     check();
   });
@@ -721,11 +722,14 @@ describe('GET /api/scores/stream', () => {
   it('pushes the board on connect and again on each new score', async () => {
     const w = watch(s);
     try {
-      expect(await w.next(1)).toEqual({ day: DAY, scores: [] });
+      expect(await w.next(1)).toEqual({ day: DAY, scores: [], now: expect.any(Number) });
       expect(w.type()).toBe('text/event-stream');
       expect((await post(s, walked('SSE', 50))).status).toBe(200);
       const pushed = await w.next(2);
       expect(plain(pushed.scores)).toEqual([{ initials: 'SSE', score: pts(50) }]);
+      // Task 35.2: the server's clock comes with each push, so /board can tell the run just signed by its time
+      expect(pushed.now - pushed.scores[0].at).toBeGreaterThanOrEqual(0);
+      expect(pushed.now - pushed.scores[0].at).toBeLessThan(5000);
     } finally {
       w.close();
     }

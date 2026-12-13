@@ -7,6 +7,7 @@ import { W, H, COL, FONT, text, panel, type Box } from './render';
 import { Entry, CHANNEL, localBoard, resendLost } from './scores';
 import { cacheForOffline } from './offline';
 import { LIVE_CHANNEL, LiveView } from './live';
+import { justSigned } from './rows';
 import { drawLive, loadLiveMap, liveMapReady, liveBox, liveVerdict, LIVE_BOARD_X } from './livemap';
 
 type Source = 'server' | 'local';
@@ -14,7 +15,8 @@ type Source = 'server' | 'local';
 const cv = document.getElementById('c') as HTMLCanvasElement;
 const g = cv.getContext('2d')!;
 const SHOWN = 10;
-const NEW_S = 8;              // the newest entry stays highlighted this long
+const NEW_S = 8;              // the run just signed glows this long after it is first drawn
+const NEW_MS = 120000;        // and stays gold this long after it was signed, as on the game's TODAY'S BOARD
 const SLIDE_S = 0.7;
 const RETRY_MS = 3000;
 const LOCAL_POLL_MS = 5000;   // the local board also changes day at midnight
@@ -23,25 +25,36 @@ const ROW_Y = 318, ROW_H = 66;
 let rows: Entry[] = [];
 let source: Source | null = null;
 let live = false;
-let fresh: { key: string; since: number } | null = null;
+// the run just signed (Task 35.2): told by its time, not by arriving while the board watched, so a board opened or
+// brought to the front after the sign highlights it too; since: the frame it was first drawn (null: not drawn yet)
+let fresh: { key: string; since: number | null } | null = null;
+// the server's clock at its last push, and performance.now() then: rows are stamped on the server's clock
+let serverClock: { at: number; local: number } | null = null;
 
 const key = (e: Entry) => `${e.initials} ${e.score} ${e.at ?? ''}`;
-const newest = (list: Entry[]) => list.reduce((a, b) => ((b.at ?? 0) > (a.at ?? 0) ? b : a));
 
-// a row that was not there a moment ago, from the same source, is the new one
 function show(list: Entry[], from: Source) {
-  const top = list.slice(0, SHOWN);
-  const before = new Set(rows.map(key));
-  const added = top.filter(e => !before.has(key(e)));
-  if (from !== source) fresh = null;
-  else if (added.length) fresh = { key: key(newest(added)), since: performance.now() };
-  rows = top; source = from;
+  rows = list.slice(0, SHOWN); source = from;
+  markFresh();
+}
+function rowsClock() {
+  return source === 'server' && serverClock ? serverClock.at + performance.now() - serverClock.local : Date.now();
+}
+function markFresh() {
+  const row = justSigned(rows, rowsClock(), NEW_MS);
+  const k = row ? key(row) : null;
+  if (k !== (fresh?.key ?? null)) fresh = k ? { key: k, since: null } : null;
+}
+function fromServer(board: { scores: Entry[]; now?: number }) {
+  serverClock = typeof board.now === 'number' ? { at: board.now, local: performance.now() } : null;
+  live = true;
+  show(board.scores, 'server');
 }
 function showLocal() { if (!live) show(localBoard(), 'local'); }
 
 function connect() {
   const es = new EventSource('api/scores/stream');
-  es.onmessage = m => { live = true; show(JSON.parse(m.data).scores, 'server'); };
+  es.onmessage = m => fromServer(JSON.parse(m.data));
   es.onerror = () => { es.close(); live = false; showLocal(); window.setTimeout(connect, RETRY_MS); };
 }
 function listenLocal() {
@@ -68,6 +81,8 @@ function draw(now: number) {
   g.fillStyle = COL.bg; g.fillRect(0, 0, W, H);
   const run = chase.current(now);
   cx = boardX(now);
+  markFresh();
+  if (fresh && fresh.since === null) fresh.since = now;
   text(g, "TODAY'S BEST", cx, 150, 100, COL.goal, 800, 'center');
   text(g, dateLine(), cx, 218, 40, COL.dim, 600, 'center');
   text(g, live ? 'LIVE' : 'THIS DEVICE', W - 40, 56, 24, live ? COL.goal : COL.faint, 700, 'right', FONT.mono);
@@ -86,16 +101,16 @@ function boardBox(now: number): Box {
 function dateLine() {
   return new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 }
-// the new row slides in and glows, then settles; no sound
+// the run just signed slides in and glows when first drawn, then stays gold with a steady glow; no sound
 function drawRow(e: Entry, i: number, now: number) {
   const y = ROW_Y + i * ROW_H;
-  const age = fresh && fresh.key === key(e) ? (now - fresh.since) / 1000 : Infinity;
-  const isNew = age < NEW_S;
+  const isNew = fresh?.key === key(e);
+  const age = isNew ? (now - (fresh?.since ?? now)) / 1000 : Infinity;
   const slide = isNew ? 1 - easeOut(Math.min(1, age / SLIDE_S)) : 0;
   const x = slide * 700;
   if (isNew) {
-    const fade = Math.min(1, (NEW_S - age) / 1.5);
-    g.fillStyle = `rgba(255,214,102,${((0.16 + 0.1 * Math.sin(age * 5)) * fade).toFixed(3)})`;
+    const glow = age < NEW_S ? 0.16 + 0.1 * Math.sin(age * 5) : 0.12;
+    g.fillStyle = `rgba(255,214,102,${glow.toFixed(3)})`;
     g.fillRect(cx - 480 + x, y - 52, 960, ROW_H - 4);
   }
   const col = isNew ? COL.gold : i === 0 ? COL.goal : COL.text;

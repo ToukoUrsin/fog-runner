@@ -12,6 +12,13 @@ export function topRuns<T extends Row>(rows: T[]): T[] {
   return [...rows].sort((a, b) => b.score - a.score || (a.at ?? Infinity) - (b.at ?? Infinity));
 }
 
+// the run signed last, while it is under keepMs old on the clock that stamped the rows (now): the row a board
+// highlights, as the game's TODAY'S BOARD does the run just signed; null when none is that new (Task 35.2)
+export function justSigned<T extends Row>(rows: T[], now: number, keepMs: number): T | null {
+  const timed = rows.filter(r => r.at !== undefined && now - r.at < keepMs);
+  return timed.reduce((a: T | null, b) => (!a || (b.at ?? 0) > (a.at ?? 0) ? b : a), null);
+}
+
 // the same signed run: the same initials and score, signed within SAME_RUN_MS (a row with no time is the run itself)
 export function sameRun(a: Row, b: Row): boolean {
   if (a.initials !== b.initials || a.score !== b.score) return false;

@@ -10,6 +10,8 @@ const INITIALS = 'DCB';
 const DCB = [3, 2, 1];
 const LOST = 'EDC';
 const EDC = [4, 3, 2];
+const LATE = 'HGF';
+const HGF = [7, 6, 5];
 
 async function st(page: Page) { return page.evaluate(() => (window as any).__fog.state()); }
 async function waitState(page: Page, s: string, ms = 120000) {
@@ -93,6 +95,42 @@ test.describe('second-monitor board', () => {
     );
     expect(Date.now() - signedAt).toBeLessThan(2000);
     expect(await board.evaluate(() => (window as any).__board.fresh())).toContain(`${INITIALS} ${score}`);
+    // Task 35.2: still highlighted when someone looks at the board a while later, as on the game's TODAY'S BOARD
+    await board.waitForTimeout(9000);
+    expect(await board.evaluate(() => (window as any).__board.fresh())).toContain(`${INITIALS} ${score}`);
+    expect(errors).toEqual([]);
+  });
+
+  // Task 35.2: "/board does not highlight the newest row after a sign". A board opened after the sign, in a browser of
+  // its own, highlights the run just signed: the row the game shows in gold on TODAY'S BOARD.
+  test('a /board opened after the sign highlights the row just signed', async ({ context, browser }) => {
+    const errors: string[] = [];
+    const game = await context.newPage();
+    game.on('pageerror', e => errors.push(String(e)));
+    await game.goto('/');
+    await playToInitials(game);
+    const score: number = (await st(game)).score;
+    await sign(game, HGF);
+    await waitState(game, 'board', 5000);
+    const gold: string[] = await game.evaluate(() => (window as any).__fog.boardList());
+    expect(gold.some(r => r === `${LATE} ${score}`), 'on the game\'s board').toBe(true);
+
+    const other = await browser.newContext();
+    try {
+      const board = await other.newPage();
+      board.on('pageerror', e => errors.push(String(e)));
+      await board.goto('/board');
+      await board.waitForFunction(() => (window as any).__board?.live() === true, null, { timeout: 10000 });
+      await board.waitForFunction(
+        want => ((window as any).__board.fresh() ?? '').startsWith(want),
+        `${LATE} ${score} `,
+        { timeout: 5000, polling: 50 },
+      );
+      const rows: { initials: string; score: number }[] = await board.evaluate(() => (window as any).__board.rows());
+      expect(rows.filter(r => r.initials === LATE && r.score === score).length).toBe(1);
+    } finally {
+      await other.close();
+    }
     expect(errors).toEqual([]);
   });
 });
