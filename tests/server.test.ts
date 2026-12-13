@@ -178,11 +178,12 @@ const letters = (i: number) => 'O' + String.fromCharCode(65 + Math.floor(i / 26)
 const LIMIT = 20 * 1024;
 const RATE_MAX_POSTS = 30;   // server.mjs: POSTs per IP per minute
 // GET /api/scores/stream through node:http; next(n) waits for the n-th board pushed, nextLive(n) for the n-th live
-// chase message (event: live, Task 35.4)
+// chase message (event: live, Task 35.4), nextCalls(n) for the n-th split of the line's calls (event: calls, Task 36.2)
 type Pushed = { day: string; scores: (Entry & { at: number })[]; now: number };
 function watch(s: Server) {
   const boards: Pushed[] = [];
   const lives: unknown[] = [];
+  const calls: unknown[] = [];
   let wake = () => {};
   let type = '';
   const req = http.get({ host: '127.0.0.1', port: s.port, path: '/api/scores/stream', agent: false }, res => {
@@ -194,7 +195,8 @@ function watch(s: Server) {
         const lines = buf.slice(0, i).split('\n');
         const data = lines.find(l => l.startsWith('data: '));
         buf = buf.slice(i + 2);
-        if (data) { (lines.includes('event: live') ? lives : boards).push(JSON.parse(data.slice(6))); wake(); }
+        const list = lines.includes('event: live') ? lives : lines.includes('event: calls') ? calls : boards;
+        if (data) { list.push(JSON.parse(data.slice(6))); wake(); }
       }
     });
   });
@@ -204,8 +206,8 @@ function watch(s: Server) {
     check();
   });
   return {
-    next: (n: number) => nth(boards, n), nextLive: (n: number) => nth(lives, n),
-    lives: () => lives.length, type: () => type, close: () => req.destroy(),
+    next: (n: number) => nth(boards, n), nextLive: (n: number) => nth(lives, n), nextCalls: (n: number) => nth(calls, n),
+    lives: () => lives.length, calls: () => calls.length, type: () => type, close: () => req.destroy(),
   };
 }
 
@@ -831,6 +833,175 @@ describe('POST /api/live', () => {
     expect((await postLive({ ...message(1), src: 'game2' })).status).toBe(204);
     await new Promise(res => setTimeout(res, 1100));
     expect((await postLive(message(300))).status).toBe(204);
+  });
+});
+
+// Task 36.2: the line's calls. Phones call each level MADE IT or CAUGHT while its intro plays; the server learns where the
+// run stands from the game's live messages and keeps the calls of the current run only, in memory.
+describe('the line calls each level (/api/calls)', () => {
+  let s: Server;
+  let dataDir: string;
+  beforeAll(async () => { dataDir = tempDir('calls'); s = await startServer(dataDir); });
+  afterAll(() => s.stop());
+
+  type View = { line: Record<string, unknown> | null; yours?: string | null; yourRight?: number };
+  const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
+  let seq = 0;
+  // where the game stands, as live.ts liveRun sends it (only what the calls read, plus what /api/live requires)
+  const at = (level: number, phase: string, outcome: string | null = null) => ({
+    id: IDS[level], level, levels: 3, phase, data: 'data/', goalName: 'the goal', runner: [1000, 1000], trail: [], enemies: [], outcome,
+  });
+  // paced under the relay's 15 messages a second per game
+  async function live(run: unknown, src = 'booth') {
+    const r = await fetch(s.url + '/api/live', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ src, seq: ++seq, run }) });
+    expect(r.status).toBe(204);
+    await sleep(70);
+  }
+  const view = async (phone?: string): Promise<View> => (await fetch(s.url + '/api/calls' + (phone ? `?phone=${phone}` : ''))).json();
+  const call = (body: unknown) => fetch(s.url + '/api/calls', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: typeof body === 'string' ? body : JSON.stringify(body),
+  });
+  // a call on the level the line shows now
+  async function callNow(phone: string, made: 'made' | 'caught') {
+    const { line } = await view();
+    const r = await call({ phone, run: line?.run, level: line?.level, call: made });
+    return { status: r.status, body: await r.json() };
+  }
+  const phone = (i: number) => `phone${String(i).padStart(4, '0')}`;
+  const split = async () => (await view()).line!;
+
+  it('has nothing to call before a game plays', async () => {
+    expect(await view()).toEqual({ line: null });
+    expect((await call({ phone: phone(1), run: 1, level: 0, call: 'made' })).status).toBe(409);
+  });
+
+  it("opens a level's calls with its intro and takes one call per phone", async () => {
+    await live(at(0, 'intro'));
+    expect(await split()).toEqual({
+      run: 1, level: 0, levels: 3, id: 'open-1', data: 'data/', goal: 'the goal', open: true, made: 0, caught: 0, outcome: null, right: null,
+    });
+    expect(await callNow(phone(1), 'made')).toEqual({ status: 200, body: { ok: true, yours: 'made' } });
+    expect((await callNow(phone(2), 'caught')).status).toBe(200);
+    expect(await callNow(phone(1), 'caught')).toEqual({ status: 409, body: { error: 'called', yours: 'made' } });
+    expect(await split()).toMatchObject({ made: 1, caught: 1 });
+    expect(await view(phone(1))).toMatchObject({ yours: 'made', yourRight: 0 });
+    expect(await view(phone(3))).toMatchObject({ yours: null, yourRight: 0 });
+  });
+
+  it("closes the calls when the countdown ends, and the result settles who called it", async () => {
+    await live(at(0, 'play'));
+    expect(await split()).toMatchObject({ open: false, outcome: null, right: null });
+    expect(await callNow(phone(3), 'made')).toEqual({ status: 409, body: { error: 'closed' } });
+    expect(await split()).toMatchObject({ made: 1, caught: 1 });
+    await live(at(0, 'result', 'reached'));
+    expect(await split()).toMatchObject({ open: false, made: 1, caught: 1, outcome: 'made', right: 1 });
+    expect(await view(phone(1))).toMatchObject({ yours: 'made', yourRight: 1 });
+    expect(await view(phone(2))).toMatchObject({ yours: 'caught', yourRight: 0 });
+  });
+
+  it('gives each level its own calls, and refuses a call naming another level or run', async () => {
+    await live(at(1, 'intro'));
+    expect(await split()).toMatchObject({ run: 1, level: 1, id: 'open-2', open: true, made: 0, caught: 0, outcome: null });
+    expect(await view(phone(1))).toMatchObject({ yours: null, yourRight: 1 });
+    expect((await call({ phone: phone(1), run: 1, level: 0, call: 'caught' })).status).toBe(409);
+    expect((await call({ phone: phone(1), run: 2, level: 1, call: 'caught' })).status).toBe(409);
+    expect((await callNow(phone(1), 'caught')).status).toBe(200);
+    await live(at(1, 'play'));
+    // a fan out of time did not make it: CAUGHT called it right
+    await live(at(1, 'result', 'time'));
+    expect(await split()).toMatchObject({ made: 0, caught: 1, outcome: 'caught', right: 1 });
+    expect(await view(phone(1))).toMatchObject({ yours: 'caught', yourRight: 2 });
+  });
+
+  it('clears every call on a new run', async () => {
+    await live(at(2, 'intro'));
+    expect((await callNow(phone(1), 'made')).status).toBe(200);
+    await live(at(2, 'result', 'caught'));
+    // the next fan's level 1 straight after a result (no attract between)
+    await live(at(0, 'intro'));
+    expect(await split()).toMatchObject({ run: 2, level: 0, open: true, made: 0, caught: 0, outcome: null, right: null });
+    expect(await view(phone(1))).toMatchObject({ yours: null, yourRight: 0 });
+    expect((await callNow(phone(1), 'made')).status).toBe(200);
+    // and after the game said no run is playing
+    await live(null);
+    await live(at(0, 'intro'));
+    expect(await split()).toMatchObject({ run: 3, level: 0, made: 0, caught: 0 });
+  });
+
+  it("sends the split to /board on its stream: on connect and on every change, not on a message that changes nothing", async () => {
+    const w = watch(s);
+    try {
+      await w.next(1);
+      expect(await w.nextCalls(1)).toEqual(await split());
+      expect((await callNow(phone(9), 'made')).status).toBe(200);
+      expect(await w.nextCalls(2)).toMatchObject({ run: 3, level: 0, open: true, made: 1, caught: 0 });
+      await live(at(0, 'intro'));
+      await sleep(100);
+      expect(w.calls()).toBe(2);
+      await live(at(0, 'play'));
+      expect(await w.nextCalls(3)).toMatchObject({ open: false, made: 1 });
+    } finally {
+      w.close();
+    }
+  });
+
+  it('takes at most 500 phones a level', async () => {
+    await live(null);
+    await live(at(0, 'intro'));
+    const { run, level } = (await split()) as { run: number; level: number };
+    const codes: number[] = [];
+    for (let i = 0; i < 500; i += 50) {
+      const batch = Array.from({ length: 50 }, (_, k) => call({ phone: phone(i + k), run, level, call: (i + k) % 2 ? 'caught' : 'made' }));
+      codes.push(...(await Promise.all(batch)).map(r => r.status));
+    }
+    expect(codes.filter(c => c === 200).length).toBe(500);
+    const late = await call({ phone: phone(500), run, level, call: 'made' });
+    expect(late.status).toBe(409);
+    expect(await late.json()).toEqual({ error: 'full' });
+    expect(await split()).toMatchObject({ made: 250, caught: 250 });
+  });
+
+  it("follows one game: another game is taken up only when the first says no run is playing or goes quiet", async () => {
+    const run = (await split()).run as number;
+    await live(at(0, 'intro'), 'window2');
+    expect(await split()).toMatchObject({ run, made: 250 });
+    // the booth game quiet for more than 1.5 s
+    await s.setClock(`${DAY}T12:30:00.000Z`);
+    await live(at(0, 'intro'), 'window2');
+    expect(await split()).toMatchObject({ run: run + 1, made: 0, open: true });
+    await live(at(0, 'play'), 'booth');
+    expect(await split()).toMatchObject({ run: run + 1, open: true });
+    await live(null, 'window2');
+    await live(at(1, 'play'), 'booth');
+    expect(await split()).toMatchObject({ run: run + 2, level: 1, open: false });
+  });
+
+  const bad: [string, unknown][] = [
+    ['not JSON', '{"phone":'],
+    ['no phone', { run: 1, level: 0, call: 'made' }],
+    ['a short phone id', { phone: 'abc', run: 1, level: 0, call: 'made' }],
+    ['a phone id with capitals', { phone: 'PHONE0001', run: 1, level: 0, call: 'made' }],
+    ['a call other than made or caught', { phone: phone(1), run: 1, level: 0, call: 'maybe' }],
+    ['no run', { phone: phone(1), level: 0, call: 'made' }],
+    ['a fractional level', { phone: phone(1), run: 1, level: 0.5, call: 'made' }],
+    ['a body over 256 bytes', { phone: phone(1), run: 1, level: 0, call: 'made', pad: 'x'.repeat(300) }],
+  ];
+  for (const [why, body] of bad) {
+    it(`refuses ${why} with 400`, async () => {
+      expect((await call(body)).status).toBe(400);
+    });
+  }
+
+  it('shows a phone with a bad id the split alone, and answers other methods with 405', async () => {
+    expect(Object.keys(await view('BAD'))).toEqual(['line']);
+    expect((await fetch(s.url + '/api/calls', { method: 'PUT' })).status).toBe(405);
+  });
+
+  it('stores nothing: no file on disk, and a restart clears the calls', async () => {
+    expect(fs.readdirSync(dataDir)).toEqual([]);
+    await s.stop();
+    s = await startServer(dataDir);
+    expect(await view()).toEqual({ line: null });
   });
 });
 
