@@ -60,6 +60,11 @@ describe("the line's words", () => {
   it('invites calls while no split matches the chase', () => {
     expect(boardLine(null)).toBe('Call MADE IT or CAUGHT before GO');
   });
+  it('invites calls while they are open and none came in, then shows the split', () => {
+    expect(boardLine(split({ made: 0, caught: 0 }))).toBe('Call MADE IT or CAUGHT before GO');
+    expect(boardLine(split({ made: 1, caught: 0 }))).toBe('Line says: 1 MADE IT · 0 CAUGHT');
+    expect(boardLine(split({ made: 0, caught: 0, open: false }))).toBe('Line says: 0 MADE IT · 0 CAUGHT');
+  });
 });
 
 describe('the split the board takes', () => {

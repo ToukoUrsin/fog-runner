@@ -36,9 +36,10 @@ export function calledLine(s: Split | null): string | null {
   if (!s?.outcome || s.right === null || s.made + s.caught === 0) return null;
   return `The line called it: ${s.right} of ${s.made + s.caught}`;
 }
-// /board's line under the address: the invitation, the live split, then how many called it
+// /board's line under the address: the invitation (no split, or calls open and none in yet), the live split once a
+// call came in or the calls closed, then how many called it
 export function boardLine(s: Split | null): string {
-  if (!s) return `Call ${CALL_WORD.made} or ${CALL_WORD.caught} before GO`;
+  if (!s || (s.open && s.made + s.caught === 0)) return `Call ${CALL_WORD.made} or ${CALL_WORD.caught} before GO`;
   if (s.outcome) return calledLine(s) ?? 'No calls on this level';
   return splitLine(s);
 }
