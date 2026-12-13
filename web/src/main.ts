@@ -75,7 +75,8 @@ let shownRoute: { route: Route; label: string } | null = null;
 let bump: Bump | null = null;   // the last time a wall stopped the light (see bump.ts)
 let closeAt = -1;   // the level time the last near miss was counted (engine.ts), -1 if none: "CLOSE!" shows from then
 let resultView: ResultView | null = null;   // the result panel, laid out once when the level ends
-let asking = false;   // the level ended with no move input after its first second: "Still playing?"
+let asking = false;   // "Still playing?": the level ended with no move input after its first second, or an intro waited WALK_OFF_S
+let askedAt = 0;      // the stateT "Still playing?" opened at
 let board: Entry[] = [];
 let boardOffline = false;   // the server did not answer: the last board it gave, kept on this device
 let lastRank = 0;
@@ -89,8 +90,8 @@ let moved = false;   // the light has left the level's start: the danger warning
 let nudge: Dir | null = null;   // the arrow that cut the intro short: the light's first step goes that way
 // the intro's countdown began at this stateT; null while an intro after a result waits for a press (no time limit)
 let countFrom: number | null = 0;
-// seconds on the intro and result screens since the last press, held arrow or finger anywhere in the run (WALK_OFF_S)
-let runIdleT = 0;
+// seconds on an intro waiting for its press since the card opened, or since the last press, held arrow or finger
+let introIdleT = 0;
 // arrows still held from the level before: they do not steer until released (or pressed again)
 const stale = new Set<Dir>();
 
@@ -229,7 +230,6 @@ async function newSession(ids = pickLevels()) {
   try {
     session = { ids, levels: await Promise.all(ids.map(loadLevel)), i: 0, scores: [], outcomes: [], inputs: [] };
     sessions++;
-    runIdleT = 0;
     startLevel();
   } finally { starting = false; }
 }
@@ -269,7 +269,7 @@ function frameIntro(r: Run): Cam {
 const introClock = () => (countFrom === null ? 0 : stateT - countFrom);
 function go(s: State) {
   if (state !== 'loading') screen++;   // a press on the loading screen is meant for attract: it starts the run (Task 22)
-  state = s; stateT = 0; idleT = 0; asking = false; lineCalled = null; linePinged = null; heldPings = [];
+  state = s; stateT = 0; idleT = 0; introIdleT = 0; asking = false; lineCalled = null; linePinged = null; heldPings = [];
   if (s !== 'result') slab?.setPaths(null);
   if (s === 'play') { startDrone(); sfx.start(); }
   if (s === 'result') { stopDrone(); }
@@ -314,7 +314,7 @@ function lettersShown() { return state === 'initials' && shownScreen === screen;
 function actOnPresses() { for (const s of presses.take()) if (pressedOn(s, screen)) act(s.p); }
 // one press from any device; 'a' is the pad's A button or a tap, which only counts where a screen just needs a press
 function act(k: Press) {
-  idleT = 0; runIdleT = 0;
+  idleT = 0; introIdleT = 0;
   if (state === 'loading') { if (!startWhenReady) sfx.blip(); startWhenReady = true; return; }
   if (state === 'attract') { sfx.blip(); newSession(); return; }
   if (state === 'intro') { introPress(k); return; }
@@ -333,8 +333,10 @@ function act(k: Press) {
 }
 // level 1: a press on the intro card starts the level at once; an arrow also moves the light, however short the tap.
 // After a result: a press starts the countdown, and presses during it do nothing (play starts when it ends). Presses
-// in its first INTRO_DEAF_S are a second tap meant for the result: the countdown waits for one of its own.
+// in its first INTRO_DEAF_S are a second tap meant for the result: the countdown waits for one of its own. A press
+// that answers "Still playing?" only puts the card back: it waits for its press again.
 function introPress(k: Press) {
+  if (asking) { asking = false; sfx.blip(); return; }
   if (session!.i === 0) startNow(k);
   else if (countFrom === null && stateT >= INTRO_DEAF_S) { countFrom = stateT; sfx.blip(); }
 }
@@ -584,7 +586,7 @@ function update(dt: number) {
   stateT += dt; idleT += dt;
   dropReleased();
   if (state === 'attract' && attractRun) { attractRun.t = (attractRun.t + dt) % attractRun.L.dur; }
-  watchWalkOff(dt);
+  watchIntroIdle(dt);
   if (state === 'intro' && countFrom !== null && stateT - countFrom > INTRO_S) go('play');
   if (state === 'play' && run) {
     acc += dt;
@@ -611,8 +613,8 @@ function update(dt: number) {
   }
   // the result waits for the fan; only one who walked off (no press for RESULT_WAIT_S) is moved on
   if (state === 'result' && !asking && idleT > RESULT_WAIT_S) next();
-  // nobody touched anything for a whole level: ask, then free the booth
-  if (state === 'result' && asking && stateT > STILL_S) go('attract');
+  // nobody touched anything for a whole level, or an intro waited WALK_OFF_S: ask, then free the booth
+  if (asking && stillLeft() <= 0) go('attract');
   // a fan who walks off after the last level keeps the run: the final screen moves on, the initials screen signs
   if (state === 'final' && stateT > FINAL_WAIT_S) go('initials');
   if (state === 'initials' && idleT > SIGN_S) signOrLetGo();
@@ -625,14 +627,18 @@ function update(dt: number) {
   if (state === 'play') cam = blendCam(cam, playCam(run!, viewSpan(playSpan(session!.i, run!.t))), 1 - Math.pow(0.02, dt));
   if (state === 'play' && slab) easeSlabCam(run!, dt);
 }
-// A fan who walked off mid-run: the run ends as an unsigned run ends ("Not signed", then attract). Play has its own
-// timer and "Still playing?", and standing still is play, so only the screens between levels count the idle time.
-function watchWalkOff(dt: number) {
-  if (state !== 'intro' && state !== 'result') return;
-  if (ALL_DIRS.some(rawHeld)) runIdleT = 0;
-  else runIdleT += dt;
-  if (runIdleT > WALK_OFF_S) go('unsigned');
+// Task 39.3: an intro card never drops a run. One waiting for its press asks "Still playing?" after WALK_OFF_S with no
+// press, held arrow or finger, as a level played with no move input does; only no answer in STILL_S frees the booth.
+// Play has its own clock, the countdown ends in play, and the result moves on by itself (RESULT_WAIT_S).
+function watchIntroIdle(dt: number) {
+  if (state !== 'intro' || countFrom !== null || asking) return;
+  if (ALL_DIRS.some(rawHeld)) introIdleT = 0;
+  else introIdleT += dt;
+  if (introIdleT > WALK_OFF_S) askStill();
 }
+function askStill() { asking = true; askedAt = stateT; introIdleT = 0; }
+// seconds left before "Still playing?" with no answer goes back to attract
+const stillLeft = () => STILL_S - (stateT - askedAt);
 // down toward the film's tilt gently, back up to keep a sight in view quickly
 function easeSlabCam(r: Run, dt: number) {
   slabLook += (1 - slabLook) * (1 - Math.pow(0.2, dt));
@@ -676,7 +682,7 @@ function showResult(r: Run) {
   const route = replayRoute(r.L, walk);
   shownRoute = routeToShow(r, route);
   go('result');
-  asking = !touched && r.outcome!.t >= MOVE_GRACE_S;   // over inside its first second: no time to have moved
+  if (!touched && r.outcome!.t >= MOVE_GRACE_S) askStill();   // over inside its first second: no time to have moved
   resultView = layoutResult(r, route);
   cam = fitResult(r, resultView.box);
   slab?.setPaths({ gold: goldPath(r), white: realPath(r), green: shownRoute?.route.pts ?? null, span: cam.span });
@@ -870,6 +876,7 @@ function drawIntro() {
   }
   const p = introPromptLine();
   text(g, p.s, p.x, p.y, p.size, COL.gold, 800, 'center');
+  if (asking) text(g, stillCountdown(), p.x, p.y + 46, SMALL_SIZE, COL.dim, 800, 'center', FONT.mono);
 }
 // the card's dark backing: solid between BAND_FADE's fractions, fading to nothing toward the map; a side column is
 // solid from the screen's edge and fades only on its inner edge
@@ -917,6 +924,7 @@ function introLines(): { s: string; size: number; color: string; weight: number;
 function introWho() { return run && run.L.id === featured ? whoLine(run.L) : ''; }
 // a later level waits for a press, then counts down; the countdown says only that (Task 24: no "or press" on it)
 function introPrompt() {
+  if (asking) return stillAsk();
   if (countFrom === null) return cue('PRESS AN ARROW KEY TO START', 'PRESS A OR ANY DIRECTION TO START', 'TAP TO START');
   return `GO IN ${Math.max(1, Math.min(3, Math.ceil(INTRO_S - (stateT - countFrom))))}`;
 }
@@ -1165,12 +1173,15 @@ function resultLines(r: Run): Seg[] {
     return on.slice(1).map(([x, y], i): Seg => [on[i][0], on[i][1], x, y]);
   });
 }
+// the two lines that ask whether the fan is still there (the result's panel, an intro's prompt)
+function stillAsk() { return cue('Still playing? Press any key', 'Still playing? Press A', 'Still playing? Tap'); }
+function stillCountdown() { return `Back to the start in ${Math.max(0, Math.ceil(stillLeft()))} s`; }
 // the prompt under the panel's lines: the next screen's, or the two lines that ask whether the fan is still there
 function promptLines(): { s: string; size: number; color: string; font: string }[] {
   if (!asking) return [{ s: cue('ARROW KEY FOR NEXT', 'PRESS A FOR NEXT', 'TAP FOR NEXT'), size: SMALL_SIZE, color: COL.gold, font: FONT.ui }];
   return [
-    { s: cue('Still playing? Press any key', 'Still playing? Press A', 'Still playing? Tap'), size: 34, color: COL.gold, font: FONT.ui },
-    { s: `Back to the start in ${Math.max(0, Math.ceil(STILL_S - stateT))} s`, size: SMALL_SIZE, color: COL.dim, font: FONT.mono },
+    { s: stillAsk(), size: 34, color: COL.gold, font: FONT.ui },
+    { s: stillCountdown(), size: SMALL_SIZE, color: COL.dim, font: FONT.mono },
   ];
 }
 function drawResultPrompt(view: ResultView) {

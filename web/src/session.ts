@@ -9,7 +9,8 @@ export const INTRO_S = 3;         // the intro counts down and starts the level 
 export const INTRO_PRESS_S = 1;   // a fan presses about 1 s into such a waiting intro
 export const INTRO_DEAF_S = 0.5;  // such an intro ignores presses this long after it opens (a double tap meant for the
                                   // result, or a bouncing key or button, never also starts the countdown)
-export const WALK_OFF_S = 45;     // no press, held arrow or finger anywhere in a run this long: the run is let go
+export const WALK_OFF_S = 45;     // an intro waiting for its press with no press, held arrow or finger this long asks
+                                  // "Still playing?"; only no answer to that lets the run go (Task 39.3)
 export const INITIALS_DEAF_S = 0.5;   // the initials screen ignores presses this long after it opens
 export const RESULT_DEAF_S = 0.8;  // the result screen ignores presses this long after it opens (its prompt shows then)
 export const RESULT_PRESS_S = 3;  // a fan presses for the next level about 3 s into the result screen

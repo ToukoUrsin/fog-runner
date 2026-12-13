@@ -711,8 +711,9 @@ test.describe('no input bleed', () => {
     expect(s.after.t).toBeLessThan(0.2);
   });
 
-  // Task 23: a level never starts without the player; a fan who walked off is let go after 45 s with no input
-  test('a waiting intro never starts by itself; 45 s with no input ends the run unsigned, then attract', async ({ page }) => {
+  // Task 23: a level never starts without the player. Task 39.3: "I idled about 45 s on the level 3 intro card and the
+  // run was dropped unsigned": after 45 s with no input the card asks "Still playing?"; only no answer frees the booth
+  test('a waiting intro never starts by itself; after 45 s it asks "Still playing?", then goes back to attract', async ({ page }) => {
     await toSecondIntro(page, 'ArrowRight', 'ArrowLeft');
     const s = await page.evaluate(() => {
       const f = (window as any).__fog;
@@ -720,14 +721,41 @@ test.describe('no input bleed', () => {
       f.tick(44 * 60);
       const waiting = { ...f.state(), t: f.run().t };
       f.tick(2 * 60);
-      const letGo = f.state();
-      f.tick(5 * 60);
-      return { waiting, letGo, after: f.state() };
+      const asked = f.state();
+      f.tick(8 * 60);
+      const stillAsking = f.state();
+      f.tick(3 * 60);
+      return { waiting, asked, stillAsking, after: f.state() };
     });
-    expect([s.waiting.state, s.waiting.level, s.waiting.counting, s.waiting.t]).toEqual(['intro', 1, false, 0]);
-    expect(s.letGo.state).toBe('unsigned');
+    expect([s.waiting.state, s.waiting.level, s.waiting.counting, s.waiting.t, s.waiting.asking]).toEqual(['intro', 1, false, 0, false]);
+    expect([s.asked.state, s.asked.level, s.asked.asking], 'the run is kept while it asks').toEqual(['intro', 1, true]);
+    expect(s.asked.prompt).toMatch(/^Still playing\?/);
+    expect([s.stillAsking.state, s.stillAsking.asking]).toEqual(['intro', true]);
     expect(s.after.state).toBe('attract');
     expect(s.after.score).toBe(0);
+  });
+
+  test('a press answers "Still playing?" on an intro: the run goes on, and the next press starts the countdown', async ({ page }) => {
+    await toSecondIntro(page, 'ArrowRight', 'ArrowLeft');
+    const s = await page.evaluate(() => {
+      const f = (window as any).__fog;
+      f.release('ArrowRight');
+      const before = f.state();
+      f.tick(46 * 60);
+      const asked = f.state();
+      f.press('ArrowUp'); f.release('ArrowUp'); f.tick(1);
+      const answered = f.state();
+      f.tick(30 * 60);
+      const waitsAgain = f.state();
+      f.press('ArrowUp'); f.release('ArrowUp'); f.tick(1);
+      return { before, asked, answered, waitsAgain, counting: f.state() };
+    });
+    expect(s.asked.asking).toBe(true);
+    expect([s.answered.state, s.answered.level, s.answered.asking, s.answered.counting]).toEqual(['intro', 1, false, false]);
+    expect(s.answered.score, 'level 1 is kept').toBe(s.before.score);
+    expect(s.answered.prompt).toMatch(/TO START$/);
+    expect([s.waitsAgain.state, s.waitsAgain.asking], 'the card waits for its press again').toEqual(['intro', false]);
+    expect([s.counting.state, s.counting.counting]).toEqual(['intro', true]);
   });
 
   // Task 24: "the level 1 countdown says 'GO IN 2 · or press an arrow key'"

@@ -36,8 +36,8 @@ describe('session length', () => {
     expect(sessionSeconds([0, 0, 0])).toBeCloseTo(35, 6);
   });
 
-  // Task 23: a waiting intro never starts by itself; a run with no input for 45 s is let go
-  it('lets a run go after 45 s without input and keeps the initials deaf for their first 0.5 s', () => {
+  // Task 23: a waiting intro never starts by itself; Task 39.3: after 45 s without input it asks "Still playing?"
+  it('asks "Still playing?" on an intro after 45 s without input and keeps the initials deaf for their first 0.5 s', () => {
     expect(WALK_OFF_S).toBe(45);
     expect(INTRO_PRESS_S).toBeLessThan(WALK_OFF_S);
     expect(INITIALS_DEAF_S).toBe(0.5);

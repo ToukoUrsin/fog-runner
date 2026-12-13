@@ -3,7 +3,8 @@
 // each, through web/src/engine.ts with no browser; the game's own screen times (web/src/session.ts) are added. YOUR RUN
 // waits for a press: a fan's about FINAL_PRESS_S in is counted, and the text output also gives the extra wait for a
 // fan who never presses (the screen moves on by itself after FINAL_WAIT_S). The intros of levels 2 and 3 wait for the
-// fan's press with no time limit (counted at INTRO_PRESS_S); a run with no input for WALK_OFF_S is let go, not timed.
+// fan's press with no time limit (counted at INTRO_PRESS_S); one with no input for WALK_OFF_S asks "Still playing?",
+// and a run nobody answers is let go, not timed.
 // Prints the median and p90 session length per player; --json prints them for scripts/measure.py (run_length_s).
 // usage: node scripts/runlength.mjs [web/public/data] [--json]   (Node 22.18+, which strips the types)
 import fs from 'node:fs';
@@ -68,6 +69,6 @@ else {
   for (const kind of BOTS) console.log(`${kind.padEnd(8)} median ${String(out[kind].median).padStart(6)} s   p90 ${String(out[kind].p90).padStart(6)} s`);
   const over = out.casual.p90 > BUDGET_S;
   console.log(`YOUR RUN counted to the fan's press at ${FINAL_PRESS_S} s; a fan who never presses waits ${FINAL_WAIT_S - FINAL_PRESS_S} s more`);
-  console.log(`intros after a result counted to the fan's press at ${INTRO_PRESS_S} s; with no input for ${WALK_OFF_S} s the run is let go`);
+  console.log(`intros after a result counted to the fan's press at ${INTRO_PRESS_S} s; with no input for ${WALK_OFF_S} s an intro asks "Still playing?"`);
   console.log(`casual p90 ${over ? 'is over' : 'is within'} ${BUDGET_S} s${over ? ': shorten what is not play (intro, result, final)' : ''}`);
 }
