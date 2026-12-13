@@ -1005,11 +1005,11 @@ function drawResult() {
     // straight down, so the fitted camera keeps the paths beside the panel; the paths glow on the slab
     drawSlab(cam, 0, 0, r, o.t, false, null, stateT);
     lineTags = placeLineTags(r, view, xs);
-    drawSlabOverlay(g, onSlab, H / cam.span, r, o.t, PUCK_H, [view.box, ...xs, ...lineTags.map(t => t.box)], null, stateT, null, null, resultLines(r));
+    drawSlabOverlay(g, onSlab, H / cam.span, r, o.t, PUCK_H, [view.box, ...xs, ...lineTags.map(t => t.box)], null, stateT, null, null, resultLines(r), lineTags.map(t => t.s));
   } else {
     drawMap(g, cam);
     lineTags = placeLineTags(r, view, xs);
-    drawWorld(g, cam, r, o.t, { circles: false, labels: true, avoid: [view.box, ...xs, ...lineTags.map(t => t.box)], lines: resultLines(r) });
+    drawWorld(g, cam, r, o.t, { circles: false, labels: true, avoid: [view.box, ...xs, ...lineTags.map(t => t.box)], lines: resultLines(r), named: lineTags.map(t => t.s) });
     // the fan's path (gold), the real pro's path (white), then the route that existed on top (green, narrower)
     g.lineCap = 'round'; g.lineJoin = 'round';
     g.lineWidth = 9; g.strokeStyle = 'rgba(255,214,102,0.95)'; stroke(goldPath(r));
@@ -1026,7 +1026,7 @@ function drawResult() {
 }
 // Each line on the map names itself at its end (Task 27.1): "you" on the gold, "<name> (real)" on the white,
 // "unseen route" on the green; placed as the pros' name tags are (labels.ts), clear of the panel and of each other,
-// and the pros' tags keep off them
+// and the pros' tags keep off them; the white line's pro gets no second, smaller tag of the same words (Task 35.1)
 const LINE_TAG_COLOR: Record<string, string> = { gold: COL.gold, white: COL.text, green: COL.goal };
 let lineTags: (Placed & { color: string })[] = [];
 function lineEnds(r: Run): { s: string; color: string; at: [number, number] }[] {

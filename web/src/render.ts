@@ -217,8 +217,9 @@ export function goalRingRadius(s: number) { return Math.max(GOAL_LINE / 2, GOALR
 // opts.runner: the fan's light (map units), drawn with "YOU"; opts.avoid: screen boxes (HUD panels, the minimap, the
 // intro card's text) that words must stay off; opts.arrow: the goal's edge arrow, when the goal is off the screen;
 // opts.warning: the danger warning (drawWarning); opts.lines: the result screen's route lines on screen, kept clear
-// of name tags where a free spot allows
-export interface WorldOpts { circles?: boolean; labels?: boolean; fan?: boolean; pulse?: number; runner?: [number, number]; avoid?: Box[]; arrow?: EdgeArrow | null; warning?: Warning | null; lines?: Seg[] }
+// of name tags where a free spot allows; named: words already drawn elsewhere (the result screen's line tags), whose
+// pro gets no second tag (Task 35.1)
+export interface WorldOpts { circles?: boolean; labels?: boolean; fan?: boolean; pulse?: number; runner?: [number, number]; avoid?: Box[]; arrow?: EdgeArrow | null; warning?: Warning | null; lines?: Seg[]; named?: string[] }
 export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: number, opts: WorldOpts = {}) {
   const s = H / c.span;
   const L = run.L;
@@ -286,20 +287,22 @@ export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: numb
       g.beginPath(); g.arc(x, y, r * 1.5, 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
     }
     glowDot(g, x, y, r, col, 2.2);
-    if (labels) tags.push({ s: p.name + (p.fan ? ' (real)' : ''), x, y, enemy: p.team === 'enemy' });
+    if (labels) tags.push({ s: proTag(p.name, p.fan), x, y, enemy: p.team === 'enemy' });
   }
   const light = opts.runner ? toScreen(c, opts.runner[0], opts.runner[1]) : null;
   if (opts.runner) drawFan(g, c, run, opts.runner[0], opts.runner[1], opts.pulse ?? t, warned(opts.warning));
   if (!labels && !light) { drawnWords = []; drawnDots = []; arrowWord = null; return; }
   const goal = { x: gx, y: gy, top: gy - GOALR * s, bottom: gy + GOALR * s };
-  drawLabels(g, s, L, goal, light, labels ? tags : [], opts.avoid ?? [], opts.arrow ?? null, opts.lines ?? []);
+  drawLabels(g, s, L, goal, light, labels ? tags : [], opts.avoid ?? [], opts.arrow ?? null, opts.lines ?? [], opts.named ?? []);
 }
+function proTag(name: string, fan: boolean) { return name + (fan ? ' (real)' : ''); }
 
 // The slab view's overlay on the 2D canvas over it: the runner's core with "YOU", the goal's name and the name tags,
 // each at its point on the slab (project: map point and height to 1920x1080 screen; s: screen pixels per map unit at
-// the camera's target). runner: the light (map units), or null when there is none; arrow, warning, lines: as in drawWorld.
+// the camera's target). runner: the light (map units), or null when there is none; arrow, warning, lines, named: as in
+// drawWorld.
 export type Project = (x: number, y: number, z?: number) => [number, number];
-export function drawSlabOverlay(g: CanvasRenderingContext2D, project: Project, s: number, run: Run, t: number, tagZ: number, avoid: Box[], runner: [number, number] | null, pulse: number, arrow: EdgeArrow | null = null, warning: Warning | null = null, lines: Seg[] = []) {
+export function drawSlabOverlay(g: CanvasRenderingContext2D, project: Project, s: number, run: Run, t: number, tagZ: number, avoid: Box[], runner: [number, number] | null, pulse: number, arrow: EdgeArrow | null = null, warning: Warning | null = null, lines: Seg[] = [], named: string[] = []) {
   drawWarning(g, warning, pulse, project);
   drawTails(g, run, t, project);
   const L = run.L;
@@ -310,21 +313,22 @@ export function drawSlabOverlay(g: CanvasRenderingContext2D, project: Project, s
     if (!p.tr.isAlive(t)) continue;
     const [px, py] = p.tr.at(t); if (Number.isNaN(px)) continue;
     const [x, y] = project(px, py, tagZ);
-    tags.push({ s: p.name + (p.fan ? ' (real)' : ''), x, y, enemy: p.enemy });
+    tags.push({ s: proTag(p.name, p.fan), x, y, enemy: p.enemy });
   }
   const light = runner ? project(runner[0], runner[1], RUNNER_Z) : null;
   if (light) runnerCore(g, light[0], light[1], flicker(pulse), warned(warning));
-  drawLabels(g, s, L, goal, light, tags, avoid, arrow, lines);
+  drawLabels(g, s, L, goal, light, tags, avoid, arrow, lines, named);
 }
 
 // The words over the actors, both views (labels.ts places them), in priority order: "YOU" above the light (light: the
 // runner's core on screen), then the goal's name (goal: its centre and the top and bottom of its ring on screen; or
 // beside its edge arrow), then the nearest enemy's tag and the others on free sides, never on `avoid` (HUD panels, the
-// minimap, the intro card's text). The arrow's name is kept for drawGoalArrow, which draws over the vignette.
+// minimap, the intro card's text). The arrow's name is kept for drawGoalArrow, which draws over the vignette. A tag
+// whose words are in `named` is drawn elsewhere: its dot stays, its words are not placed again.
 type GoalOnScreen = { x: number; y: number; top: number; bottom: number };
 export interface EdgeArrow { x: number; y: number; angle: number }
 let arrowWord: Placed | null = null;
-function drawLabels(g: CanvasRenderingContext2D, s: number, L: LevelData, goal: GoalOnScreen, light: [number, number] | null, tags: Omit<Tag, 'w'>[], avoid: Box[], arrow: EdgeArrow | null, lines: Seg[]) {
+function drawLabels(g: CanvasRenderingContext2D, s: number, L: LevelData, goal: GoalOnScreen, light: [number, number] | null, tags: Omit<Tag, 'w'>[], avoid: Box[], arrow: EdgeArrow | null, lines: Seg[], named: string[]) {
   const taken = [...avoid];
   if (arrow) taken.push(arrowBox(arrow));
   const r = Math.max(7, 120 * s);
@@ -341,7 +345,8 @@ function drawLabels(g: CanvasRenderingContext2D, s: number, L: LevelData, goal: 
   const fs = tagFont(s);
   drawnTagFont = fs;
   g.font = `600 ${fs}px ${FONT.ui}`;
-  const ordered = byPriority(tags.map(t => ({ ...t, w: g.measureText(t.s).width })), light);
+  const unnamed = tags.filter(t => !named.includes(t.s));
+  const ordered = byPriority(unnamed.map(t => ({ ...t, w: g.measureText(t.s).width })), light);
   const placed = placeTags(ordered, r, fs, [...taken, ...dots], screen, lines);
   placed.forEach(p => nameTag(g, p));
   g.textAlign = 'center';

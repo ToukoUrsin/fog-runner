@@ -432,6 +432,42 @@ test.describe('the featured level is a rescue', () => {
   });
 });
 
+// Task 35.1: "Loki (real)" was drawn twice on a result screen, as the white line's tag and as the pro's name tag.
+// Today's levels, made it on the shipped route and held one arrow at a time up to the first catch: no word over the
+// map (YOU, the goal's name, the pros' tags, the line tags) is drawn twice.
+test.describe('each label once on the result screens of today\'s levels', () => {
+  test.skip(!SHIPPED.length, 'no level data in the test build');
+  test.use({ viewport: { width: 1920, height: 1080 } });
+
+  test('no label text appears twice', async ({ page }) => {
+    test.setTimeout(15 * 60000);
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    const ids: string[] = await page.evaluate(() => (window as any).__fog.levels());
+    const drawn = () => page.evaluate(() => {
+      const f = (window as any).__fog;
+      return [...f.labels().words, ...f.result().tags].map((w: { s: string }) => w.s);
+    });
+    const once = (at: string, words: string[]) => {
+      const twice = words.filter((s, i) => words.indexOf(s) !== i);
+      expect(twice, `${at}: labels drawn twice`).toEqual([]);
+    };
+    let real = 0;
+    for (const id of ids) {
+      const made = await playResult(page, id, null);
+      const words = await drawn();
+      real += words.filter(s => s.endsWith(' (real)')).length;
+      once(`${id} (${made.kind})`, words);
+      for (const hold of HOLDS) {
+        const r = await playResult(page, id, hold);
+        once(`${id} holding ${hold} (${r.kind})`, await drawn());
+        if (r.kind === 'caught') break;
+      }
+    }
+    expect(real, 'the real pro is still named on the results').toBeGreaterThan(0);
+  });
+});
+
 // Task 28.4: "On the level 2 result screen the red catch X sits on top of the 'Isles' label". Every shipped level,
 // held one arrow at a time up to its first catch, at 1920x1080: no word drawn over the map (the goal's name, the pros'
 // name tags, the line tags) touches an X mark's box as drawn.
