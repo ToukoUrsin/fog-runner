@@ -5,6 +5,8 @@ RUN npm ci --no-audit --no-fund
 COPY web/ web/
 # the attract screen's run-length line is read from the measured numbers at build time
 COPY numbers.json ./
+# the test builds' bot hook (web/src/main.ts, Task 34) imports scripts/bots.ts, so the bundler must see it
+COPY scripts/ scripts/
 RUN npx vite build web
 
 FROM node:22-alpine
