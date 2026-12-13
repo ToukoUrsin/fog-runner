@@ -6,11 +6,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import os from 'node:os';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Walk } from '../web/src/engine.ts';
 import { replay, isInput } from '../web/src/record.ts';
 import { LEVELS_PER_RUN, pickLevels, today } from '../web/src/daily.ts';
 import { topRuns } from '../web/src/rows.ts';
+import { boothCodeFrom, isBoothCode, newBoothCode } from '../web/src/pairing.ts';
 import { reachableHost } from './lan.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -146,7 +148,7 @@ function streamScores(req, res) {
   watchers.add(res);
   req.on('close', () => watchers.delete(res));
   pushBoard(res);
-  if (line) res.write(`event: calls\ndata: ${lastSplit}\n\n`);
+  for (const b of booths.values()) if (b.line) res.write(`event: calls\ndata: ${b.lastSplit}\n\n`);
 }
 
 // ---------- live chase relay (Task 35.4): the game's live.ts message, re-sent at once to every watcher; nothing kept ----------
@@ -162,8 +164,8 @@ function postLive(req, res) {
     const m = body === null ? null : parsedJson(body);
     if (!isLive(m)) return send(res, 400, { error: 'bad live message' });
     if (liveLimited(`${ip} ${m.src}`, LIVE_MAX_PER_S)) return send(res, 429, { error: 'slow down' });
-    pushLive(JSON.stringify(m));
-    followLive(m, Date.now());
+    const b = followLive(m, Date.now());
+    pushLive(JSON.stringify(b ? { ...m, b } : m));
     res.writeHead(204, { 'cache-control': 'no-store' }); res.end();
   }, MAX_LIVE_BYTES);
 }
@@ -174,81 +176,152 @@ function liveLimited(key, max) {
   return ++h.n > max;
 }
 
+// ---------- booth pairing (Task 39.2): the line's calls are kept per booth code (web/src/pairing.ts) ----------
+// A booth server (PAIRING=booth, the default off Fly; npm run booth) has one code, BOOTH_CODE or made when it starts,
+// and its calls follow one game at a time. The hosted server (PAIRING=game, the default on Fly) gives each game window
+// (its live src, new with each page load) its own code with its first live message, so two visitors never share calls;
+// a code whose game has been quiet for CODE_IDLE_MS is forgotten (looked at with each request, so no timer), and a phone
+// holding it is asked for the code again. With MAX_BOOTHS games already the one quiet longest makes room.
+const PAIRING = ['booth', 'game'].includes(process.env.PAIRING) ? process.env.PAIRING : process.env.FLY_APP_NAME ? 'game' : 'booth';
+const CODE_IDLE_MS = 30 * 60000;
+const MAX_BOOTHS = 200;
+const booths = new Map();       // code -> { code, src: its game (PAIRING=game), followed, line, runs, lastSplit }
+const codeOfGame = new Map();   // live src -> code (PAIRING=game)
+const BOOTH_CODE = PAIRING === 'booth' ? boothCodeFrom(process.env.BOOTH_CODE) ?? freshCode() : null;
+if (BOOTH_CODE) booths.set(BOOTH_CODE, newBooth(BOOTH_CODE));
+
+function freshCode() {
+  let code;
+  do code = newBoothCode(n => crypto.randomInt(n)); while (booths.has(code));
+  return code;
+}
+function newBooth(code) {
+  return { code, src: '', followed: { src: '', seq: 0, at: -Infinity, place: '' }, line: null, runs: 0, lastSplit: '' };
+}
+// the booth a live message belongs to (null: a game with no run to call has no code yet)
+function boothOf(m) {
+  if (BOOTH_CODE) return booths.get(BOOTH_CODE);
+  forgetQuietGames();
+  const kept = booths.get(codeOfGame.get(m.src));
+  if (kept || !m.run) return kept ?? null;
+  if (booths.size >= MAX_BOOTHS) forgetGame(quietest());
+  const b = newBooth(freshCode());
+  b.src = m.src;
+  booths.set(b.code, b); codeOfGame.set(m.src, b.code);
+  return b;
+}
+// the booth a phone names (undefined: no booth has that code now)
+function boothNamed(code) {
+  if (!BOOTH_CODE) forgetQuietGames();
+  return booths.get(code);
+}
+function forgetQuietGames() {
+  const now = Date.now();
+  for (const b of booths.values()) if (now - b.followed.at >= CODE_IDLE_MS) forgetGame(b);
+}
+const quietest = () => [...booths.values()].reduce((a, b) => (b.followed.at < a.followed.at ? b : a));
+function forgetGame(b) {
+  booths.delete(b.code); codeOfGame.delete(b.src);
+}
+
 // ---------- the line's calls (Task 36.2): phones call each level MADE IT or CAUGHT; the current run only, in memory ----------
-// The calls follow one game at a time, from the live messages it already posts: another game is taken up when the
+// A booth's calls follow one game at a time, from the live messages it already posts: another game is taken up when the
 // followed one has said no run is playing or has gone quiet. A level-0 intro after anything else starts a new run and
 // clears every call; a level's intro opens its calls, the end of its countdown (play) closes them, its result settles
 // them (a timed-out fan did not make it, so CAUGHT called it right).
-let followed = { src: '', seq: 0, at: -Infinity, place: '' };   // place: "<level> <phase>", '' when no run is playing
-let line = null;   // { n, levels, right: phone -> right calls this run, level: { n, id, data, goal, open, calls: phone -> call, outcome } }
-let runs = 0;
-let lastSplit = '';
+// followed.place: "<level> <phase>", '' when no run is playing; line: { n, levels, right: phone -> right calls this run,
+// level: { n, id, data, goal, open, calls: phone -> call, outcome } }
 const placeOf = r => (r ? `${r.level} ${r.phase}` : '');
 const isPlace = r => Number.isInteger(r.level) && r.level >= 0 && Number.isInteger(r.levels) && r.level < r.levels && PHASES.has(r.phase);
-function takesLive(m, now) {
-  if (m.src === followed.src) return m.seq > followed.seq;
-  return !followed.place || now - followed.at >= FOLLOW_STALE_MS;
+function takesLive(b, m, now) {
+  if (m.src === b.followed.src) return m.seq > b.followed.seq;
+  return !b.followed.place || now - b.followed.at >= FOLLOW_STALE_MS;
 }
+// the booth code of the game that sent m when its booth follows it (the relayed message carries it to /board), or null
 function followLive(m, now) {
-  if (!takesLive(m, now) || (m.run && !isPlace(m.run))) return;
-  const was = m.src === followed.src ? followed.place : null;
-  followed = { src: m.src, seq: m.seq, at: now, place: placeOf(m.run) };
-  if (!m.run) return;
-  lineHears(m.run, was);
-  pushSplit();
+  const b = boothOf(m);
+  if (!b) return null;
+  if (takesLive(b, m, now) && (!m.run || isPlace(m.run))) follow(b, m, now);
+  return b.followed.src === m.src ? b.code : null;
 }
-function lineHears(r, was) {
-  if (was === null || (placeOf(r) === '0 intro' && was !== '0 intro')) line = { n: ++runs, levels: r.levels, right: new Map(), level: null };
+function follow(b, m, now) {
+  const was = m.src === b.followed.src ? b.followed.place : null;
+  b.followed = { src: m.src, seq: m.seq, at: now, place: placeOf(m.run) };
+  if (!m.run) return;
+  lineHears(b, m.run, was);
+  pushSplit(b);
+}
+function lineHears(b, r, was) {
+  if (was === null || (placeOf(r) === '0 intro' && was !== '0 intro')) b.line = { n: ++b.runs, levels: r.levels, right: new Map(), level: null };
+  const line = b.line;
   if (line.level?.n !== r.level) line.level = levelCalls(r);
   const L = line.level;
   if (r.phase !== 'intro') L.open = false;
-  if (r.phase === 'result' && r.outcome && !L.outcome) settle(L, r.outcome === 'reached' ? 'made' : 'caught');
+  if (r.phase === 'result' && r.outcome && !L.outcome) settle(line, r.outcome === 'reached' ? 'made' : 'caught');
 }
 const levelCalls = r => ({
   n: r.level, id: r.id, data: r.data, goal: typeof r.goalName === 'string' ? r.goalName.slice(0, 60) : '',
   open: r.phase === 'intro', calls: new Map(), outcome: null,
 });
-function settle(L, outcome) {
+function settle(line, outcome) {
+  const L = line.level;
   L.outcome = outcome;
   for (const [phone, call] of L.calls) if (call === outcome) line.right.set(phone, (line.right.get(phone) ?? 0) + 1);
 }
 const countOf = (L, call) => [...L.calls.values()].filter(c => c === call).length;
-// what /board and every phone see: the level being called, the split, and once settled how many called it right
-function split() {
+// what /board and the booth's phones see: the booth code, the level being called, the split, and once settled how many
+// called it right
+function split(b) {
+  const line = b.line;
   if (!line) return null;
   const L = line.level;
   return {
-    run: line.n, level: L.n, levels: line.levels, id: L.id, data: L.data, goal: L.goal, open: L.open,
+    b: b.code, run: line.n, level: L.n, levels: line.levels, id: L.id, data: L.data, goal: L.goal, open: L.open,
     made: countOf(L, 'made'), caught: countOf(L, 'caught'), outcome: L.outcome, right: L.outcome ? countOf(L, L.outcome) : null,
   };
 }
-function pushSplit() {
-  const json = JSON.stringify(split());
-  if (json === lastSplit) return;
-  lastSplit = json;
+function pushSplit(b) {
+  const json = JSON.stringify(split(b));
+  if (json === b.lastSplit) return;
+  b.lastSplit = json;
   for (const res of watchers) res.write(`event: calls\ndata: ${json}\n\n`);
 }
 // a phone's view: the split, its own call on this level and its right calls this run
-function phoneView(phone) {
-  if (!line || !PHONE_ID.test(phone || '')) return { line: split() };
-  return { line: split(), yours: line.level.calls.get(phone) ?? null, yourRight: line.right.get(phone) ?? 0 };
+function phoneView(b, phone) {
+  const line = b.line;
+  if (!line || !PHONE_ID.test(phone || '')) return { line: split(b) };
+  return { line: split(b), yours: line.level.calls.get(phone) ?? null, yourRight: line.right.get(phone) ?? 0 };
 }
-// the game's view (?game=<its live src>): the split while the calls follow that game, so its result screen tells only
-// its own line
-const gameView = src => ({ line: src && src === followed.src ? split() : null });
-// { phone, run, level, call }: the run and level the phone saw open, so a late call never lands on the next level
+// the game's view (?game=<its live src>): its booth code and the split while its booth follows that game, so its result
+// screen tells only its own line
+function gameView(src) {
+  const b = boothNamed(BOOTH_CODE ?? codeOfGame.get(src));
+  return b && src && src === b.followed.src ? { b: b.code, line: split(b) } : { b: null, line: null };
+}
+// GET ?game=<src>, or ?b=<code>&phone=<id>; a code no booth has (none, mistyped, or from before a restart) is a 404
+function getCalls(q, res) {
+  if (q.has('game')) return send(res, 200, gameView(q.get('game')));
+  const b = boothNamed(q.get('b'));
+  if (!b) return send(res, 404, { error: 'code' });
+  send(res, 200, phoneView(b, q.get('phone')));
+}
+// { b, phone, run, level, call }: the booth, and the run and level the phone saw open, so a late call never lands on the
+// next level
 function parseCall(body) {
   const v = body === null ? null : parsedJson(body);
-  if (!v || typeof v !== 'object' || typeof v.phone !== 'string' || !PHONE_ID.test(v.phone) || !CALLS.has(v.call)) return null;
+  if (!v || typeof v !== 'object' || !isBoothCode(v.b)) return null;
+  if (typeof v.phone !== 'string' || !PHONE_ID.test(v.phone) || !CALLS.has(v.call)) return null;
   return Number.isInteger(v.run) && Number.isInteger(v.level) ? v : null;
 }
 function takeCall(c) {
-  const L = line?.level;
+  const b = boothNamed(c.b);
+  if (!b) return { code: 404, body: { error: 'code' } };
+  const line = b.line, L = line?.level;
   if (!L || c.run !== line.n || c.level !== L.n || !L.open) return { code: 409, body: { error: 'closed' } };
   if (L.calls.has(c.phone)) return { code: 409, body: { error: 'called', yours: L.calls.get(c.phone) } };
   if (L.calls.size >= MAX_PHONES) return { code: 409, body: { error: 'full' } };
   L.calls.set(c.phone, c.call);
-  pushSplit();
+  pushSplit(b);
   return { code: 200, body: { ok: true, yours: c.call } };
 }
 function postCall(req, res) {
@@ -342,7 +415,7 @@ function route(req, res) {
   if (pathname === '/api/where') return send(res, 200, where());
   if (pathname === '/api/live') return req.method === 'POST' ? postLive(req, res) : send(res, 405, { error: 'method' });
   if (pathname === '/api/calls') {
-    if (req.method === 'GET') return send(res, 200, searchParams.has('game') ? gameView(searchParams.get('game')) : phoneView(searchParams.get('phone')));
+    if (req.method === 'GET') return getCalls(searchParams, res);
     if (req.method === 'POST') return postCall(req, res);
     return send(res, 405, { error: 'method' });
   }
@@ -356,9 +429,11 @@ function route(req, res) {
 // the second-monitor board and the line's phone page (Task 36.1), at addresses short enough to type or scan
 const PAGES = { '/board': '/board.html', '/call': '/call.html' };
 // where phones reach this server (Task 36.3): /board opened at localhost puts this address in its QR code. Asked each
-// time, as the booth laptop may join the venue's Wi-Fi after the server started
-const where = () => ({ host: reachableHost(HOST, os.networkInterfaces()), port: server.address().port });
+// time, as the booth laptop may join the venue's Wi-Fi after the server started. code: a booth server's code (Task
+// 39.2), which /board puts in the QR code before any game plays (null on the hosted server: one code a game)
+const where = () => ({ host: reachableHost(HOST, os.networkInterfaces()), port: server.address().port, code: BOOTH_CODE });
 const server = http.createServer((req, res) => {
   try { route(req, res); } catch { if (res.headersSent) res.destroy(); else send(res, 400, { error: 'bad request' }); }
 });
-server.listen(PORT, HOST, () => console.log('fog-runner on', server.address().port, 'root', ROOT, 'data', DATA || '(memory)'));
+server.listen(PORT, HOST, () => console.log('fog-runner on', server.address().port, 'root', ROOT, 'data', DATA || '(memory)',
+  'booth code', BOOTH_CODE ?? '(one a game)'));

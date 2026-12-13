@@ -86,9 +86,11 @@ function makeSite(withLevels: boolean, make = openLevel): { webRoot: string } {
 }
 const SITE = makeSite(true);
 
-async function startServer(dataDir: string, now = NOON, webRoot = SITE.webRoot): Promise<Server> {
+// pairing: PAIRING and BOOTH_CODE for the server (Task 39.2); none is a booth server with a code of its own
+async function startServer(dataDir: string, now = NOON, webRoot = SITE.webRoot, pairing: NodeJS.ProcessEnv = {}): Promise<Server> {
   const env: NodeJS.ProcessEnv = { ...process.env, PORT: '0', DATA_DIR: dataDir, WEB_ROOT: webRoot, FAKE_NOW: now };
-  delete env.FLY_APP_NAME;
+  for (const k of ['FLY_APP_NAME', 'PAIRING', 'BOOTH_CODE']) delete env[k];
+  Object.assign(env, pairing);
   const child: ChildProcess = fork(SERVER, [], { env, execArgv: ['--require', CLOCK], silent: true });
   const port = await new Promise<number>((resolve, reject) => {
     let out = '';
@@ -753,7 +755,7 @@ describe('GET /api/scores/stream', () => {
 // Task 35.4: the game's live chase message, re-sent at once to every /board watching; the server keeps nothing
 describe('POST /api/live', () => {
   let s: Server;
-  beforeAll(async () => { s = await startServer(tempDir('live')); });
+  beforeAll(async () => { s = await startServer(tempDir('live'), NOON, SITE.webRoot, { BOOTH_CODE: 'RELY' }); });
   afterAll(() => s.stop());
 
   const liveRun = { id: 'open-1', level: 0, levels: 3, phase: 'play', data: 'data/', runner: [1200, 1000], trail: [], enemies: [{ name: 'Busio', x: 2000, y: 2300 }] };
@@ -762,16 +764,17 @@ describe('POST /api/live', () => {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: typeof body === 'string' ? body : JSON.stringify(body),
   });
 
-  it('sends the message on to every watcher as it came, and answers 204', async () => {
+  // with the booth code of the booth that follows the game (Task 39.2), so /board puts it in its QR code
+  it('sends the message on to every watcher as it came, with its booth code, and answers 204', async () => {
     const a = watch(s), b = watch(s);
     try {
       await a.next(1); await b.next(1);
       const r = await postLive(message(1));
       expect(r.status).toBe(204);
-      expect(await a.nextLive(1)).toEqual(message(1));
-      expect(await b.nextLive(1)).toEqual(message(1));
+      expect(await a.nextLive(1)).toEqual({ ...message(1), b: 'RELY' });
+      expect(await b.nextLive(1)).toEqual({ ...message(1), b: 'RELY' });
       expect((await postLive(message(2, null))).status).toBe(204);
-      expect(await a.nextLive(2)).toEqual(message(2, null));
+      expect(await a.nextLive(2)).toEqual({ ...message(2, null), b: 'RELY' });
     } finally {
       a.close(); b.close();
     }
@@ -837,11 +840,13 @@ describe('POST /api/live', () => {
 });
 
 // Task 36.2: the line's calls. Phones call each level MADE IT or CAUGHT while its intro plays; the server learns where the
-// run stands from the game's live messages and keeps the calls of the current run only, in memory.
+// run stands from the game's live messages and keeps the calls of the current run only, in memory. A booth server
+// (Task 39.2) keeps them under its one code, here BOOTH_CODE=TEST.
+const BOOTH = { BOOTH_CODE: 'TEST' };
 describe('the line calls each level (/api/calls)', () => {
   let s: Server;
   let dataDir: string;
-  beforeAll(async () => { dataDir = tempDir('calls'); s = await startServer(dataDir); });
+  beforeAll(async () => { dataDir = tempDir('calls'); s = await startServer(dataDir, NOON, SITE.webRoot, BOOTH); });
   afterAll(() => s.stop());
 
   type View = { line: Record<string, unknown> | null; yours?: string | null; yourRight?: number };
@@ -857,9 +862,11 @@ describe('the line calls each level (/api/calls)', () => {
     expect(r.status).toBe(204);
     await sleep(70);
   }
-  const view = async (phone?: string): Promise<View> => (await fetch(s.url + '/api/calls' + (phone ? `?phone=${phone}` : ''))).json();
+  const view = async (phone?: string): Promise<View> => (await fetch(s.url + '/api/calls?b=TEST' + (phone ? `&phone=${phone}` : ''))).json();
+  // a call for the booth TEST unless the body names another code (b: undefined sends none)
   const call = (body: unknown) => fetch(s.url + '/api/calls', {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: typeof body === 'string' ? body : JSON.stringify(body),
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: typeof body === 'string' ? body : JSON.stringify({ b: 'TEST', ...(body as object) }),
   });
   // a call on the level the line shows now
   async function callNow(phone: string, made: 'made' | 'caught') {
@@ -878,7 +885,7 @@ describe('the line calls each level (/api/calls)', () => {
   it("opens a level's calls with its intro and takes one call per phone", async () => {
     await live(at(0, 'intro'));
     expect(await split()).toEqual({
-      run: 1, level: 0, levels: 3, id: 'open-1', data: 'data/', goal: 'the goal', open: true, made: 0, caught: 0, outcome: null, right: null,
+      b: 'TEST', run: 1, level: 0, levels: 3, id: 'open-1', data: 'data/', goal: 'the goal', open: true, made: 0, caught: 0, outcome: null, right: null,
     });
     expect(await callNow(phone(1), 'made')).toEqual({ status: 200, body: { ok: true, yours: 'made' } });
     expect((await callNow(phone(2), 'caught')).status).toBe(200);
@@ -978,14 +985,15 @@ describe('the line calls each level (/api/calls)', () => {
 
   it("shows a game its own line only: the split for the game the calls follow, nothing for another", async () => {
     const game = async (src: string) => (await fetch(s.url + `/api/calls?game=${src}`)).json();
-    expect(await game('booth')).toEqual({ line: await split() });
-    expect(await game('window2')).toEqual({ line: null });
-    expect(await game('')).toEqual({ line: null });
+    expect(await game('booth')).toEqual({ b: 'TEST', line: await split() });
+    expect(await game('window2')).toEqual({ b: null, line: null });
+    expect(await game('')).toEqual({ b: null, line: null });
   });
 
   it("tells /board where phones reach it (Task 36.3): its port, and a network address, never this machine's own", async () => {
     const where = await (await fetch(s.url + '/api/where')).json();
     expect(where.port).toBe(s.port);
+    expect(where.code).toBe('TEST');
     if (where.host !== null) expect(where.host).not.toMatch(/^(127\.|localhost$|::1$)/);
   });
 
@@ -998,12 +1006,28 @@ describe('the line calls each level (/api/calls)', () => {
     ['no run', { phone: phone(1), level: 0, call: 'made' }],
     ['a fractional level', { phone: phone(1), run: 1, level: 0.5, call: 'made' }],
     ['a body over 256 bytes', { phone: phone(1), run: 1, level: 0, call: 'made', pad: 'x'.repeat(300) }],
+    ['no booth code', { b: undefined, phone: phone(1), run: 1, level: 0, call: 'made' }],
+    ['a booth code in lower case', { b: 'test', phone: phone(1), run: 1, level: 0, call: 'made' }],
+    ['a booth code with an O', { b: 'TOST', phone: phone(1), run: 1, level: 0, call: 'made' }],
+    ['a booth code of five letters', { b: 'TESTS', phone: phone(1), run: 1, level: 0, call: 'made' }],
   ];
   for (const [why, body] of bad) {
     it(`refuses ${why} with 400`, async () => {
       expect((await call(body)).status).toBe(400);
     });
   }
+
+  it("answers a code no booth has (none, mistyped) with 404, and takes no call for it", async () => {
+    for (const q of ['', '?phone=phone0001', '?b=TESX&phone=phone0001', '?b=test']) {
+      const r = await fetch(s.url + '/api/calls' + q);
+      expect(r.status, q).toBe(404);
+      expect(await r.json()).toEqual({ error: 'code' });
+    }
+    const { run, level } = (await split()) as { run: number; level: number };
+    const r = await call({ b: 'TESX', phone: phone(1), run, level, call: 'made' });
+    expect(r.status).toBe(404);
+    expect(await r.json()).toEqual({ error: 'code' });
+  });
 
   it('shows a phone with a bad id the split alone, and answers other methods with 405', async () => {
     expect(Object.keys(await view('BAD'))).toEqual(['line']);
@@ -1013,8 +1037,129 @@ describe('the line calls each level (/api/calls)', () => {
   it('stores nothing: no file on disk, and a restart clears the calls', async () => {
     expect(fs.readdirSync(dataDir)).toEqual([]);
     await s.stop();
-    s = await startServer(dataDir);
+    s = await startServer(dataDir, NOON, SITE.webRoot, BOOTH);
     expect(await view()).toEqual({ line: null });
+  });
+});
+
+// Task 39.2: booth pairing. A booth server without a good BOOTH_CODE makes its own; the hosted server (PAIRING=game)
+// gives each game window its own code with its first run, so two visitors never share calls.
+describe('booth codes (Task 39.2)', () => {
+  const where = async (s: Server) => (await fetch(s.url + '/api/where')).json();
+
+  it('a booth server with no BOOTH_CODE, or a bad one, makes a code of its own and keeps the calls under it', async () => {
+    for (const pairing of [{}, { BOOTH_CODE: 'oops' }, { BOOTH_CODE: 'TOOL' }]) {
+      const s = await startServer(tempDir('code'), NOON, SITE.webRoot, pairing);
+      try {
+        const { code } = await where(s);
+        expect(code).toMatch(/^[A-HJ-NP-Z]{4}$/);
+        expect((await fetch(s.url + `/api/calls?b=${code}`)).status).toBe(200);
+      } finally {
+        await s.stop();
+      }
+    }
+  });
+
+  it('a booth server takes a BOOTH_CODE given in any case', async () => {
+    const s = await startServer(tempDir('code'), NOON, SITE.webRoot, { BOOTH_CODE: ' wxyz ' });
+    try {
+      expect((await where(s)).code).toBe('WXYZ');
+    } finally {
+      await s.stop();
+    }
+  });
+
+  describe('on the hosted server', () => {
+    let s: Server;
+    beforeAll(async () => { s = await startServer(tempDir('hosted'), NOON, SITE.webRoot, { PAIRING: 'game' }); });
+    afterAll(() => s.stop());
+
+    const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
+    const seqs = new Map<string, number>();
+    const at = (level: number, phase: string) => ({
+      id: IDS[level], level, levels: 3, phase, data: 'data/', goalName: 'the goal', runner: [1000, 1000], trail: [], enemies: [], outcome: null,
+    });
+    async function live(src: string, run: unknown) {
+      seqs.set(src, (seqs.get(src) ?? 0) + 1);
+      const body = JSON.stringify({ src, seq: seqs.get(src), run });
+      const r = await fetch(s.url + '/api/live', { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+      expect(r.status).toBe(204);
+      await sleep(70);
+    }
+    const codeOf = async (src: string): Promise<string | null> => (await (await fetch(s.url + `/api/calls?game=${src}`)).json()).b;
+    const phoneView = (b: string, phone: string) => fetch(s.url + `/api/calls?b=${b}&phone=${phone}`);
+    const call = (body: object) => fetch(s.url + '/api/calls', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+    it('has no code of its own for /board', async () => {
+      expect((await where(s)).code).toBeNull();
+    });
+
+    it('gives a game window no code until it plays a run, then one of its own that it keeps', async () => {
+      await live('visitorA', null);
+      expect(await codeOf('visitorA')).toBeNull();
+      await live('visitorA', at(0, 'intro'));
+      const a = await codeOf('visitorA');
+      expect(a).toMatch(/^[A-HJ-NP-Z]{4}$/);
+      await live('visitorA', at(0, 'play'));
+      expect(await codeOf('visitorA')).toBe(a);
+    });
+
+    it("puts each game's own code on its relayed live message", async () => {
+      const w = watch(s);
+      try {
+        await w.next(1);
+        await live('visitorA', at(0, 'play'));
+        expect(await w.nextLive(1)).toMatchObject({ src: 'visitorA', b: await codeOf('visitorA') });
+      } finally {
+        w.close();
+      }
+    });
+
+    it('never mixes two visitors: each code has its own run numbers and calls', async () => {
+      await live('visitorB', at(0, 'intro'));
+      const a = (await codeOf('visitorA'))!, b = (await codeOf('visitorB'))!;
+      expect(b).toMatch(/^[A-HJ-NP-Z]{4}$/);
+      expect(b).not.toBe(a);
+      const lineB = (await (await phoneView(b, 'phone0001')).json()).line;
+      expect(lineB).toMatchObject({ b, run: 1, level: 0, open: true, made: 0 });
+      expect((await call({ b, phone: 'phone0001', run: 1, level: 0, call: 'made' })).status).toBe(200);
+      // visitor A's calls closed with its countdown; B's call is not counted there
+      expect((await (await phoneView(a, 'phone0001')).json()).line).toMatchObject({ b: a, run: 1, made: 0, open: false });
+      expect((await (await phoneView(b, 'phone0001')).json())).toMatchObject({ line: { made: 1 }, yours: 'made' });
+      // and a new run of A's does not move B's run number
+      await live('visitorA', null);
+      await live('visitorA', at(0, 'intro'));
+      expect((await (await phoneView(a, 'phone0002')).json()).line).toMatchObject({ run: 2 });
+      expect((await (await phoneView(b, 'phone0002')).json()).line).toMatchObject({ run: 1 });
+    });
+
+    it('forgets a code whose game has been quiet for 30 minutes: phones holding it get 404 and are asked again', async () => {
+      const a = (await codeOf('visitorA'))!;
+      await s.setClock(`${DAY}T12:20:00.000Z`);
+      expect((await phoneView(a, 'phone0001')).status).toBe(200);
+      await s.setClock(`${DAY}T12:40:00.000Z`);
+      const r = await phoneView(a, 'phone0001');
+      expect(r.status).toBe(404);
+      expect(await r.json()).toEqual({ error: 'code' });
+      expect((await call({ b: a, phone: 'phone0001', run: 2, level: 0, call: 'made' })).status).toBe(404);
+      expect(await codeOf('visitorA')).toBeNull();
+      // the same window playing again gets a new code
+      await live('visitorA', at(0, 'intro'));
+      expect(await codeOf('visitorA')).toMatch(/^[A-HJ-NP-Z]{4}$/);
+    });
+
+    it('keeps at most 200 games: the one quiet longest makes room', async () => {
+      const first = (await codeOf('visitorA'))!;
+      // paced under the relay's 120 messages a second per IP
+      for (let i = 0; i < 200; i++) {
+        const body = JSON.stringify({ src: `crowd${i}`, seq: 1, run: at(0, 'intro') });
+        expect((await fetch(s.url + '/api/live', { method: 'POST', headers: { 'content-type': 'application/json' }, body })).status).toBe(204);
+        await sleep(12);
+      }
+      expect((await phoneView(first, 'phone0001')).status).toBe(404);
+      const last = (await codeOf('crowd199'))!;
+      expect((await phoneView(last, 'phone0001')).status).toBe(200);
+    });
   });
 });
 
