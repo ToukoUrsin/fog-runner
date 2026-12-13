@@ -20,25 +20,40 @@ async function tap(page: Page, key = 'ArrowRight') { await page.keyboard.down(ke
 // presses within 150 ms of another are one chord (presses.ts CHORD_MS): a new press waits this long
 const APART_MS = 200;
 
-// three levels holding one arrow, then the final screen, which moves on to initials by itself; the clock runs fast
+// the game answers presses on its next frame: wait two frames so every key already sent has been acted on
+async function settle(page: Page) {
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+}
+
+// Three levels as a fan plays them, then the final screen, which moves on to the initials by itself; the clock runs
+// fast. Driven by the screen the game shows (at 30x a screen can pass inside one frame): each intro waits for its own
+// press (level 1's starts the level, a later one's starts the countdown), play holds Right, and the result waits for
+// a press, ignoring those in its first 0.8 s (session.ts RESULT_DEAF_S); a level with no input asks "Still playing?",
+// which the fan answers as a real one would (unanswered, it frees the booth after 10 s, a third of a second at 30x).
+const SESSION_ON = ['intro', 'play', 'result'];
+const LEVELS_OVER = ['final', 'initials'];
 async function playToInitials(page: Page) {
   await waitState(page, 'attract', 30000);
   await page.evaluate(() => (window as any).__fog.setSpeed(30));
   await tap(page);
-  for (let lvl = 0; lvl < 3; lvl++) {
-    await waitState(page, 'intro');
-    await page.waitForFunction(() => (window as any).__fog.state().stateT > 0.7);
-    await page.waitForTimeout(APART_MS);       // not part of the press that left the result
-    await tap(page);
-    await waitState(page, 'play');
-    await page.keyboard.down('ArrowRight');
-    await waitState(page, 'result');
-    await page.keyboard.up('ArrowRight');
-    await page.waitForFunction(() => (window as any).__fog.state().stateT > 2.3);
-    await tap(page);
+  await page.waitForFunction(on => on.includes((window as any).__fog?.state().state), SESSION_ON, { timeout: 30000, polling: 100 });
+  let holding = false;
+  for (let s = await st(page); !LEVELS_OVER.includes(s.state); s = await st(page)) {
+    expect(SESSION_ON, 'the session is still on').toContain(s.state);
+    if (s.state === 'play' && !holding) { await page.keyboard.down('ArrowRight'); holding = true; }
+    else if (s.state !== 'play' && holding) { await page.keyboard.up('ArrowRight'); holding = false; }
+    else if (wantsPress(s)) { await tap(page); await settle(page); await page.waitForTimeout(APART_MS); }
+    else await page.waitForTimeout(10);
   }
+  if (holding) await page.keyboard.up('ArrowRight');
   await waitState(page, 'initials');
   await page.evaluate(() => (window as any).__fog.setSpeed(1));   // the 30 s signing window in real time
+}
+// an intro not yet counting down (level 1's counts from the start, and a press starts it at once), past the moment a
+// press meant for the screen before still lands; a result asking "Still playing?", or past its first 0.8 s
+function wantsPress(s: { state: string; stateT: number; level: number; counting: boolean; asking: boolean }) {
+  if (s.state === 'intro') return s.stateT > 0.7 && (s.level === 0 || !s.counting);
+  return s.state === 'result' && (s.asking || s.stateT > 1);
 }
 // A + 3 = D, A + 2 = C, A + 1 = B; the third right signs (after the screen's first 0.5 s, which ignores presses)
 async function sign(page: Page, ups: number[]) {
