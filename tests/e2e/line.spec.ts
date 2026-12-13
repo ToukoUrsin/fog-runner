@@ -2,10 +2,12 @@
 // live chase, with the split and after the level how many called it; the fan's result screen says "The line called
 // it: 7 of 10" only when a phone called. The workers' games share the one test server, which follows one game's calls
 // at a time, so these tests answer api/where and api/calls themselves (page.route): the board takes a fixed booth
-// address, the game a fixed split for its own level.
-// Runs against the test build (npm run build:test); the board exposes __board there, the game __fog.
-import { test, expect, Page } from '@playwright/test';
+// address, the game a fixed split for its own level. The last test plays the whole thing for real in three browser
+// contexts (the game, /board, a phone at 390x844 on /call) against a server of its own, which follows only that game.
+// Runs against the test build (npm run build:test); the board exposes __board there, the game __fog, the phone __call.
+import { test, expect, Page, Browser, BrowserContext } from '@playwright/test';
 import { existsSync } from 'node:fs';
+import { spawn, ChildProcess } from 'node:child_process';
 
 const BOOTH = { host: '192.168.1.20', port: 8090 };
 const CALL_URL = 'http://192.168.1.20:8090/call';
@@ -101,5 +103,112 @@ test.describe("the line's calls", () => {
     const r = await result(page);
     expect(r.called).toBeNull();
     expect(r.calledBox).toBeNull();
+  });
+});
+
+// ---------- three contexts on a server of their own ----------
+type Booth = { url: string; port: number; stop: () => void };
+// server.mjs on a free port, serving the test build, scores in memory
+function startBooth(): Promise<Booth> {
+  const env: NodeJS.ProcessEnv = { ...process.env, PORT: '0', WEB_ROOT: 'web/dist-test' };
+  delete env.DATA_DIR; delete env.FLY_APP_NAME; delete env.HOST;
+  const child: ChildProcess = spawn(process.execPath, ['server/server.mjs'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  return new Promise((resolve, reject) => {
+    let out = '', err = '';
+    child.stdout!.on('data', (d: Buffer) => {
+      out += d.toString();
+      const m = /fog-runner on (\d+)/.exec(out);
+      if (m) resolve({ url: `http://127.0.0.1:${m[1]}`, port: Number(m[1]), stop: () => child.kill() });
+    });
+    child.stderr!.on('data', (d: Buffer) => { err += d.toString(); });
+    child.once('exit', code => reject(new Error(`server exited early (${code}): ${err}`)));
+  });
+}
+// the flat view with the speed guard off, as the flat project's own pages have it
+function boothContext(browser: Browser, url: string, size: { width: number; height: number }, phone = false): Promise<BrowserContext> {
+  const localStorage = [{ name: 'fog-view', value: 'flat' }, { name: 'fog-guard', value: 'off' }];
+  return browser.newContext({ baseURL: url, viewport: size, isMobile: phone, hasTouch: phone, storageState: { cookies: [], origins: [{ origin: url, localStorage }] } });
+}
+const phoneText = (phone: Page, id: string) => phone.locator(`#${id}`).innerText();
+const callView = (phone: Page) => phone.evaluate(() => (window as any).__call.view());
+
+test.describe('the line calls a real chase', () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+  let booth: Booth;
+  test.beforeAll(async () => { booth = await startBooth(); });
+  test.afterAll(() => booth?.stop());
+
+  test('a phone at 390x844 calls level 1, /board shows the split, the result says how the line called it', async ({ browser }) => {
+    const contexts = await Promise.all([
+      boothContext(browser, booth.url, { width: 1920, height: 1080 }),
+      boothContext(browser, booth.url, { width: 1920, height: 1080 }),
+      boothContext(browser, booth.url, { width: 390, height: 844 }, true),
+    ]);
+    try {
+      const [game, board, phone] = await Promise.all(contexts.map(c => c.newPage()));
+      const errors: string[] = [];
+      for (const p of [game, board, phone]) p.on('pageerror', e => errors.push(String(e)));
+
+      // /board at 127.0.0.1 puts the address phones reach the booth at in its QR code; this machine may have no network
+      // address, so it is told the server's own port on 127.0.0.1, and the phone opens exactly what the QR code holds
+      await board.route('**/api/where', route => route.fulfill({ json: { host: '127.0.0.1', port: booth.port } }));
+      await board.goto('/board');
+      await board.waitForFunction(() => (window as any).__board?.live() === true, null, { timeout: 10000 });
+      await board.waitForFunction(u => (window as any).__board.line().url === u, `${booth.url}/call`, { timeout: 5000 });
+      await phone.goto((await line(board)).url);
+      await expect(phone.locator('#head')).toHaveText('NEXT CHASE');
+      await expect(phone.locator('#ask')).toBeHidden();
+
+      // level 1's intro, its clock held so the line has time to call
+      await game.goto('/');
+      await waitState(game, 'attract', 30000);
+      await tap(game);
+      await waitState(game, 'intro');
+      await game.evaluate(() => (window as any).__fog.manual(true));
+      await board.waitForFunction(() => (window as any).__board.line().shown === true, null, { timeout: 5000, polling: 50 });
+      expect((await line(board)).words).toBe('Call MADE IT or CAUGHT before GO');
+
+      // the phone: the level now starting, its intro line, and two thumb-sized buttons on the one screen
+      await expect(phone.locator('#ask')).toBeVisible({ timeout: 5000 });
+      await expect(phone.locator('#head')).toHaveText('LEVEL 1 OF 3');
+      await phone.waitForFunction(() => (window as any).__call.intro() !== '', null, { timeout: 5000 });
+      expect(await phoneText(phone, 'line')).toBe(await phone.evaluate(() => (window as any).__call.intro()));
+      for (const id of ['made', 'caught']) {
+        const b = (await phone.locator(`#${id}`).boundingBox())!;
+        expect(b.height).toBeGreaterThanOrEqual(100);
+        expect(b.x >= 0 && b.y >= 0 && b.x + b.width <= 390 && b.y + b.height <= 844).toBe(true);
+      }
+      await phone.locator('#made').tap();
+      await expect(phone.locator('#note')).toHaveText('Your call: MADE IT');
+      await expect(phone.locator('#ask')).toBeHidden();
+      await board.waitForFunction(() => (window as any).__board.line().words === 'Line says: 1 MADE IT · 0 CAUGHT', null, { timeout: 5000, polling: 50 });
+
+      // the countdown ends: calls close (another phone is turned away)
+      await game.evaluate(() => (window as any).__fog.manual(false));
+      await waitState(game, 'play', 10000);
+      const run = (await callView(phone)).line.run;
+      const late = await phone.request.post('/api/calls', { data: { phone: 'latephone0001', run, level: 0, call: 'caught' } });
+      expect(late.status()).toBe(409);
+      expect((await late.json()).error).toBe('closed');
+
+      // played to its result at 30x, then the result screen held at the wall clock while it is read
+      await game.evaluate(() => (window as any).__fog.setSpeed(30));
+      await game.keyboard.down('ArrowRight');
+      await waitState(game, 'result');
+      await game.evaluate(() => (window as any).__fog.setSpeed(1));
+      await game.keyboard.up('ArrowRight');
+
+      await phone.waitForFunction(() => (window as any).__call.view().line?.outcome != null, null, { timeout: 5000 });
+      const right = (await callView(phone)).line.outcome === 'made' ? 1 : 0;
+      const called = `The line called it: ${right} of 1`;
+      await expect(phone.locator('#note')).toHaveText(right ? 'You called it right!' : 'Not this time: you called MADE IT.');
+      await expect(phone.locator('#tally')).toHaveText(`Right calls this session: ${right}`);
+      await board.waitForFunction(w => (window as any).__board.line().words === w, called, { timeout: 5000, polling: 50 });
+      await game.waitForFunction(() => (window as any).__fog.result()?.called != null, null, { timeout: 5000, polling: 100 });
+      expect((await result(game)).called).toBe(called);
+      expect(errors).toEqual([]);
+    } finally {
+      await Promise.all(contexts.map(c => c.close()));
+    }
   });
 });
