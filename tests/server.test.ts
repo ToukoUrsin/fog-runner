@@ -976,6 +976,19 @@ describe('the line calls each level (/api/calls)', () => {
     expect(await split()).toMatchObject({ run: run + 2, level: 1, open: false });
   });
 
+  it("shows a game its own line only: the split for the game the calls follow, nothing for another", async () => {
+    const game = async (src: string) => (await fetch(s.url + `/api/calls?game=${src}`)).json();
+    expect(await game('booth')).toEqual({ line: await split() });
+    expect(await game('window2')).toEqual({ line: null });
+    expect(await game('')).toEqual({ line: null });
+  });
+
+  it("tells /board where phones reach it (Task 36.3): its port, and a network address, never this machine's own", async () => {
+    const where = await (await fetch(s.url + '/api/where')).json();
+    expect(where.port).toBe(s.port);
+    if (where.host !== null) expect(where.host).not.toMatch(/^(127\.|localhost$|::1$)/);
+  });
+
   const bad: [string, unknown][] = [
     ['not JSON', '{"phone":'],
     ['no phone', { run: 1, level: 0, call: 'made' }],

@@ -5,11 +5,13 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { Walk } from '../web/src/engine.ts';
 import { replay, isInput } from '../web/src/record.ts';
 import { LEVELS_PER_RUN, pickLevels, today } from '../web/src/daily.ts';
 import { topRuns } from '../web/src/rows.ts';
+import { reachableHost } from './lan.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(process.env.WEB_ROOT || path.join(HERE, '..', 'web', 'dist'));
@@ -231,6 +233,9 @@ function phoneView(phone) {
   if (!line || !PHONE_ID.test(phone || '')) return { line: split() };
   return { line: split(), yours: line.level.calls.get(phone) ?? null, yourRight: line.right.get(phone) ?? 0 };
 }
+// the game's view (?game=<its live src>): the split while the calls follow that game, so its result screen tells only
+// its own line
+const gameView = src => ({ line: src && src === followed.src ? split() : null });
 // { phone, run, level, call }: the run and level the phone saw open, so a late call never lands on the next level
 function parseCall(body) {
   const v = body === null ? null : parsedJson(body);
@@ -334,9 +339,10 @@ function route(req, res) {
   const { pathname, searchParams } = new URL(req.url, 'http://x');
   if (pathname === '/healthz') return send(res, 200, { ok: true });
   if (pathname === '/api/scores/stream') return req.method === 'GET' ? streamScores(req, res) : send(res, 405, { error: 'method' });
+  if (pathname === '/api/where') return send(res, 200, where());
   if (pathname === '/api/live') return req.method === 'POST' ? postLive(req, res) : send(res, 405, { error: 'method' });
   if (pathname === '/api/calls') {
-    if (req.method === 'GET') return send(res, 200, phoneView(searchParams.get('phone')));
+    if (req.method === 'GET') return send(res, 200, searchParams.has('game') ? gameView(searchParams.get('game')) : phoneView(searchParams.get('phone')));
     if (req.method === 'POST') return postCall(req, res);
     return send(res, 405, { error: 'method' });
   }
@@ -349,6 +355,9 @@ function route(req, res) {
 }
 // the second-monitor board and the line's phone page (Task 36.1), at addresses short enough to type or scan
 const PAGES = { '/board': '/board.html', '/call': '/call.html' };
+// where phones reach this server (Task 36.3): /board opened at localhost puts this address in its QR code. Asked each
+// time, as the booth laptop may join the venue's Wi-Fi after the server started
+const where = () => ({ host: reachableHost(HOST, os.networkInterfaces()), port: server.address().port });
 const server = http.createServer((req, res) => {
   try { route(req, res); } catch { if (res.headersSent) res.destroy(); else send(res, 400, { error: 'bad request' }); }
 });
