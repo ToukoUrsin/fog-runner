@@ -248,6 +248,67 @@ test.describe('the line calls a real chase', () => {
       await Promise.all(contexts.map(c => c.close()));
     }
   });
+
+  // Task 39.1: while level 1 plays (its clock held, the game still telling the server it plays), the phone shows the
+  // live map; a tap on its middle rings there on the fan's screen and /board, a second tap waits its 4 s, and the
+  // result says how many times the line pinged
+  test('a phone taps the live map in play: the game and /board ring the spot, the result counts the pings', async ({ browser }) => {
+    const contexts = await Promise.all([
+      boothContext(browser, booth.url, { width: 1920, height: 1080 }),
+      boothContext(browser, booth.url, { width: 1920, height: 1080 }),
+      boothContext(browser, booth.url, { width: 390, height: 844 }, true),
+    ]);
+    try {
+      const [game, board, phone] = await Promise.all(contexts.map(c => c.newPage()));
+      const errors: string[] = [];
+      for (const p of [game, board, phone]) p.on('pageerror', e => errors.push(String(e)));
+      await board.goto('/board');
+      await board.waitForFunction(() => (window as any).__board?.live() === true, null, { timeout: 10000 });
+      await phone.goto('/call?b=WXYZ');
+      await expect(phone.locator('#ping')).toBeHidden();
+
+      await game.goto('/');
+      await waitState(game, 'attract', 30000);
+      await tap(game);
+      await waitState(game, 'play', 15000);
+      await game.evaluate(() => (window as any).__fog.manual(true));
+
+      await expect(phone.locator('#ping')).toBeVisible({ timeout: 5000 });
+      await expect(phone.locator('#ping-note')).toHaveText('Tap the map to ping the danger');
+      const box = (await phone.locator('#map').boundingBox())!;
+      expect(box.width).toBeGreaterThanOrEqual(300);
+      expect(box.x >= 0 && box.x + box.width <= 390).toBe(true);
+      await phone.locator('#map').tap({ position: { x: box.width / 2, y: box.height / 2 } });
+      await expect(phone.locator('#ping-note')).toHaveText(/^Pinged! Next ping in [1-4] s$/, { timeout: 3000 });
+
+      // the ring shows for 2 s: each screen is looked at within that
+      const near = (p: number[]) => Math.abs(p[0] - 7500) < 300 && Math.abs(p[1] - 7500) < 300;
+      const seen = (page: Page, hook: string) => page.waitForFunction(h => (window as any)[h].pings().length === 1, hook, { timeout: 1800, polling: 50 });
+      await Promise.all([seen(game, '__fog'), seen(board, '__board')]);
+      expect(near((await game.evaluate(() => (window as any).__fog.pings()))[0])).toBe(true);
+      expect(near((await board.evaluate(() => (window as any).__board.pings()))[0])).toBe(true);
+      await phone.waitForFunction(() => (window as any).__call.pings().rings === 1, null, { timeout: 1800, polling: 50 });
+
+      // a second tap within 4 s is held back on the phone; nothing more rings
+      await phone.locator('#map').tap({ position: { x: box.width / 4, y: box.height / 4 } });
+      await expect(phone.locator('#ping-note')).toHaveText(/^Pinged! Next ping in [1-4] s$/);
+      await game.waitForTimeout(2500);
+      expect(await game.evaluate(() => (window as any).__fog.pings())).toEqual([]);
+
+      // played to its result at 30x: the map leaves the phone, the result counts the one ping
+      await game.evaluate(() => { const f = (window as any).__fog; f.manual(false); f.setSpeed(30); });
+      await game.keyboard.down('ArrowRight');
+      await waitState(game, 'result');
+      await game.evaluate(() => (window as any).__fog.setSpeed(1));
+      await game.keyboard.up('ArrowRight');
+      await expect(phone.locator('#ping')).toBeHidden({ timeout: 5000 });
+      await game.waitForFunction(() => (window as any).__fog.result()?.pinged != null, null, { timeout: 5000, polling: 100 });
+      expect((await result(game)).pinged).toBe('The line pinged 1 time');
+      expect(errors).toEqual([]);
+    } finally {
+      await Promise.all(contexts.map(c => c.close()));
+    }
+  });
 });
 
 test.describe('the hosted server pairs each game with its own code', () => {

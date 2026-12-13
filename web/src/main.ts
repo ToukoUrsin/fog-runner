@@ -1288,6 +1288,8 @@ if (TEST) {
       crosses: resultCrosses(run).map(c => crossBox(c.at)),
       // Task 36: the line's call under the panel as drawn (null when no phone called, or with no server), and its box
       called: lineCalled, calledBox: calledBox(resultView),
+      // Task 39.1: "The line pinged 4 times" in the same panel (null when no phone pinged)
+      pinged: linePinged,
     } : null,
     // a key press from a test acts at once, as if a frame had passed
     press: (code: string) => { press(code); actOnPresses(); }, release: (code: string) => release(code),
@@ -1325,6 +1327,8 @@ if (TEST) {
     run: () => run,
     // the name this window's live chase messages carry (live.ts LiveSender): a test's /board follows only this game
     liveSrc: () => liveOut.src,
+    // the line's pings ringing in play now (Task 39.1), in map units
+    pings: () => keepPings(heldPings, [], performance.now()).map(p => [p.x, p.y]),
     // the screen direction the gold goal arrow points (also while the goal is on screen and the arrow is not drawn)
     goalWay: () => (run ? goalWay(run) : null),
     // the intro card as last drawn (1920x1080 canvas units): the runner, the goal ring's points (at the height the
