@@ -182,6 +182,13 @@ export function edgeArrow(p: Pt, box: Box = ARROW_BOX, way: Pt | null = null): A
   const t = Math.min(tx, ty);
   return { x: cx + dx * t, y: cy + dy * t, angle: Math.atan2(dy, dx) };
 }
+// Task 35.6: on a short screen the HUD grows (main.ts hudK) and the "Reach the ... unseen" banner rose over ARROW_BOX's
+// bottom edge, so the gold arrow sat on it. The goal arrow runs on ARROW_BOX with its bottom edge kept ARROW_CLEAR
+// above the banner's top as drawn (render.ts arrowBox is 29 units from the arrow's point to its edge, then a gap).
+export const ARROW_CLEAR = 36;
+export function arrowRunBox(bannerTop: number, box: Box = ARROW_BOX): Box {
+  return [box[0], box[1], box[2], Math.min(box[3], bannerTop - ARROW_CLEAR)];
+}
 
 // Task 26.2: the arrow and its name are never drawn inside an enemy's sight, where the goal would read as inside the
 // danger. circles: every sight on the screen [x, y, radius]; footprint: the boxes the arrow at a spot and its name

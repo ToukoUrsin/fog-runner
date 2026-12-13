@@ -1,7 +1,7 @@
 // Where to go: the intro shows the runner and the goal together, then lands on the follow camera; the arrow sits on
 // the screen's edge and points at an off-screen goal; the vignette is light at level start.
 import { describe, it, expect } from 'vitest';
-import { introCam, frameBoth, frameAll, introPoints, followCam, blendCam, playSpan, edgeArrow, clearOfSight, boxInCircle, Arrow, Circle, vignetteStrength, warningsOn, CALM_WARN_S, FRAME_BOX, FRAME_S, EASE_S, CARD_FADE_S, cardAlpha, ARROW_BOX, FOLLOW_SPAN, OPEN_CLOSER, OPEN_S, introLayout, sideLayout, ontoMap, TOP_LAYOUT, IntroLayout } from '../web/src/guide';
+import { introCam, frameBoth, frameAll, introPoints, followCam, blendCam, playSpan, edgeArrow, arrowRunBox, ARROW_CLEAR, clearOfSight, boxInCircle, Arrow, Circle, vignetteStrength, warningsOn, CALM_WARN_S, FRAME_BOX, FRAME_S, EASE_S, CARD_FADE_S, cardAlpha, ARROW_BOX, FOLLOW_SPAN, OPEN_CLOSER, OPEN_S, introLayout, sideLayout, ontoMap, TOP_LAYOUT, IntroLayout } from '../web/src/guide';
 import { toScreen, W, H, Box, RUNNER_HALO } from '../web/src/render';
 import { INTRO_S } from '../web/src/session';
 import { GOALR, MAPN } from '../web/src/engine';
@@ -325,5 +325,24 @@ describe('a calm start', () => {
   });
   it('shows the warning as soon as the runner has moved', () => {
     expect(warningsOn(0.1, true)).toBe(true);
+  });
+});
+
+// Task 35.6: the goal arrow runs above the goal banner, however far the grown HUD lifts it
+describe('the goal arrow keeps off the goal banner', () => {
+  const half = 29;   // render.ts arrowBox: from the arrow's point to its box's edge
+  it('keeps ARROW_BOX while the banner is under it (the booth screen)', () => {
+    expect(arrowRunBox(1014)).toEqual(ARROW_BOX);
+  });
+  it('raises the bottom edge above a lifted banner, so an arrow pointing down clears it', () => {
+    for (const top of [900, 757, 600]) {
+      const box = arrowRunBox(top);
+      expect(box[3]).toBe(top - ARROW_CLEAR);
+      expect([box[0], box[1], box[2]]).toEqual([ARROW_BOX[0], ARROW_BOX[1], ARROW_BOX[2]]);
+      for (const goal of [[W / 2, H + 4000], [200, H + 900], [W - 100, H + 300]] as [number, number][]) {
+        const a = edgeArrow(goal, box)!;
+        expect(a.y + half).toBeLessThan(top);
+      }
+    }
   });
 });

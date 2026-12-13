@@ -1,5 +1,5 @@
 import { LevelData, Run, Walk, FPS, RC, MAPN, GOALR, downhill, wayPath, danger, alertLevel, closingSights, Closing } from './engine';
-import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, RUNNER_Z, RUNNER_HALO, drawMap, drawWorld, drawBump, drawClose, drawSlabOverlay, drawGoalArrow, arrowFootprint, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN, drawDotsOver, raisedDots, drawSightMark } from './render';
+import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, RUNNER_Z, RUNNER_HALO, drawMap, drawWorld, drawBump, drawClose, drawSlabOverlay, drawGoalArrow, arrowFootprint, arrowBox, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN, drawDotsOver, raisedDots, drawSightMark } from './render';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, tagMin, resultScale, HUD_SMALLEST, MINI_SIZE } from './hud';
 import { Placed, Tag, placeTags } from './labels';
 import { stackLines, lineBox } from './card';
@@ -17,7 +17,7 @@ import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, merg
 import { cacheForOffline } from './offline';
 import { lessonIn, countWords, reallyLine, clockAt, whoLine, taskLine, madeItLine } from './lesson';
 import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
-import { introCam, frameAll, introPoints, followCam, blendCam, playSpan, edgeArrow, clearOfSight, Circle, vignetteStrength, warningsOn, introLayout, ontoMap, IntroLayout, TOP_LAYOUT, BAND_FADE, cardAlpha, sightMark, SightMark, sightTarget, widenFor } from './guide';
+import { introCam, frameAll, introPoints, followCam, blendCam, playSpan, edgeArrow, arrowRunBox, clearOfSight, Circle, vignetteStrength, warningsOn, introLayout, ontoMap, IntroLayout, TOP_LAYOUT, BAND_FADE, cardAlpha, sightMark, SightMark, sightTarget, widenFor } from './guide';
 import { INTRO_S, INTRO_DEAF_S, WALK_OFF_S, INITIALS_DEAF_S, RESULT_DEAF_S, RESULT_WAIT_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
 import { LIVE_CHANNEL, LIVE_URL, LiveRun, LiveSender, Post, ServerRelay, allOf, liveRun } from './live';
 import type { BotKind } from '../../scripts/bots.ts';
@@ -875,19 +875,23 @@ let hudK = 1;          // the play HUD's scale, from the canvas's height on scre
 let hudLegend = true;  // the minimap's legend is drawn (fit)
 let hudMini = true;    // the minimap is drawn (fit)
 const goalLift = () => (hudK > 1 ? (H - SCORE_LINE[1]) * hudK + 8 : 0);
+const GOAL_BANNER: Box = [W / 2 - 380, 1014, W / 2 + 380, 1064];   // "Reach the ... unseen" at hudK 1
 function playHud(): Box[] {
   const parts: { box: Box; at: [number, number]; lift?: number }[] = [
     { box: LEVEL_PANEL, at: [0, 0] },
     { box: [W - 330, 26, W - 28, 184], at: [W, 0] },
-    { box: [W / 2 - 380, 1014, W / 2 + 380, 1064], at: [W / 2, H], lift: goalLift() },
+    { box: GOAL_BANNER, at: [W / 2, H], lift: goalLift() },
     { box: SCORE_LINE, at: [W, H] },
   ];
   if (hudMini) parts.push({ box: minimapBox(MINI.x, MINI.y, MINI.size, hudLegend), at: [0, H] });
-  return parts.map(p => {
-    const [x0, y0, x1, y1] = scaleBox(p.box, p.at[0], p.at[1], hudK);
-    return [x0, y0 - (p.lift ?? 0), x1, y1 - (p.lift ?? 0)];
-  });
+  return parts.map(p => hudBox(p.box, p.at, p.lift));
 }
+// a HUD part's box as drawn: scaled by hudK toward its anchor, lifted `lift` canvas units
+function hudBox(box: Box, [ax, ay]: [number, number], lift = 0): Box {
+  const [x0, y0, x1, y1] = scaleBox(box, ax, ay, hudK);
+  return [x0, y0 - lift, x1, y1 - lift];
+}
+const bannerBox = () => hudBox(GOAL_BANNER, [W / 2, H], goalLift());
 // draw one HUD part scaled by hudK toward its corner or edge (ax, ay), lifted `lift` canvas units
 function hudAt(ax: number, ay: number, drawPart: () => void, lift = 0) {
   g.save(); g.translate(ax, ay - lift); g.scale(hudK, hudK); g.translate(-ax, -ay);
@@ -899,6 +903,7 @@ function drawPlay() {
   const t = r.t + Math.min(acc, 1 / FPS);
   const hud = playHud();
   const arrow = goalArrow(r, t);
+  shownArrow = arrow;
   const warning = shownWarning(r);
   if (slab) {
     drawSlab(slabCam(), slabTilt, 0, r, t, true, [r.x, r.y], t);
@@ -981,13 +986,16 @@ function canvasAt(px: number, py: number): [number, number] {
   return [(px - b.left) * W / b.width, (py - b.top) * H / b.height];
 }
 // the goal off the screen: the gold arrow at the edge, pointing the way the ground goes from the runner; its name is
-// placed with the other words. Neither sits in a sight at level time t (guide.ts clearOfSight, Task 26.2).
+// placed with the other words. Neither sits in a sight at level time t (guide.ts clearOfSight, Task 26.2), nor the arrow
+// on the goal banner however large the HUD (Task 35.6).
+let shownArrow: EdgeArrow | null = null;   // as last drawn in play
 function goalArrow(r: Run, t: number): EdgeArrow | null {
   const [gx, gy] = r.L.goal;
-  const a = edgeArrow(onScreen(gx, gy), undefined, goalWay(r));
+  const box = arrowRunBox(bannerBox()[1]);
+  const a = edgeArrow(onScreen(gx, gy), box, goalWay(r));
   if (!a) return null;
   const name = goalLabel(r.L);
-  return clearOfSight(a, screenSights(r, t), b => arrowFootprint(g, name, b));
+  return clearOfSight(a, screenSights(r, t), b => arrowFootprint(g, name, b), box);
 }
 // every enemy sight at level time t as a circle on the screen as drawn: around its centre, out to the farthest of
 // its rim and (the slab's dome) its top
@@ -1259,8 +1267,12 @@ if (TEST) {
     } : null),
     // the words drawn over the map in the last frame (YOU, the goal's name, name tags), the dots YOU and the tags keep
     // off (s: the actor's tag, or YOU for the light; enemy: an enemy's) and the play HUD's boxes; raised: the enemies'
-    // dots drawn again over the HUD (Task 28.4); tagPx: the pros' name tags as last drawn, in CSS px
-    labels: () => ({ words: drawnLabels(), dots: drawnDotBoxes(), hud: playHud(), raised: raisedDots(), tagPx: drawnTagSize() * cv.getBoundingClientRect().width / W }),
+    // dots drawn again over the HUD (Task 28.4); tagPx: the pros' name tags as last drawn, in CSS px; arrow: the gold
+    // goal arrow's box as last drawn in play (null when not drawn), banner: the goal banner's box (Task 35.6)
+    labels: () => ({
+      words: drawnLabels(), dots: drawnDotBoxes(), hud: playHud(), raised: raisedDots(), tagPx: drawnTagSize() * cv.getBoundingClientRect().width / W,
+      arrow: state === 'play' && shownArrow ? arrowBox(shownArrow) : null, banner: bannerBox(),
+    }),
     // the play HUD's smallest text in CSS px, and the minimap's size in CSS px (0 when hidden)
     hudSizes: () => {
       const css = cv.getBoundingClientRect().height / H;

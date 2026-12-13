@@ -1546,6 +1546,8 @@ for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
 // and a phone held sideways. No two words' boxes intersect, YOU and the name tags sit on no other actor's dot nor on
 // the light, and in play no word sits on a HUD panel or the minimap. The name tags are at least 14 CSS px at 1280x720
 // (and in step with the screen above it) and at least 12 CSS px on the phone.
+// Task 35.6: the gold goal arrow never sits on the "Reach the ... unseen" banner (at 844x390 the grown banner rose
+// over the arrow's edge).
 for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
   test.describe(`labels in the first seconds at ${width}x${height}`, () => {
     test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
@@ -1562,7 +1564,7 @@ for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
         return [...new Set(days.flatMap((d: string) => f.levels(d) as string[]))];
       }, days);
       expect(ids.length).toBeGreaterThanOrEqual(3);
-      let samples = 0;
+      let samples = 0, arrows = 0;
       for (const id of ids) {
         await page.evaluate(async id => {
           const f = (window as any).__fog;
@@ -1595,6 +1597,10 @@ for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
             if (d.s !== w.s) expect(overlap(w.box, d.box), `${at}: "${w.s}" on ${d.s}'s dot`).toBe(false);
           }
           if (s.state === 'play') for (const w of s.words) for (const b of s.hud) expect(overlap(w.box, b), `${at}: "${w.s}" on the HUD`).toBe(false);
+          if (s.arrow) {
+            arrows++;
+            expect(overlap(s.arrow, s.banner), `${at}: the goal arrow on the goal banner`).toBe(false);
+          }
           // Task 28.4: the HUD never covers an enemy's dot: one under a HUD part is drawn again over it
           if (s.state === 'play') for (const d of s.dots.filter((d: any) => d.enemy && s.hud.some((b: number[]) => overlap(d.box, b)))) {
             expect(s.raised.some((r: any) => r.s === d.s), `${at}: ${d.s}'s dot under the HUD`).toBe(true);
@@ -1607,6 +1613,7 @@ for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
         await waitState(page, 'attract', 5000);
       }
       expect(samples).toBeGreaterThanOrEqual(ids.length * 12);
+      expect(arrows, 'the goal arrow sampled').toBeGreaterThan(0);
     });
   });
 }

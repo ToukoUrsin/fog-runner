@@ -456,7 +456,7 @@ export function vignette(g: CanvasRenderingContext2D, danger: number, strength =
 // the goal off the screen: a gold arrow at (x, y) pointing along angle, and its name just inside it where drawLabels
 // found room for it this frame
 const ARROW_LEN = 46, ARROW_W = 30, ARROW_LABEL = 30;
-const arrowBox = (a: EdgeArrow): Box => [a.x - ARROW_LEN / 2 - 6, a.y - ARROW_LEN / 2 - 6, a.x + ARROW_LEN / 2 + 6, a.y + ARROW_LEN / 2 + 6];
+export const arrowBox = (a: EdgeArrow): Box => [a.x - ARROW_LEN / 2 - 6, a.y - ARROW_LEN / 2 - 6, a.x + ARROW_LEN / 2 + 6, a.y + ARROW_LEN / 2 + 6];
 // what the arrow at a and its name (as drawLabels places it) cover on the screen
 export function arrowFootprint(g: CanvasRenderingContext2D, name: string, a: EdgeArrow): Box[] {
   g.font = `800 ${ARROW_LABEL}px ${FONT.ui}`;
