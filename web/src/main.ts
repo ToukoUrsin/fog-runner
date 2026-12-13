@@ -20,6 +20,7 @@ import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY
 import { introCam, frameAll, introPoints, followCam, blendCam, playSpan, edgeArrow, arrowRunBox, clearOfSight, Circle, vignetteStrength, warningsOn, introLayout, ontoMap, IntroLayout, TOP_LAYOUT, BAND_FADE, cardAlpha, sightMark, SightMark, sightTarget, widenFor } from './guide';
 import { INTRO_S, INTRO_DEAF_S, WALK_OFF_S, INITIALS_DEAF_S, RESULT_DEAF_S, RESULT_WAIT_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
 import { LIVE_CHANNEL, LIVE_URL, LiveRun, LiveSender, Post, ServerRelay, allOf, liveRun } from './live';
+import { asSplit, calledLine, splitFor } from './line';
 import type { BotKind } from '../../scripts/bots.ts';
 
 type IndexEntry = DailyEntry & { title: string };
@@ -267,7 +268,7 @@ function frameIntro(r: Run): Cam {
 const introClock = () => (countFrom === null ? 0 : stateT - countFrom);
 function go(s: State) {
   if (state !== 'loading') screen++;   // a press on the loading screen is meant for attract: it starts the run (Task 22)
-  state = s; stateT = 0; idleT = 0; asking = false;
+  state = s; stateT = 0; idleT = 0; asking = false; lineCalled = null;
   if (s !== 'result') slab?.setPaths(null);
   if (s === 'play') { startDrone(); sfx.start(); }
   if (s === 'result') { stopDrone(); }
@@ -506,6 +507,7 @@ function frame(now: number) {
   actOnPresses();
   if (!manual) { watchSpeed(ms); update(frameSeconds(ms, speed)); draw(); }
   liveOut.tick(now, liveNow);
+  askLine(now);
   requestAnimationFrame(frame);
 }
 function spin(ms: number) { const end = performance.now() + ms; while (performance.now() < end); }
@@ -519,6 +521,25 @@ function liveOuts(): Post[] {
 }
 function postLive(body: string): Promise<boolean> {
   return fetch(LIVE_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body }).then(r => r.ok);
+}
+// ---------- the line's calls (Task 36) ----------
+// While the result shows, the game asks the server what the line called on this level (?game=: its own line only, so
+// a second game on the same server never shows another's). The one line shows once the level is settled, and only when
+// a phone called; with no server nothing shows.
+const CALLS_URL = 'api/calls';
+const CALLS_ASK_MS = 1000;
+let lineCalled: string | null = null;   // "The line called it: 7 of 10" on this result screen
+let callsAskedAt = -Infinity;
+let callsAsking = false;
+function askLine(now: number) {
+  if (state !== 'result' || lineCalled || callsAsking || now - callsAskedAt < CALLS_ASK_MS || !run || !session) return;
+  callsAskedAt = now; callsAsking = true;
+  const on = screen, level = { id: run.L.id, level: session.i };
+  fetch(`${CALLS_URL}?game=${encodeURIComponent(liveOut.src)}`)
+    .then(r => (r.ok ? r.json() : null))
+    .then(v => { if (screen === on) lineCalled = calledLine(splitFor(asSplit(v?.line), level)); })
+    .catch(() => {})
+    .finally(() => { callsAsking = false; });
 }
 function liveNow(): LiveRun | null {
   const phase = state === 'intro' || state === 'play' || state === 'result' ? state : null;
@@ -1031,11 +1052,11 @@ function drawResult() {
     // straight down, so the fitted camera keeps the paths beside the panel; the paths glow on the slab
     drawSlab(cam, 0, 0, r, o.t, false, null, stateT);
     lineTags = placeLineTags(r, view, xs);
-    drawSlabOverlay(g, onSlab, H / cam.span, r, o.t, PUCK_H, [view.box, ...xs, ...lineTags.map(t => t.box)], null, stateT, null, null, resultLines(r), lineTags.map(t => t.s));
+    drawSlabOverlay(g, onSlab, H / cam.span, r, o.t, PUCK_H, [...resultPanels(view), ...xs, ...lineTags.map(t => t.box)], null, stateT, null, null, resultLines(r), lineTags.map(t => t.s));
   } else {
     drawMap(g, cam);
     lineTags = placeLineTags(r, view, xs);
-    drawWorld(g, cam, r, o.t, { circles: false, labels: true, avoid: [view.box, ...xs, ...lineTags.map(t => t.box)], lines: resultLines(r), named: lineTags.map(t => t.s) });
+    drawWorld(g, cam, r, o.t, { circles: false, labels: true, avoid: [...resultPanels(view), ...xs, ...lineTags.map(t => t.box)], lines: resultLines(r), named: lineTags.map(t => t.s) });
     // the fan's path (gold), the real pro's path (white), then the route that existed on top (green, narrower)
     g.lineCap = 'round'; g.lineJoin = 'round';
     g.lineWidth = 9; g.strokeStyle = 'rgba(255,214,102,0.95)'; stroke(goldPath(r));
@@ -1048,7 +1069,26 @@ function drawResult() {
   panel(g, x0, y0, x1 - x0, y1 - y0, 0.88);
   for (const l of view.lines) text(g, l.s, l.x, l.y, l.size, l.color, l.weight);
   drawResultPrompt(view);
+  drawCalled(view);
   drawLineTags(view.k);
+}
+// "The line called it: 7 of 10" in its own panel under the result panel, which stays as laid out (Task 36)
+const CALLED_SIZE = 36, CALLED_PAD = 18, CALLED_GAP = 16;
+function calledBox(view: ResultView): Box | null {
+  if (!lineCalled) return null;
+  const y0 = view.box[3] + Math.round(CALLED_GAP * view.k);
+  return [view.box[0], y0, view.box[2], y0 + Math.round((CALLED_SIZE * 1.3 + 2 * CALLED_PAD) * view.k)];
+}
+function drawCalled(view: ResultView) {
+  const b = calledBox(view);
+  if (!b || !lineCalled) return;
+  panel(g, b[0], b[1], b[2] - b[0], b[3] - b[1], 0.88);
+  text(g, lineCalled, PANEL_X + PANEL_PAD, b[1] + Math.round((CALLED_PAD + CALLED_SIZE) * view.k), CALLED_SIZE * view.k, COL.goal, 800);
+}
+// what the name tags and line tags keep off: the result panel, and the line's call under it when shown
+function resultPanels(view: ResultView): Box[] {
+  const called = calledBox(view);
+  return called ? [view.box, called] : [view.box];
 }
 // Each line on the map names itself at its end (Task 27.1): "you" on the gold, "<name> (real)" on the white,
 // "unseen route" on the green; placed as the pros' name tags are (labels.ts), clear of the panel and of each other,
@@ -1068,7 +1108,7 @@ function placeLineTags(r: Run, view: ResultView, crosses: Box[]) {
   g.font = `800 ${size}px ${FONT.ui}`;
   const ends = lineEnds(r);
   const tags: Tag[] = ends.map(e => { const [x, y] = onScreen(e.at[0], e.at[1]); return { s: e.s, x, y, w: g.measureText(e.s).width }; });
-  const placed = placeTags(tags, 14 * view.k, size, [view.box, ...crosses], { w: W, h: H, margin: 12 }, resultLines(r));
+  const placed = placeTags(tags, 14 * view.k, size, [...resultPanels(view), ...crosses], { w: W, h: H, margin: 12 }, resultLines(r));
   return placed.map(p => ({ ...p, color: ends.find(e => e.s === p.s)!.color }));
 }
 function drawLineTags(k: number) {
@@ -1206,6 +1246,8 @@ if (TEST) {
       words: [...resultView.lines.map(l => l.s), ...promptLines().map(p => p.s)].reduce((n, s) => n + countWords(s), 0),
       // Task 28.4: the X marks' boxes as drawn (the catch first when caught)
       crosses: resultCrosses(run).map(c => crossBox(c.at)),
+      // Task 36: the line's call under the panel as drawn (null when no phone called, or with no server), and its box
+      called: lineCalled, calledBox: calledBox(resultView),
     } : null,
     // a key press from a test acts at once, as if a frame had passed
     press: (code: string) => { press(code); actOnPresses(); }, release: (code: string) => release(code),
