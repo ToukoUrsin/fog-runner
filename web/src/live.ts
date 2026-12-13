@@ -123,5 +123,10 @@ function isLiveMessage(m: unknown): m is LiveMessage {
   if (!m || typeof m !== 'object' || !('run' in m)) return false;
   const { src, seq, run: r } = m as LiveMessage;
   if (typeof src !== 'string' || !Number.isInteger(seq)) return false;
-  return r === null || (typeof r === 'object' && typeof r.id === 'string' && Array.isArray(r.runner) && Array.isArray(r.enemies));
+  return r === null || isLiveRun(r);
+}
+// a run as the game sends it (/call takes it from api/pings, Task 39.1)
+export function isLiveRun(r: unknown): r is LiveRun {
+  const o = r as LiveRun;
+  return !!o && typeof o === 'object' && typeof o.id === 'string' && Array.isArray(o.runner) && Array.isArray(o.enemies);
 }

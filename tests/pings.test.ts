@@ -1,6 +1,7 @@
 // Task 39.1: the line's pings, the pure part (web/src/pings.ts): what a screen keeps, how the ring pulses, the result line.
 import { describe, it, expect } from 'vitest';
-import { asPingView, keepPings, pingPulse, pingedLine, isMapSpot, PING_MS, MAX_PINGS } from '../web/src/pings';
+import { asPingView, keepPings, pingPulse, pingedLine, pingNote, isMapSpot, PING_MS, MAX_PINGS } from '../web/src/pings';
+import { LIVE_MAP, fromLiveMap } from '../web/src/livemap';
 
 describe('asPingView', () => {
   it("takes the server's answer as it is", () => {
@@ -54,6 +55,28 @@ describe('pingPulse', () => {
     expect(pingPulse(1500).alpha).toBe(1);
     expect(pingPulse(1750).alpha).toBeCloseTo(0.5);
     expect(pingPulse(PING_MS).alpha).toBe(0);
+  });
+});
+
+describe('pingNote', () => {
+  it('asks for a tap, counts down to the next ping, and says when the screen is full', () => {
+    expect(pingNote(-Infinity, 1000, false)).toBe('Tap the map to ping the danger');
+    expect(pingNote(5000, 1000, false)).toBe('Pinged! Next ping in 4 s');
+    expect(pingNote(5000, 4100, true)).toBe('Pinged! Next ping in 1 s');
+    expect(pingNote(5000, 5000, true)).toBe('3 pings up: tap again in a moment');
+  });
+});
+
+describe("fromLiveMap (a tap on /call's map)", () => {
+  const { x, y, size } = LIVE_MAP;
+  it('turns the square back into map units, y up', () => {
+    expect(fromLiveMap(x, y)).toEqual([0, 15000]);
+    expect(fromLiveMap(x + size, y + size)).toEqual([15000, 0]);
+    expect(fromLiveMap(x + size / 2, y + size / 4)).toEqual([7500, 11250]);
+  });
+  it('is null off the square (its frame)', () => {
+    expect(fromLiveMap(x - 4, y + 10)).toBeNull();
+    expect(fromLiveMap(x + 10, y + size + 4)).toBeNull();
   });
 });
 

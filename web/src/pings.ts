@@ -5,7 +5,6 @@
 // GET api/pings?b=<booth code> (a phone) or ?game=<live src> (the game) answers with a PingView. Pure (no DOM).
 // server/server.mjs imports this file as it is (Node type stripping): imports name the .ts file, as record.ts says.
 import { MAPN } from './engine.ts';
-import type { LiveRun } from './live.ts';
 
 export const PING_MS = 2000;
 export const PING_EVERY_MS = 4000;
@@ -15,9 +14,9 @@ export const PING_UNITS = 500;   // a ping ring's radius in map units
 
 // a ping as the server sends it: its id (unique on that server), the spot in map units, and its age in ms
 export interface Ping { id: number; x: number; y: number; age: number }
-// run, level and id: the level that plays (null: none plays); pinged: the pings it took; live: the booth's live state
-// while it plays (null otherwise)
-export interface PingView { run: number | null; level: number | null; id: string | null; pinged: number; live: LiveRun | null; pings: Ping[] }
+// run, level and id: the level that plays (null: none plays); pinged: the pings it took; live: the booth's live run
+// while it plays, as the game sent it (null otherwise; /call checks it as /board does, through live.ts LiveView)
+export interface PingView { run: number | null; level: number | null; id: string | null; pinged: number; live: unknown; pings: Ping[] }
 // a ping as a screen keeps it: at is the local clock (ms) when it was made
 export interface HeldPing { id: number; x: number; y: number; at: number }
 
@@ -35,7 +34,7 @@ export function asPingView(v: unknown): PingView {
   return {
     run: Number.isInteger(o.run) ? o.run! : null, level: Number.isInteger(o.level) ? o.level! : null,
     id: typeof o.id === 'string' ? o.id : null, pinged: Number.isInteger(o.pinged) ? o.pinged! : 0,
-    live: o.live && typeof o.live === 'object' && Array.isArray(o.live.runner) ? o.live : null, pings,
+    live: o.live && typeof o.live === 'object' ? o.live : null, pings,
   };
 }
 
@@ -51,6 +50,13 @@ export function keepPings(held: HeldPing[], heard: Ping[], now: number): HeldPin
 export function pingPulse(age: number): { grow: number; alpha: number } {
   const beat = (age % 500) / 500;
   return { grow: 0.4 + 0.6 * beat, alpha: Math.max(0, Math.min(1, (PING_MS - age) / 500)) };
+}
+
+// the words under /call's map: tap, or how long until this phone pings again (nextAt: local ms), or the screen is full
+export function pingNote(nextAt: number, now: number, full: boolean): string {
+  const wait = Math.ceil((nextAt - now) / 1000);
+  if (wait > 0) return `Pinged! Next ping in ${wait} s`;
+  return full ? `${MAX_PINGS} pings up: tap again in a moment` : 'Tap the map to ping the danger';
 }
 
 // the result screen's line on the pings (null: none)

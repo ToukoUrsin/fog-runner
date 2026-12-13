@@ -6,10 +6,15 @@
 // Task 39.2: the calls are a booth's, named by its code: /call?b=CODE from /board's QR code. With no code, or one the
 // server no longer has (mistyped, a restarted booth server, a hosted game gone quiet), the page asks for the code
 // printed under /board's QR code, and puts the code it is given in its address so a reload keeps it.
+// Task 39.1: while the booth's level plays, the page shows the live map (api/pings, twice a second) and a tap on it
+// pings that spot on the fan's screen and /board; one ping every 4 s (pings.ts).
 import type { LevelData } from './engine';
 import { taskLine } from './lesson';
 import { type Call, type PhoneState, type PhoneView, type Split, PHONE_ID, newPhoneId, phoneScreen } from './calls';
 import { boothCodeFrom } from './pairing';
+import { isLiveRun, type LiveRun } from './live';
+import { LIVE_MAP, drawLiveMap, fromLiveMap, loadLiveMap } from './livemap';
+import { MAX_PINGS, PING_EVERY_MS, asPingView, keepPings, pingNote, type HeldPing, type PingView } from './pings';
 
 const POLL_MS = 1000;
 const PHONE_KEY = 'fog-runner-phone';
@@ -122,11 +127,95 @@ function draw() {
   for (const b of buttons) b.disabled = sending;
 }
 
+// ---------- the line's pings (Task 39.1) ----------
+const PINGS_POLL_MS = 500;
+const MAP_EDGE = 8;   // livemap.ts draws its frame this far outside the square
+const mapCv = el('map') as HTMLCanvasElement;
+const mapG = mapCv.getContext('2d')!;
+let pingView: PingView = asPingView(null);
+let playing: LiveRun | null = null;
+let heldPings: HeldPing[] = [];
+let nextPingAt = -Infinity;   // local ms: this phone pings again from then
+let pingsFull = false;
+let pinging = false;
+
+async function pollPings() {
+  if (booth) await askPings(booth);
+  window.setTimeout(pollPings, playing ? PINGS_POLL_MS : POLL_MS);
+}
+async function askPings(code: string) {
+  try {
+    const r = await fetch(`api/pings?b=${code}`, { cache: 'no-store' });
+    if (code === booth && r.ok) seePings(asPingView(await r.json()));
+  } catch { /* the calls' poll says when the phone is offline */ }
+}
+const pingLevel = (v: PingView) => (v.id ? `${v.run} ${v.level}` : '');
+function seePings(v: PingView) {
+  if (pingLevel(v) !== pingLevel(pingView)) { heldPings = []; pingsFull = false; }
+  pingView = v;
+  playing = isLiveRun(v.live) && v.live.phase === 'play' ? v.live : null;
+  if (playing) loadLiveMap(playing.data);
+  heldPings = keepPings(heldPings, v.pings, performance.now());
+  if (pingsFull && v.pings.length < MAX_PINGS) pingsFull = false;
+}
+
+// the map square of livemap.ts, frame and all, filling the phone's canvas
+function drawPingMap() {
+  const box = el('ping');
+  box.hidden = !playing;
+  if (!playing) return;
+  const now = performance.now(), k = mapCv.width / (LIVE_MAP.size + 2 * MAP_EDGE);
+  mapG.setTransform(k, 0, 0, k, -(LIVE_MAP.x - MAP_EDGE) * k, -(LIVE_MAP.y - MAP_EDGE) * k);
+  mapG.clearRect(LIVE_MAP.x - MAP_EDGE, LIVE_MAP.y - MAP_EDGE, LIVE_MAP.size + 2 * MAP_EDGE, LIVE_MAP.size + 2 * MAP_EDGE);
+  drawLiveMap(mapG, playing, keepPings(heldPings, [], now), now);
+  el('ping-note').textContent = pingNote(nextPingAt, now, pingsFull);
+}
+function drawLoop() {
+  drawPingMap();
+  requestAnimationFrame(drawLoop);
+}
+
+// a tap on the canvas, in livemap.ts's canvas units, back to map units
+function tapSpot(e: PointerEvent): [number, number] | null {
+  const r = mapCv.getBoundingClientRect();
+  const k = (LIVE_MAP.size + 2 * MAP_EDGE) / r.width;
+  return fromLiveMap(LIVE_MAP.x - MAP_EDGE + (e.clientX - r.left) * k, LIVE_MAP.y - MAP_EDGE + (e.clientY - r.top) * k);
+}
+async function ping(e: PointerEvent) {
+  const spot = tapSpot(e), v = pingView;
+  if (!spot || !booth || !playing || pinging || performance.now() < nextPingAt || v.run === null) return;
+  pinging = true;
+  try {
+    const r = await fetch('api/pings', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ b: booth, phone, run: v.run, level: v.level, x: spot[0], y: spot[1] }),
+    });
+    pinged(await r.json().catch(() => ({})));
+  } catch { /* not sent: tap again */ }
+  pinging = false;
+}
+// the server's answer: taken (the ring shows with the next poll), wait so long, the screen is full, or play is over
+function pinged(a: { ok?: unknown; error?: unknown; in?: unknown }) {
+  const now = performance.now();
+  if (a.ok) { nextPingAt = now + PING_EVERY_MS; pingsFull = false; }
+  else if (a.error === 'wait' && typeof a.in === 'number') nextPingAt = now + a.in;
+  else if (a.error === 'full') pingsFull = true;
+  else if (a.error === 'closed') playing = null;
+  else if (a.error === 'code') forget();
+}
+
 if (import.meta.env.VITE_TEST === '1') {
-  (window as any).__call = { phone: () => phone, view: () => view, intro: () => intro.line, booth: () => booth };
+  (window as any).__call = {
+    phone: () => phone, view: () => view, intro: () => intro.line, booth: () => booth,
+    // the line's pings (Task 39.1): the level playing on the map (null: no map), the rings on it, the note under it
+    pings: () => ({ level: playing ? pingView.level : null, rings: keepPings(heldPings, [], performance.now()).length, note: el('ping-note').textContent }),
+  };
 }
 el('code').addEventListener('submit', e => { e.preventDefault(); join((el('code-in') as HTMLInputElement).value); });
 el('made').addEventListener('click', () => call('made'));
 el('caught').addEventListener('click', () => call('caught'));
+mapCv.addEventListener('pointerdown', e => { e.preventDefault(); ping(e); });
 draw();
 poll();
+pollPings();
+drawLoop();

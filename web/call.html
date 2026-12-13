@@ -32,6 +32,10 @@ body[data-tone="wrong"] #note { color: #ffd666; font-size: 30px; }
 #code button { min-height: 96px; padding: 0 22px; border: 0; border-radius: 18px; background: #40ffcc; color: #03050a;
   font: 800 30px/1 "Inter", system-ui, sans-serif; cursor: pointer; }
 #tally { margin: auto 0 0; font-size: 22px; font-weight: 700; color: #ffd666; }
+#ping { display: flex; flex-direction: column; gap: 10px; }
+#ping[hidden] { display: none; }
+#map { width: 100%; aspect-ratio: 1; border-radius: 12px; background: #0b1220; touch-action: none; cursor: crosshair; }
+#ping-note { margin: 0; font-size: 24px; font-weight: 800; color: #ffd666; }
 </style>
 </head>
 <body data-tone="wait">
@@ -45,6 +49,10 @@ body[data-tone="wrong"] #note { color: #ffd666; font-size: 30px; }
 <div id="ask" hidden>
   <button id="made" type="button">MADE IT</button>
   <button id="caught" type="button">CAUGHT</button>
+</div>
+<div id="ping" hidden>
+  <canvas id="map" width="866" height="866" aria-label="The live map: tap to ping the danger"></canvas>
+  <p id="ping-note" aria-live="polite"></p>
 </div>
 <p id="tally"></p>
 <script type="module" src="/src/call.ts"></script>
