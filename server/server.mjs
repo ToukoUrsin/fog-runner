@@ -35,6 +35,12 @@ const MAX_LIVE_BYTES = 8 * 1024;   // one live.ts message: about 2 KB with its 1
 const LIVE_MAX_PER_S = 15;         // live messages per game window in one second: the game sends ten
 const LIVE_IP_MAX_PER_S = 120;     // and per IP (a booth's laptops, or fans behind one venue router)
 const LIVE_DATA = new Set(['data/', 'sample/']);   // the level folders a live message may name (the board loads its map)
+const PHONE_ID = /^[a-z0-9]{8,40}$/;
+const MAX_PHONES = 500;            // calls one level takes
+const MAX_CALL_BYTES = 256;
+const CALLS = new Set(['made', 'caught']);
+const PHASES = new Set(['intro', 'play', 'result']);
+const FOLLOW_STALE_MS = 1500;      // live.ts LIVE_STALE_MS: a game this quiet is no longer followed
 
 // ---------- scores ----------
 const mem = new Map();
@@ -138,6 +144,7 @@ function streamScores(req, res) {
   watchers.add(res);
   req.on('close', () => watchers.delete(res));
   pushBoard(res);
+  if (line) res.write(`event: calls\ndata: ${lastSplit}\n\n`);
 }
 
 // ---------- live chase relay (Task 35.4): the game's live.ts message, re-sent at once to every watcher; nothing kept ----------
@@ -154,6 +161,7 @@ function postLive(req, res) {
     if (!isLive(m)) return send(res, 400, { error: 'bad live message' });
     if (liveLimited(`${ip} ${m.src}`, LIVE_MAX_PER_S)) return send(res, 429, { error: 'slow down' });
     pushLive(JSON.stringify(m));
+    followLive(m, Date.now());
     res.writeHead(204, { 'cache-control': 'no-store' }); res.end();
   }, MAX_LIVE_BYTES);
 }
@@ -162,6 +170,89 @@ function liveLimited(key, max) {
   const sec = Math.floor(Date.now() / 1000), h = liveHits.get(key);
   if (!h || h.sec !== sec) { liveHits.set(key, { sec, n: 1 }); return false; }
   return ++h.n > max;
+}
+
+// ---------- the line's calls (Task 36.2): phones call each level MADE IT or CAUGHT; the current run only, in memory ----------
+// The calls follow one game at a time, from the live messages it already posts: another game is taken up when the
+// followed one has said no run is playing or has gone quiet. A level-0 intro after anything else starts a new run and
+// clears every call; a level's intro opens its calls, the end of its countdown (play) closes them, its result settles
+// them (a timed-out fan did not make it, so CAUGHT called it right).
+let followed = { src: '', seq: 0, at: -Infinity, place: '' };   // place: "<level> <phase>", '' when no run is playing
+let line = null;   // { n, levels, right: phone -> right calls this run, level: { n, id, data, goal, open, calls: phone -> call, outcome } }
+let runs = 0;
+let lastSplit = '';
+const placeOf = r => (r ? `${r.level} ${r.phase}` : '');
+const isPlace = r => Number.isInteger(r.level) && r.level >= 0 && Number.isInteger(r.levels) && r.level < r.levels && PHASES.has(r.phase);
+function takesLive(m, now) {
+  if (m.src === followed.src) return m.seq > followed.seq;
+  return !followed.place || now - followed.at >= FOLLOW_STALE_MS;
+}
+function followLive(m, now) {
+  if (!takesLive(m, now) || (m.run && !isPlace(m.run))) return;
+  const was = m.src === followed.src ? followed.place : null;
+  followed = { src: m.src, seq: m.seq, at: now, place: placeOf(m.run) };
+  if (!m.run) return;
+  lineHears(m.run, was);
+  pushSplit();
+}
+function lineHears(r, was) {
+  if (was === null || (placeOf(r) === '0 intro' && was !== '0 intro')) line = { n: ++runs, levels: r.levels, right: new Map(), level: null };
+  if (line.level?.n !== r.level) line.level = levelCalls(r);
+  const L = line.level;
+  if (r.phase !== 'intro') L.open = false;
+  if (r.phase === 'result' && r.outcome && !L.outcome) settle(L, r.outcome === 'reached' ? 'made' : 'caught');
+}
+const levelCalls = r => ({
+  n: r.level, id: r.id, data: r.data, goal: typeof r.goalName === 'string' ? r.goalName.slice(0, 60) : '',
+  open: r.phase === 'intro', calls: new Map(), outcome: null,
+});
+function settle(L, outcome) {
+  L.outcome = outcome;
+  for (const [phone, call] of L.calls) if (call === outcome) line.right.set(phone, (line.right.get(phone) ?? 0) + 1);
+}
+const countOf = (L, call) => [...L.calls.values()].filter(c => c === call).length;
+// what /board and every phone see: the level being called, the split, and once settled how many called it right
+function split() {
+  if (!line) return null;
+  const L = line.level;
+  return {
+    run: line.n, level: L.n, levels: line.levels, id: L.id, data: L.data, goal: L.goal, open: L.open,
+    made: countOf(L, 'made'), caught: countOf(L, 'caught'), outcome: L.outcome, right: L.outcome ? countOf(L, L.outcome) : null,
+  };
+}
+function pushSplit() {
+  const json = JSON.stringify(split());
+  if (json === lastSplit) return;
+  lastSplit = json;
+  for (const res of watchers) res.write(`event: calls\ndata: ${json}\n\n`);
+}
+// a phone's view: the split, its own call on this level and its right calls this run
+function phoneView(phone) {
+  if (!line || !PHONE_ID.test(phone || '')) return { line: split() };
+  return { line: split(), yours: line.level.calls.get(phone) ?? null, yourRight: line.right.get(phone) ?? 0 };
+}
+// { phone, run, level, call }: the run and level the phone saw open, so a late call never lands on the next level
+function parseCall(body) {
+  const v = body === null ? null : parsedJson(body);
+  if (!v || typeof v !== 'object' || typeof v.phone !== 'string' || !PHONE_ID.test(v.phone) || !CALLS.has(v.call)) return null;
+  return Number.isInteger(v.run) && Number.isInteger(v.level) ? v : null;
+}
+function takeCall(c) {
+  const L = line?.level;
+  if (!L || c.run !== line.n || c.level !== L.n || !L.open) return { code: 409, body: { error: 'closed' } };
+  if (L.calls.has(c.phone)) return { code: 409, body: { error: 'called', yours: L.calls.get(c.phone) } };
+  if (L.calls.size >= MAX_PHONES) return { code: 409, body: { error: 'full' } };
+  L.calls.set(c.phone, c.call);
+  pushSplit();
+  return { code: 200, body: { ok: true, yours: c.call } };
+}
+function postCall(req, res) {
+  readBody(req, body => {
+    const c = parseCall(body);
+    if (!c) return send(res, 400, { error: 'bad call' });
+    const { code, body: answer } = takeCall(c);
+    send(res, code, answer);
+  }, MAX_CALL_BYTES);
 }
 
 // ---------- rate limit: at most RATE_MAX_POSTS per IP in any RATE_WINDOW_MS ----------
@@ -244,6 +335,11 @@ function route(req, res) {
   if (pathname === '/healthz') return send(res, 200, { ok: true });
   if (pathname === '/api/scores/stream') return req.method === 'GET' ? streamScores(req, res) : send(res, 405, { error: 'method' });
   if (pathname === '/api/live') return req.method === 'POST' ? postLive(req, res) : send(res, 405, { error: 'method' });
+  if (pathname === '/api/calls') {
+    if (req.method === 'GET') return send(res, 200, phoneView(searchParams.get('phone')));
+    if (req.method === 'POST') return postCall(req, res);
+    return send(res, 405, { error: 'method' });
+  }
   if (pathname === '/api/scores') {
     if (req.method === 'GET') return send(res, 200, searchParams.has('have') ? { ...boardNow(), have: heldRuns(searchParams.get('have')) } : boardNow());
     if (req.method === 'POST') return postScore(req, res);
