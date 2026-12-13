@@ -1,7 +1,7 @@
 import { LevelData, Run, RC, RT, MAPN, GOALR, NWC, Threat, Alert, warns, headingTail } from './engine';
 import { wallContours, Loop } from './walls';
 import { Bump, bumpAge } from './bump';
-import { Box, Placed, Screen, Seg, Tag, placeYou, placeGoal, placeArrowLabel, placeTags, byPriority, dotBox, dotsUnder } from './labels';
+import { Box, Placed, Screen, Seg, Tag, placeYou, outTo, placeGoal, placeArrowLabel, placeTags, byPriority, dotBox, dotsUnder } from './labels';
 export type { Box, Seg };
 
 export const W = 1920, H = 1080;
@@ -375,12 +375,13 @@ function runnerCore(g: CanvasRenderingContext2D, x: number, y: number, flick: nu
   g.fillStyle = COL.gold; g.beginPath(); g.arc(x, y, RUNNER_R, 0, Math.PI * 2); g.fill();
   g.fillStyle = '#fffbea'; g.beginPath(); g.arc(x, y, RUNNER_R * 0.55, 0, Math.PI * 2); g.fill();
 }
-// "YOU" above the light at (sx, sy) on screen, else under it, else beside it or a dot (radius r) further out, where
-// the spot is not taken (the fan's real pro starts on the light, another pro may stand next to it); its font is set
+// "YOU" above the light at (sx, sy) on screen, else under it, else beside it or at a corner, stepping out up to eight
+// dot radii (r) and 120 px more, where the spot is not taken (the fan's real pro starts on the light, other pros may
+// stand around it, a HUD panel may be near); its font is set
 function youSpot(g: CanvasRenderingContext2D, sx: number, sy: number, r: number, taken: Box[]) {
   g.font = `800 ${YOU_FONT}px ${FONT.ui}`;
   const gap = RUNNER_R + 12;
-  const around = [gap, gap + r, gap + 2 * r + 8];
+  const around = outTo(gap, gap + 8 * r + 120);
   return placeYou(sx, sy, sy - gap - 0.25 * YOU_FONT, g.measureText('YOU').width, YOU_FONT, screen, taken, sy + gap + YOU_FONT, around);
 }
 function drawYou(g: CanvasRenderingContext2D, p: Placed) {

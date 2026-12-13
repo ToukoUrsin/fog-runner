@@ -31,15 +31,26 @@ function keptInside(s: string, x: number, y: number, w: number, h: number, sc: S
 
 // "YOU", centred on the light with its baseline at y, kept inside the screen; nothing when the light is off it.
 // below: a second baseline (under the light), used when the first spot sits on a box to avoid (a word, an actor's
-// dot); around: when both do, "YOU" tries above, below, right and left of the light, its nearest edge each of these
-// distances from the light's centre, nearest first. With no free spot it stays above the light: it is always shown.
+// dot); around: when both do, "YOU" tries above, below, right and left of the light, then its four corners, its
+// nearest edge or corner each of these distances from the light's centre, in the order given (outTo(): nearest
+// first). With no free spot it stays above the light: it is always shown.
 export function placeYou(lightX: number, lightY: number, y: number, w: number, h: number, sc: Screen, taken: Box[] = [], below = y, around: number[] = []): Placed | null {
   if (!onScreen(lightX, lightY, sc)) return null;
-  const spots = [[lightX - w / 2, y], [lightX - w / 2, below], ...around.flatMap(d => [
-    [lightX - w / 2, lightY - d - 0.25 * h - EDGE], [lightX - w / 2, lightY + d + h],
-    [lightX + d + EDGE, lightY + h / 3], [lightX - d - EDGE - w, lightY + h / 3]])]
+  const spots = [[lightX - w / 2, y], [lightX - w / 2, below], ...around.flatMap(d => spotsAt(lightX, lightY, d, w, h))]
     .map(([x, b]) => keptInside('YOU', x, b, w, h, sc));
   return spots.find(p => free(p, taken)) ?? spots[0];
+}
+// the left end of the baseline of a w-wide, h-tall word whose nearest edge (the sides) or corner (the corners) is d
+// from (x, y): above, below, right, left, then above right, above left, below right, below left
+function spotsAt(x: number, y: number, d: number, w: number, h: number): [number, number][] {
+  const c = d * Math.SQRT1_2, up = (k: number) => y - k - 0.25 * h - EDGE, down = (k: number) => y + k + h;
+  const right = (k: number) => x + k + EDGE, left = (k: number) => x - k - EDGE - w;
+  return [[x - w / 2, up(d)], [x - w / 2, down(d)], [right(d), y + h / 3], [left(d), y + h / 3],
+    [right(c), up(c)], [left(c), up(c)], [right(c), down(c)], [left(c), down(c)]];
+}
+// the distances for placeYou's `around`: near, then every `step` out to far
+export function outTo(near: number, far: number, step = 12): number[] {
+  return Array.from({ length: Math.floor((far - near) / step) + 1 }, (_, k) => near + k * step);
 }
 
 // an actor's dot (radius r on screen) as a box words keep off

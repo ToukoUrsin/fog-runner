@@ -1,7 +1,7 @@
 // Words over the map never sit on each other: YOU keeps its spot, the goal's name and the name tags move or hide,
 // and everything stays inside the screen by a margin.
 import { describe, it, expect } from 'vitest';
-import { Box, Screen, Seg, overlaps, placeYou, placeGoal, placeTags, placeArrowLabel, byPriority, lineCover, dotBox, dotsUnder } from '../web/src/labels';
+import { Box, Screen, Seg, overlaps, placeYou, outTo, placeGoal, placeTags, placeArrowLabel, byPriority, lineCover, dotBox, dotsUnder } from '../web/src/labels';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, tagMin, resultScale, MIN_TEXT_CSS, HUD_SMALLEST, MINI_MIN_CSS, RESULT_MIN_CSS } from '../web/src/hud';
 import { tagFont, TAG_MIN } from '../web/src/render';
 
@@ -114,6 +114,30 @@ describe('YOU and the name tags', () => {
     const you = placeYou(960, 540, 540 - gap - 0.25 * H, 60, H, SC, dots, 540 + gap + H, [gap, gap + r, gap + 2 * r + 8])!;
     for (const d of dots) expect(overlaps(you.box, d)).toBe(false);
     expect(you.box[0] >= 960 + gap || you.box[2] <= 960 - gap).toBe(true);
+  });
+  // Task 33: "2825044-g4-2404-thanatos-pit play 0.5 s: 'YOU' on Thanatos (real)'s dot" at 844x390: the fair start puts
+  // the light on the real pro, and the spots above, below and beside it at three distances were all taken
+  it("YOU keeps off the pro's dot on the light and the light when the panel and teammates hold every side", () => {
+    const r = 40, gap = 29, h = 36, w = 80, lx = 400, ly = 300;
+    const panel: Box = [42, 39, 1002, 264];
+    const light = dotBox(lx, ly, 17), dots = [dotBox(lx, ly, r), dotBox(lx, ly + 2.5 * r, r), dotBox(lx + 2.5 * r, ly, r), dotBox(lx - 2.5 * r, ly, r)];
+    const taken = [panel, light, ...dots];
+    const you = placeYou(lx, ly, ly - gap - 0.25 * h, w, h, SC, taken, ly + gap + h, outTo(gap, gap + 8 * r + 120))!;
+    for (const b of taken) expect(overlaps(you.box, b)).toBe(false);
+    expect(insideScreen(you.box)).toBe(true);
+  });
+  it('YOU finds a free spot off a pro on the light at every dot size, in the middle, at the edges and by a panel', () => {
+    const gap = 29, h = 36, w = 80, panel: Box = [42, 39, 1002, 264];
+    for (const r of [7, 14, 20, 30, 43, 60, 80]) for (const [lx, ly] of [[960, 540], [400, 300], [30, 540], [1890, 1050], [960, 20]]) {
+      const taken = [panel, dotBox(lx, ly, 17), dotBox(lx, ly, r), dotBox(lx + 1.5 * r, ly - r, r)];
+      const you = placeYou(lx, ly, ly - gap - 0.25 * h, w, h, SC, taken, ly + gap + h, outTo(gap, gap + 8 * r + 120))!;
+      for (const b of taken) expect(overlaps(you.box, b), `r ${r} at ${lx}, ${ly}`).toBe(false);
+      expect(insideScreen(you.box), `r ${r} at ${lx}, ${ly}`).toBe(true);
+    }
+  });
+  it('outTo lists the distances from near out to far, nearest first', () => {
+    expect(outTo(29, 65)).toEqual([29, 41, 53, 65]);
+    expect(outTo(29, 70, 20)).toEqual([29, 49, 69]);
   });
   it("a tag keeps off another actor's dot", () => {
     const vulcan = dotBox(960, 500, R);
