@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { readData, shippedIds, checkLevel, claimOf, problems, casualTol, closeStats, closeBand, TOL } from '../scripts/checks';
+import { readData, shippedIds, checkLevel, claimOf, problems, moreCloseMedians, casualTol, closeStats, closeBand, TOL } from '../scripts/checks';
 import type { Check, Claim } from '../scripts/checks';
 
 const DATA = path.join(__dirname, '..', 'web', 'public', 'data');
@@ -17,7 +17,7 @@ describe('verify on the local level files', () => {
   for (const id of data ? shippedIds(data.index) : []) {
     it(`${id}: route holds, no single arrow clears, numbers agree`, () => {
       const L = data!.levels.get(id)!;
-      expect(problems(checkLevel(L, data!.walk), claimOf(L, data!.index, numbers))).toEqual([]);
+      expect(problems(checkLevel(L, data!.walk), claimOf(L, data!.index, numbers), () => moreCloseMedians(L, data!.walk))).toEqual([]);
     }, 600_000);
   }
 });

@@ -5,7 +5,8 @@
 // level file's stats.hold and numbers.json (featured) say, within TOL (the casual win rate: within casualTol). The bot
 // runs CASUAL_RUNS times from starts jittered as pipeline/lib.py starts() does, with this file's own seeded random
 // numbers, so its numbers come out the same on every machine but are not the pipeline's runs: hence the tolerance. Its
-// wins' median close distance agrees within TOL.close or inside its own bootstrap interval (closeBand, BOOT).
+// wins' median close distance agrees within TOL.close or inside its own bootstrap interval (closeBand, BOOT), or else
+// within TOL.close of the range of its medians over CASUAL_SEED and MORE_SEEDS more seeds (inSeedRange).
 // Node type stripping imports this file: types only, no TypeScript-only syntax.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -25,6 +26,7 @@ export const TOL = {
   plans: 0.01,                    // the share of two-arrow plans that may end the other way (a frame on a sight edge)
 };
 export const BOOT = { resamples: 2000, level: 0.99 };  // the bootstrap interval of the close median (closeBand)
+export const MORE_SEEDS = 4;      // the casual bot's seeds after CASUAL_SEED, played only for a close median that fails
 
 // how far the bot's casual win rate may be from the site's rate p: three standard deviations of the difference of two
 // independent samples (CASUAL_RUNS here, SITE_CASUAL_RUNS in the pipeline), at least TOL.casualFloor; 0.106 at p = 0.45
@@ -70,8 +72,8 @@ export function singleHoldsCleared(L: LevelData, walk: Walk): number {
 // the casual bot CASUAL_RUNS times: its win rate (to the 0.001 as the level files store it) and the median, over its
 // wins, of the closest it came to an enemy player's sight edge, in whole units (pipeline/lib.py sim() close_median),
 // with that median's bootstrap interval
-export function casualBot(L: LevelData, walk: Walk): { casual: number | null } & CloseStats {
-  const rand = random(CASUAL_SEED);
+export function casualBot(L: LevelData, walk: Walk, seed = CASUAL_SEED): { casual: number | null } & CloseStats {
+  const rand = random(seed);
   const starts = startsNear(L, walk, rand);
   const closes: number[] = [];
   for (const start of starts) {
@@ -84,6 +86,17 @@ export function casualBot(L: LevelData, walk: Walk): { casual: number | null } &
 }
 
 export interface CloseStats { close: number | null; closeBand: [number, number] | null }
+
+// the casual bot's close medians with seeds CASUAL_SEED + 1 .. + MORE_SEEDS, starts drawn the same way
+export function moreCloseMedians(L: LevelData, walk: Walk): (number | null)[] {
+  return Array.from({ length: MORE_SEEDS }, (_, i) => casualBot(L, walk, CASUAL_SEED + 1 + i).close);
+}
+
+// whether the claimed close median lies within TOL.close of the range of the bot's medians over its seeds
+export function inSeedRange(claimed: number, medians: (number | null)[]): boolean {
+  const xs = medians.filter((m): m is number => typeof m === 'number');
+  return xs.length > 0 && claimed >= Math.min(...xs) - TOL.close && claimed <= Math.max(...xs) + TOL.close;
+}
 
 // the median of the finite closest distances, in whole units, and its bootstrap interval; nulls with none
 export function closeStats(closes: number[]): CloseStats {
@@ -142,26 +155,35 @@ export function claimOf(L: LevelData, index: Index, numbers: any): Claim {
   return { arrival: f.oracle_arrival_s, casual: f.casual?.rate, close: f.casual?.close_median, plans: f.hold ? { n: f.hold.n, wins: f.hold.wins } : plans };
 }
 
-// everything wrong with a level, in words; none when its route holds, no single arrow clears it and its numbers agree
-export function problems(c: Check, claim: Claim): string[] {
+// everything wrong with a level, in words; none when its route holds, no single arrow clears it and its numbers agree.
+// moreMedians (moreCloseMedians) is called only for a close median outside both TOL.close and its bootstrap interval
+export function problems(c: Check, claim: Claim, moreMedians: () => (number | null)[] = () => []): string[] {
   const out: string[] = [];
   if (c.arrival === null) out.push('the shipped route does not reach the goal unseen');
   else out.push(...differs('route arrival (s)', c.arrival, claim.arrival, TOL.arrival));
   if (c.singles > 0) out.push(`${c.singles} of 8 single held arrows clear the level`);
   out.push(...plansDiffer(c.plans, claim.plans));
   out.push(...differs('casual win rate', c.casual, claim.casual, casualTol(claim.casual ?? 0)));
-  out.push(...closeDiffers(c, claim.close));
+  out.push(...closeDiffers(c, claim.close, moreMedians));
   return out;
 }
 
-// the close median agrees within TOL.close or when the claim is inside the bot's closeBand: the wins' closest distances
-// can be bimodal (the two ways round), so the median of a few dozen wins jumps between the clusters from seed to seed
-function closeDiffers(c: Check, claimed: number | null | undefined): string[] {
+// the close median agrees within TOL.close, when the claim is inside the bot's closeBand, or else when it is in the seed
+// range (inSeedRange) of the first seed's median and moreMedians: the wins' closest distances can be bimodal (the two
+// ways round), so the median of a few dozen wins jumps between the clusters from seed to seed, which one seed's
+// bootstrap cannot see
+function closeDiffers(c: Check, claimed: number | null | undefined, moreMedians: () => (number | null)[]): string[] {
   const out = differs('casual median close distance (units)', c.close, claimed, TOL.close);
   const band = c.closeBand;
   if (!out.length || !band || typeof claimed !== 'number') return out;
   if (claimed >= band[0] && claimed <= band[1]) return [];
-  return [`${out[0]}, outside the bot's ${Math.round(BOOT.level * 100)}% bootstrap interval ${band[0]} to ${band[1]}`];
+  const outside = `${out[0]}, outside the bot's ${Math.round(BOOT.level * 100)}% bootstrap interval ${band[0]} to ${band[1]}`;
+  const more = moreMedians();
+  if (!more.length) return [outside];
+  const medians = [c.close, ...more];
+  if (inSeedRange(claimed, medians)) return [];
+  const seeds = `seeds ${CASUAL_SEED} to ${CASUAL_SEED + more.length}`;
+  return [`${outside} and beyond ${TOL.close} of its medians over ${seeds}: ${medians.map(m => m ?? '-').join(', ')}`];
 }
 
 function differs(what: string, got: number | null, claimed: number | null | undefined, tol: number): string[] {

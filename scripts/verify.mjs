@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { readData, shippedIds, checkLevel, claimOf, problems, TOL, BOOT, casualTol, CASUAL_RUNS, SITE_CASUAL_RUNS, CASUAL_SEED } from './checks.ts';
+import { readData, shippedIds, checkLevel, claimOf, problems, moreCloseMedians, TOL, BOOT, casualTol, CASUAL_RUNS, SITE_CASUAL_RUNS, CASUAL_SEED } from './checks.ts';
 
 const site = (process.argv[2] ?? 'https://hk-cloud9.fly.dev').replace(/\/+$/, '');
 const numbers = JSON.parse(fs.readFileSync(new URL('../numbers.json', import.meta.url), 'utf8'));
@@ -54,7 +54,7 @@ function report({ index, walk, levels }) {
     const c = checkLevel(L, walk);
     const claim = claimOf(L, index, numbers);
     console.log(line(cells(c, claim)));
-    for (const p of problems(c, claim)) found.push(`${id}: ${p}`);
+    for (const p of problems(c, claim, () => moreCloseMedians(L, walk))) found.push(`${id}: ${p}`);
   }
   console.log(`tolerances: route arrival ${(TOL.arrival * 1000).toFixed(0)} ms, ${casualRule()}, ${closeRule()}, two-arrow plans ${TOL.plans * 100}% of plans`);
   for (const p of found) console.log(`FAIL ${p}`);
