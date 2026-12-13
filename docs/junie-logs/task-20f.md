@@ -57,15 +57,15 @@ The command checked the data folder, found no installed dependencies, and showed
 | ${last ? '#include <tonemapping_fragment>\n        #include <colorspace_fragment>' : ''}
 | }`,
 The commit `9137222` was retrieved successfully, showing a README update on the film look and quality tiers and a reduced vignette strength in the shader (0.35 to 0.25).
-! Running: ls -d ~/work/personal/hackathons/entries/*/node_modules/three 2>/dev/null | head; ls -d ~/work/personal/hackathons/entries/*/node_modules/tsx ~/work/personal/hackathons/entries/*/node_modules/esbuild 2>/dev/null | head -4; node --version
-● ls -d ~/work/personal/hackathons/entries/*/node_modules/three 2>/dev/null | head; ls -d ~/work/personal/hackathons/entries/*/node_modules/tsx ~/work/personal/hackathons/entries/*/node_modules/esbuild 2>/dev/null | head -4; node --version
+! Running: ls -d <repo>/node_modules/three 2>/dev/null | head; ls -d <repo>/node_modules/tsx <repo>/node_modules/esbuild 2>/dev/null | head -4; node --version
+● ls -d <repo>/node_modules/three 2>/dev/null | head; ls -d <repo>/node_modules/tsx <repo>/node_modules/esbuild 2>/dev/null | head -4; node --version
 | ~/...
 | ...
 | ~/...
 | v22.23.4
-The command found installed `three`, `tsx`, and `esbuild` packages across several hackathon project directories and confirmed Node.js v22.23.4 is available.
-! Running: ls web/public/data | head; ls web/public/data/levels | head -3; cat ~/work/personal/hackathons/entries/itchio-migjam-45/node_modules/three/package.json | grep '"version"'; grep -n "walk.bin\|function loadWalk\|readWalk" -r web/src tests/*.ts | head
-● ls web/public/data | head; ls web/public/data/levels | head -3; cat ~/work/personal/hackathons/entries/itchio-migjam-45/node_modules/three/package.json | grep '"version"'; grep -n "walk.bin\|function loadWalk\|readWalk" -r web/src tests/*.ts | head
+The command found installed `three`, `tsx`, and `esbuild` packages across several local project directories and confirmed Node.js v22.23.4 is available.
+! Running: ls web/public/data | head; ls web/public/data/levels | head -3; cat <repo>/node_modules/three/package.json | grep '"version"'; grep -n "walk.bin\|function loadWalk\|readWalk" -r web/src tests/*.ts | head
+● ls web/public/data | head; ls web/public/data/levels | head -3; cat <repo>/node_modules/three/package.json | grep '"version"'; grep -n "walk.bin\|function loadWalk\|readWalk" -r web/src tests/*.ts | head
 | index.json
 | ...
 | tests/route.test.ts:77:    const walk = new Walk(new Uint8Array(fs.readFileSync(path.join(DATA, 'walk.bin'))));
@@ -74,8 +74,8 @@ The command ran successfully, listing the data directory's index, levels, and ma
 ● Edited files
 Created (temp file)
 A verification script file was created at the specified temporary path, containing 38 lines of TypeScript code.
-! Running: cd (temp file) && E=~/work/personal/hackathons/entries/itchio-migjam-45/node_modules; $E/.bin/esbuild cover.ts --bundle --platform=node --format=esm --alias:three=$E/three/build/three.module.js --outfile=cover.mjs --log-level=warning && node cover.mjs
-● cd (temp file) && E=~/work/personal/hackathons/entries/itchio-migjam-45/node_modules; $E/.bin/esbuild cover.ts --bundle --platform=node --format=esm --alias:three=$E/three/build/three.module.js --outfile=cover.mjs --log-level=warning && node cover.mjs
+! Running: cd (temp file) && E=<repo>/node_modules; $E/.bin/esbuild cover.ts --bundle --platform=node --format=esm --alias:three=$E/three/build/three.module.js --outfile=cover.mjs --log-level=warning && node cover.mjs
+● cd (temp file) && E=<repo>/node_modules; $E/.bin/esbuild cover.ts --bundle --platform=node --format=esm --alias:three=$E/three/build/three.module.js --outfile=cover.mjs --log-level=warning && node cover.mjs
 | {
 | ...
 | bareAt: []
@@ -130,7 +130,7 @@ for i in range(150):
 v=np.array(vals)
 print('floor cells',len(v)); 
 for q in [0,5,25,50,75,95,100]: print(q, np.percentile(v,q,axis=0))
-"; grep -n "ACESFilmicToneMapping( vec3" -A 22 ~/work/personal/hackathons/entries/itchio-migjam-45/node_modules/three/src/renderers/shaders/ShaderChunk/tonemapping_pars_fragment.glsl.js | head -30
+"; grep -n "ACESFilmicToneMapping( vec3" -A 22 <repo>/node_modules/three/src/renderers/shaders/ShaderChunk/tonemapping_pars_fragment.glsl.js | head -30
 ● cd (temp file) && python3 -c "
 from PIL import Image; import numpy as np
 im=np.asarray(Image.open('web/public/data/map.png').convert('RGB')).astype(float)
@@ -148,7 +148,7 @@ for i in range(150):
 v=np.array(vals)
 print('floor cells',len(v)); 
 for q in [0,5,25,50,75,95,100]: print(q, np.percentile(v,q,axis=0))
-"; grep -n "ACESFilmicToneMapping( vec3" -A 22 ~/work/personal/hackathons/entries/itchio-migjam-45/node_modules/three/src/renderers/shaders/ShaderChunk/tonemapping_pars_fragment.glsl.js | head -30
+"; grep -n "ACESFilmicToneMapping( vec3" -A 22 <repo>/node_modules/three/src/renderers/shaders/ShaderChunk/tonemapping_pars_fragment.glsl.js | head -30
 | (1500, 1500, 3)
 | ...
 | 67-	color = RRTAndODTFit( color );

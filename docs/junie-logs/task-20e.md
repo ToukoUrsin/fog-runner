@@ -875,8 +875,8 @@ The multi-edit tool added a new smoothed contour function and its supporting hel
 ● Edited files
 Created (temp file)
 A test script file was created at `(temp file)` with 43 lines that checks contour smoothing on synthetic, saddle, and real map data.
-! Running: cd (temp file) && cp ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t20/web/src/walls.ts . && sed "s#import { Pt, Loop } from '../web/src/walls';#import type { Pt, Loop } from './walls.ts';#" ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t20/tests/gaps.ts > gaps.ts && node ms.mts 2>&1 | grep -v Warning
-● cd (temp file) && cp ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t20/web/src/walls.ts . && sed "s#import { Pt, Loop } from '../web/src/walls';#import type { Pt, Loop } from './walls.ts';#" ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t20/tests/gaps.ts > gaps.ts && node ms.mts 2>&1 | grep -v Warning
+! Running: cd (temp file) && cp <repo>/web/src/walls.ts . && sed "s#import { Pt, Loop } from '../web/src/walls';#import type { Pt, Loop } from './walls.ts';#" <repo>/tests/gaps.ts > gaps.ts && node ms.mts 2>&1 | grep -v Warning
+● cd (temp file) && cp <repo>/web/src/walls.ts . && sed "s#import { Pt, Loop } from '../web/src/walls';#import type { Pt, Loop } from './walls.ts';#" <repo>/tests/gaps.ts > gaps.ts && node ms.mts 2>&1 | grep -v Warning
 | synthetic loops 3 pts 224 ms 4 wrong 0 worst 0.188 narrow 0 narrow0.7 0 []
 | saddle loops 2 pts 224 ms 1 wrong 0 worst 0.188 narrow 0 narrow0.7 0 []
 | real loops 64 pts 9384 ms 68 wrong 0 worst 0.188 narrow 0 narrow0.7 0 []
@@ -884,7 +884,7 @@ The verification script finished with exit code 0, reporting zero incorrect resu
 ● Edited files
 Updated web/src/slabgeo.ts
 The slab geometry file was edited with four changes: its wall-outline import and call were switched to a new smoothing function, and the bevel constants were adjusted.
-! Running: cd (temp file) && P=~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t20/web/src && python3 - "$P" <<'EOF'
+! Running: cd (temp file) && P=<repo>/web/src && python3 - "$P" <<'EOF'
 import sys,re
 s=open(sys.argv[1]+'/slabgeo.ts').read()
 s=s.replace("import { ShapeUtils, Vector2 } from 'three';","export const TOPS: any[] = [];")
@@ -916,10 +916,10 @@ const N = 12, m = new Uint8Array(N * N);
 for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) m[i * N + j] = i + j <= 14 ? 1 : 0;
 m[3 * N + 4] = 0; m[10 * N + 10] = 1;
 run(m, N, 'synthetic');
-run(new Uint8Array(readFileSync(process.env.HOME + '/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t20/web/public/data/walk.bin')), 150, 'real');
+run(new Uint8Array(readFileSync('<repo>/web/public/data/walk.bin')), 150, 'real');
 EOF
 node top.mts 2>&1 | grep -v -i warning
-● cd (temp file) && P=~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t20/web/src && python3 - "$P" <<'EOF'
+● cd (temp file) && P=<repo>/web/src && python3 - "$P" <<'EOF'
 import sys,re
 s=open(sys.argv[1]+'/slabgeo.ts').read()
 s=s.replace("import { ShapeUtils, Vector2 } from 'three';","export const TOPS: any[] = [];")
@@ -951,7 +951,7 @@ const N = 12, m = new Uint8Array(N * N);
 for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) m[i * N + j] = i + j <= 14 ? 1 : 0;
 m[3 * N + 4] = 0; m[10 * N + 10] = 1;
 run(m, N, 'synthetic');
-run(new Uint8Array(readFileSync(process.env.HOME + '/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t20/web/public/data/walk.bin')), 150, 'real');
+run(new Uint8Array(readFileSync('<repo>/web/public/data/walk.bin')), 150, 'real');
 EOF
 node top.mts 2>&1 | grep -v -i warning
 | synthetic tops 4 wrong 0 []
@@ -1039,7 +1039,7 @@ tests/slab.test.ts [77—82]
 tests/slab.test.ts [128—134]
 ...
 8 files more
-! Running: cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t20 && git add web/src/walls.ts web/src/slabgeo.ts tests/slab.test.ts && git commit -q -m "Slab stone as smooth blobs: marching-squares outline, rounded 25-unit bevel (Task 20)
+! Running: cd <repo> && git add web/src/walls.ts web/src/slabgeo.ts tests/slab.test.ts && git commit -q -m "Slab stone as smooth blobs: marching-squares outline, rounded 25-unit bevel (Task 20)
 
 The stone outline followed the 100-unit walk cells and read as voxel steps. walls.ts smoothContours
 now traces the walk mask at the 0.5 level over the cell centres (marching squares; at a saddle the
@@ -1050,7 +1050,7 @@ Checked on the shipped walk mask with a scratch script: worst outline point 0.19
 edge, every cell centre drawn as what it is, no opening narrower than one cell.
 New vitests: the outline within half a cell of the mask edge on the shipped level, and a 45 degree
 wall drawn as one straight edge." --trailer "Co-authored-by: Junie <junie@jetbrains.com>" && git log --oneline | head -1
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t20 && git add web/src/walls.ts web/src/slabgeo.ts tests/slab.test.ts && git commit -q -m "Slab stone as smooth blobs: marching-squares outline, rounded 25-unit bevel (Task 20)
+● cd <repo> && git add web/src/walls.ts web/src/slabgeo.ts tests/slab.test.ts && git commit -q -m "Slab stone as smooth blobs: marching-squares outline, rounded 25-unit bevel (Task 20)
 
 The stone outline followed the 100-unit walk cells and read as voxel steps. walls.ts smoothContours
 now traces the walk mask at the 0.5 level over the cell centres (marching squares; at a saddle the
@@ -1097,14 +1097,14 @@ web/src/main.ts [623—627]
 web/src/main.ts [920—924]
 ...
 2 files more
-! Running: ls -d ~/work/personal/hackathons/entries/*/node_modules/three 2>/dev/null | head -3; ls -d ~/.npm/_cacache 2>/dev/null; grep -n '"three"' package.json
-● ls -d ~/work/personal/hackathons/entries/*/node_modules/three 2>/dev/null | head -3; ls -d ~/.npm/_cacache 2>/dev/null; grep -n '"three"' package.json
+! Running: ls -d <repo>/node_modules/three 2>/dev/null | head -3; ls -d ~/.npm/_cacache 2>/dev/null; grep -n '"three"' package.json
+● ls -d <repo>/node_modules/three 2>/dev/null | head -3; ls -d ~/.npm/_cacache 2>/dev/null; grep -n '"three"' package.json
 | ~/...
 | ...
 | ~/...
 | 29:    "three": "^0.171.0"
-The command found three.js installed in three hackathon entry projects, confirmed an npm cache exists, and showed that package.json specifies three.js version ^0.171.0.
-! Running: cd (temp file) && mkdir -p node_modules && ln -sfn ~/... node_modules/three && grep '"version"' node_modules/three/package.json && R=~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t20/web/src && python3 - "$R" <<'EOF'
+The command found three.js installed in three local projects, confirmed an npm cache exists, and showed that package.json specifies three.js version ^0.171.0.
+! Running: cd (temp file) && mkdir -p node_modules && ln -sfn ~/... node_modules/three && grep '"version"' node_modules/three/package.json && R=<repo>/web/src && python3 - "$R" <<'EOF'
 import sys
 s=open(sys.argv[1]+'/slabgeo.ts').read()
 s=s.replace("import { smoothContours, Loop, Pt } from './walls';","import { smoothContours, type Loop, type Pt } from './walls.ts';")
@@ -1115,7 +1115,7 @@ EOF
 cat > cover.mts <<'EOF'
 import { boardGeometry, WALL_H } from './slabgeo.ts';
 import { readFileSync } from 'node:fs';
-const n = 150, m = new Uint8Array(readFileSync(process.env.HOME + '/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t20/web/public/data/walk.bin'));
+const n = 150, m = new Uint8Array(readFileSync('<repo>/web/public/data/walk.bin'));
 const g = boardGeometry(m, n);
 const P = (k: number) => [g.position[3 * k], g.position[3 * k + 1], g.position[3 * k + 2]];
 // raster: for each cell centre, is it under a top triangle (z = WALL_H, normal up)?
@@ -1143,7 +1143,7 @@ for (let k = 0; k < n * n; k++) {
 console.log('tris', (g.index.length - g.floorEnd) / 3, 'blocked uncovered', miss, 'open covered', over, 'facing down', down, JSON.stringify(ex));
 EOF
 node cover.mts 2>&1 | grep -vi warning
-● cd (temp file) && mkdir -p node_modules && ln -sfn ~/... node_modules/three && grep '"version"' node_modules/three/package.json && R=~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t20/web/src && python3 - "$R" <<'EOF'
+● cd (temp file) && mkdir -p node_modules && ln -sfn ~/... node_modules/three && grep '"version"' node_modules/three/package.json && R=<repo>/web/src && python3 - "$R" <<'EOF'
 import sys
 s=open(sys.argv[1]+'/slabgeo.ts').read()
 s=s.replace("import { smoothContours, Loop, Pt } from './walls';","import { smoothContours, type Loop, type Pt } from './walls.ts';")
@@ -1154,7 +1154,7 @@ EOF
 cat > cover.mts <<'EOF'
 import { boardGeometry, WALL_H } from './slabgeo.ts';
 import { readFileSync } from 'node:fs';
-const n = 150, m = new Uint8Array(readFileSync(process.env.HOME + '/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t20/web/public/data/walk.bin'));
+const n = 150, m = new Uint8Array(readFileSync('<repo>/web/public/data/walk.bin'));
 const g = boardGeometry(m, n);
 const P = (k: number) => [g.position[3 * k], g.position[3 * k + 1], g.position[3 * k + 2]];
 // raster: for each cell centre, is it under a top triangle (z = WALL_H, normal up)?
@@ -1196,8 +1196,8 @@ tests/engine.test.ts [149—153]
 tests/engine.test.ts [181—185]
 ...
 27 files more
-! Running: cd (temp file) && R=~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t20 && cp $R/web/src/walls.ts walls.ts && sed "s#from '../web/src/walls'#from './walls.ts'#" $R/tests/gaps.ts > gaps.ts && node ms.mts 2>&1 | grep -vi warning
-● cd (temp file) && R=~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t20 && cp $R/web/src/walls.ts walls.ts && sed "s#from '../web/src/walls'#from './walls.ts'#" $R/tests/gaps.ts > gaps.ts && node ms.mts 2>&1 | grep -vi warning
+! Running: cd (temp file) && R=<repo> && cp $R/web/src/walls.ts walls.ts && sed "s#from '../web/src/walls'#from './walls.ts'#" $R/tests/gaps.ts > gaps.ts && node ms.mts 2>&1 | grep -vi warning
+● cd (temp file) && R=<repo> && cp $R/web/src/walls.ts walls.ts && sed "s#from '../web/src/walls'#from './walls.ts'#" $R/tests/gaps.ts > gaps.ts && node ms.mts 2>&1 | grep -vi warning
 | file://(temp file)
 | ...
 | at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)
@@ -1234,7 +1234,7 @@ The diagnostic script ran successfully and reported 48 points in the filtered co
 ● Opened file
 tests/slab.test.ts [7 - 127]
 The test file was opened at line 17, showing its imports and the start of its test suite, with the rest of the file truncated.
-! Running: cd (temp file) && cp ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t20/web/src/walls.ts walls.ts && cat > syn.mts <<'EOF'
+! Running: cd (temp file) && cp <repo>/web/src/walls.ts walls.ts && cat > syn.mts <<'EOF'
 import { boardGeometry, WALL_H, BEVEL_H } from './slabgeo.ts';
 const N = 12, WC = 100, m = new Uint8Array(N * N);
 for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) m[i * N + j] = i + j <= 14 ? 1 : 0;
@@ -1268,7 +1268,7 @@ const sideZ = sideVerts.filter(k => ![0, WALL_H - BEVEL_H].includes(P(k)[2])).le
 console.log('cover bad', bad, 'bevel over open', bad2, 'faces', faces.filter(Boolean).length / faces.length, 'slivers', slivers, 'sideZ', sideZ);
 EOF
 node syn.mts 2>&1 | grep -vi warning
-● cd (temp file) && cp ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t20/web/src/walls.ts walls.ts && cat > syn.mts <<'EOF'
+● cd (temp file) && cp <repo>/web/src/walls.ts walls.ts && cat > syn.mts <<'EOF'
 import { boardGeometry, WALL_H, BEVEL_H } from './slabgeo.ts';
 const N = 12, WC = 100, m = new Uint8Array(N * N);
 for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) m[i * N + j] = i + j <= 14 ? 1 : 0;
@@ -1312,7 +1312,7 @@ m[3 * N + 4] = 0; m[10 * N + 10] = 1;
 const area = (l: number[][]) => l.reduce((s, p, i) => { const q = l[(i + 1) % l.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0) / 2;
 for (const f of [wallContours, smoothContours]) console.log(f.name, f(m, N).map(l => [l.length, area(l).toFixed(2), JSON.stringify(l[0])]));
 EOF
-node dbg.mts 2>&1 | grep -vi warning; grep -n "function nesting" -A25 ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t20/web/src/slabgeo.ts | head -50
+node dbg.mts 2>&1 | grep -vi warning; grep -n "function nesting" -A25 <repo>/web/src/slabgeo.ts | head -50
 ● cd (temp file) && cat > dbg.mts <<'EOF'
 import { smoothContours, wallContours } from './walls.ts';
 const N = 12, m = new Uint8Array(N * N);
@@ -1321,7 +1321,7 @@ m[3 * N + 4] = 0; m[10 * N + 10] = 1;
 const area = (l: number[][]) => l.reduce((s, p, i) => { const q = l[(i + 1) % l.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0) / 2;
 for (const f of [wallContours, smoothContours]) console.log(f.name, f(m, N).map(l => [l.length, area(l).toFixed(2), JSON.stringify(l[0])]));
 EOF
-node dbg.mts 2>&1 | grep -vi warning; grep -n "function nesting" -A25 ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t20/web/src/slabgeo.ts | head -50
+node dbg.mts 2>&1 | grep -vi warning; grep -n "function nesting" -A25 <repo>/web/src/slabgeo.ts | head -50
 | wallContours [
 | ...
 | 94-  const all = [contour, ...hs].flat();
@@ -1407,7 +1407,7 @@ tests/walls.test.ts [143—147]
 ● Opened file
 web/src/walls.ts
 The file walls.ts was opened at line 1, showing 122 lines with a header comment describing how the wall outlines are smoothed for drawing.
-! Running: cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t20 && git status --short && git add web/src/walls.ts web/src/slabgeo.ts tests/slab.test.ts && git commit -q -m "Slab view: smooth rounded stone outlines instead of cell staircases
+! Running: cd <repo> && git status --short && git add web/src/walls.ts web/src/slabgeo.ts tests/slab.test.ts && git commit -q -m "Slab view: smooth rounded stone outlines instead of cell staircases
 
 The stone outline is now marching squares on the walk mask at the 0.5 level (cell centres, outside the mask blocked;
 at a saddle the two blocked cells are joined, as in the 2D outline), then 2 Chaikin passes (walls.ts smoothContours).
@@ -1419,7 +1419,7 @@ to twice the bevel (miter), which reached the old rim at -0.5 and broke the tria
 
 Tests: the shipped walk mask's drawn outline stays within half a cell of the mask edge (points and the middles
 between them; measured 0.19 on the shipped mask), and the 45 degree test wall is drawn as one straight line." --trailer "Co-authored-by: Junie <junie@jetbrains.com>" && git log --oneline -1
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t20 && git status --short && git add web/src/walls.ts web/src/slabgeo.ts tests/slab.test.ts && git commit -q -m "Slab view: smooth rounded stone outlines instead of cell staircases
+● cd <repo> && git status --short && git add web/src/walls.ts web/src/slabgeo.ts tests/slab.test.ts && git commit -q -m "Slab view: smooth rounded stone outlines instead of cell staircases
 
 The stone outline is now marching squares on the walk mask at the 0.5 level (cell centres, outside the mask blocked;
 at a saddle the two blocked cells are joined, as in the 2D outline), then 2 Chaikin passes (walls.ts smoothContours).

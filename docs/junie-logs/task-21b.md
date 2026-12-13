@@ -110,7 +110,7 @@ A simulation script file was created at a temporary path to run a level-navigati
 | nosight [ -1, -1 ] 10 path 1035 maxStill 0 outcome null end 5385 12000
 | nosight [ -1, -1 ] 30 path 1035 maxStill 0 outcome null end 5385 12000
 The script ran successfully, and sight on and off produced identical results. Every run showed path 1035 and outcome null, with end positions varying by hold direction and duration.
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && ls pipeline/tests && sed -n 1,60p pipeline/tests/test_move.py && grep -n "describe\|^import\|^function\|^const" tests/engine.test.ts | head -60
+● cd <repo> && ls pipeline/tests && sed -n 1,60p pipeline/tests/test_move.py && grep -n "describe\|^import\|^function\|^const" tests/engine.test.ts | head -60
 | conftest.py
 | ...
 | 310:describe('scoring', () => {
@@ -128,13 +128,13 @@ The multi-edit to the engine file was applied successfully, adding a new helper 
 ● Edited files
 Created (temp file)
 A test script file was created at a temporary path to simulate a run through a walled room and log position values over 60 steps.
-● cd (temp file) && node --experimental-strip-types --no-warnings synth.mts && git -C ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 stash -q && node --experimental-strip-types --no-warnings synth.mts; git -C ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 stash pop -q && git -C ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 status --short
+● cd (temp file) && node --experimental-strip-types --no-warnings synth.mts && git -C <repo> stash -q && node --experimental-strip-types --no-warnings synth.mts; git -C <repo> stash pop -q && git -C <repo> status --short
 | file://(temp file)
 | ...
 | Node.js v22.23.4
 | No stash entries found.
 The synth script failed with a SyntaxError because the engine module does not export `LevelData`, and the follow-up `git stash pop` found no stash entries.
-● cd (temp file) && git -C ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 status --short && git -C ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 show HEAD:web/src/engine.ts > engine_old.ts && sed -i 's/, LevelData }/ }/; s/as unknown as LevelData/as any/' synth.mts && node --experimental-strip-types --no-warnings synth.mts && sed 's#web/src/engine.ts#XX#; s#XX#./engine_old.ts#' synth.mts > synth_old.mts && node --experimental-strip-types --no-warnings synth_old.mts
+● cd (temp file) && git -C <repo> status --short && git -C <repo> show HEAD:web/src/engine.ts > engine_old.ts && sed -i 's/, LevelData }/ }/; s/as unknown as LevelData/as any/' synth.mts && node --experimental-strip-types --no-warnings synth.mts && sed 's#web/src/engine.ts#XX#; s#XX#./engine_old.ts#' synth.mts > synth_old.mts && node --experimental-strip-types --no-warnings synth_old.mts
 | M web/src/engine.ts
 | ...
 | 0:5305.00,6093.50 1:5305.00,6082.00 2:5305.00,6070.50 10:5305.00,5978.50 20:5305.00,5863.50 30:5305.00,5748.50 40:5305.00,5633.50 50:5305.00,5518.50
@@ -143,13 +143,13 @@ The command completed successfully, showing one modified file, and two synthesis
 ● Found "^#+ .*Task 2[01]" in docs/junie-tasks.md
 docs/junie-tasks.md [163—167]
 docs/junie-tasks.md [173—177]
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && sed -n '175,$p' docs/junie-tasks.md | fold -w 400 -s && git log --oneline | head -5
+● cd <repo> && sed -n '175,$p' docs/junie-tasks.md | fold -w 400 -s && git log --oneline | head -5
 | ## Task 21: a stranger sees the danger before it catches them
 | ...
 | 9f91ff8 README, AI showcase, Junie log and run length after Task 19
 | 41dcb20 Merge Task 19 (Junie): a quick first level, near misses, a closer first 3 seconds
 The command completed successfully, showing the Task 21 requirements and the five most recent commits.
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && cat web/src/route.ts | head -60 && grep -n "def move\|def turns\|def slide\|def _turn\|near\b\|def around\|def replay\|AROUND\|def open_floor" pipeline/lib.py | head -40
+● cd <repo> && cat web/src/route.ts | head -60 && grep -n "def move\|def turns\|def slide\|def _turn\|near\b\|def around\|def replay\|AROUND\|def open_floor" pipeline/lib.py | head -40
 | // The route that existed: every level ships because the level search (pipeline/lib.py oracle) found an unseen way
 | ...
 | 351:                cost[~walkable(near)] += 1e7
@@ -202,7 +202,7 @@ The test file was opened and shows a header describing tests that replay winning
 ● Edited files
 Updated tests/engine.test.ts
 The test file was edited to add a new "diagonals slide" test block placed above the existing walking-distance tests.
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && sed -n '1,60p' pipeline/tests/test_move.py
+● cd <repo> && sed -n '1,60p' pipeline/tests/test_move.py
 | """The wall rule the bots move by (lib.move) on tiny made-up rooms: a single arrow slides along a 45-degree wall,
 | ...
 | """The room with walk cells i0..i1 x j0..j1 (inclusive) blocked."""
@@ -211,20 +211,20 @@ The test file for the wall-movement rule was viewed, showing a docstring that de
 ● Edited files
 Updated pipeline/tests/test_move.py
 A new test function, `test_a_diagonal_onto_a_narrow_block_goes_over_its_short_end`, was added to the test file `pipeline/tests/test_move.py` after the existing `blob` helper.
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && git add web/src/engine.ts pipeline/lib.py tests/engine.test.ts pipeline/tests/test_move.py && git status --short && git commit -q -m "Task 21.4: a diagonal held into a small block slides by the axis part that gains more along it" -m "engine.ts slide() and pipeline/lib.py slide_one() (same rule, parity kept): a blocked diagonal tries its two axis parts, the one that gains more along the held diagonal within AROUND steps first (partsByGain/gain); a tie keeps the old turn order.
+● cd <repo> && git add web/src/engine.ts pipeline/lib.py tests/engine.test.ts pipeline/tests/test_move.py && git status --short && git commit -q -m "Task 21.4: a diagonal held into a small block slides by the axis part that gains more along it" -m "engine.ts slide() and pipeline/lib.py slide_one() (same rule, parity kept): a blocked diagonal tries its two axis parts, the one that gains more along the held diagonal within AROUND steps first (partsByGain/gain); a tie keeps the old turn order.
 Decision: the reported wedge (Thanatos 26:04, Down+Left from the start) does not reproduce with the current engine and data: both the old and the new rule move 1035 units in 3 s there, and none of 1567 nearby start points wedges. The vitest for the reported case is kept as a guard; the new synthetic case (a block 2 cells wide, diagonal onto its corner) is what tells the rules apart. All 129 shipped oracle routes replay identically, so level files need no rebuild." --trailer "Co-authored-by: Junie <junie@jetbrains.com>" && git log --oneline | head -1
 | M  pipeline/lib.py
 | ...
 | M  web/src/engine.ts
 | ddf4d34 Task 21.4: a diagonal held into a small block slides by the axis part that gains more along it
 The commit ddf4d34 was created with four staged files, and its message records that the reported wedge did not reproduce under either the old or new sliding rule.
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && grep -n "^def \|^[A-Z_]* = " pipeline/lib.py | head -60 && grep -n "def \|arrival\|casual\|index" pipeline/publish.py | head -60
+● cd <repo> && grep -n "^def \|^[A-Z_]* = " pipeline/lib.py | head -60 && grep -n "def \|arrival\|casual\|index" pipeline/publish.py | head -60
 | 6:SPEED = 345.0      # the light's speed, map units per second (a champion's base move speed)
 | ...
 | 114:    if '--index' in args:
 | 115:        refresh_index(web)
 The command ran successfully and listed the constants and function definitions in the pipeline library and the publish script, with part of the output truncated.
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && sed -n 1,120p pipeline/publish.py && sed -n 267,330p pipeline/lib.py && sed -n 440,468p pipeline/lib.py
+● cd <repo> && sed -n 1,120p pipeline/publish.py && sed -n 267,330p pipeline/lib.py && sed -n 440,468p pipeline/lib.py
 | """Turns pipeline outputs into the game's data folder: map art from footprints, walk mask, chosen levels, index.json.
 | ...
 | h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
@@ -236,7 +236,7 @@ The publish.py file was opened at line 36, showing its header, usage instruction
 ● Opened file
 pipeline/lib.py [257 - 377]
 The file view opened at line 267 of the pipeline library, showing a section of helper functions for checking walkable floor space, with the remaining content truncated.
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && sed -n 440,460p pipeline/lib.py && python3 -c "
+● cd <repo> && sed -n 440,460p pipeline/lib.py && python3 -c "
 import json;L=json.load(open('web/public/data/levels/2825047-g5-2604-thanatos-pit.json'))
 print(list(L.keys()));print(L['players'][0].keys(), L['players'][0]['team'], L['players'][0]['samples'][:2], L['players'][0]['alive'][:3]);print(L['towers'][:2]);print(L['stats'].keys(), L['stats']['oracle'])"
 | return dict(n=len(S), winnable=wins, share=wins / max(1, len(S)), arrival=float(np.median(arr)) if arr else None, path=path, step_frames=7)
@@ -244,7 +244,7 @@ print(list(L.keys()));print(L['players'][0].keys(), L['players'][0]['team'], L['
 | [{'x': 1512, 'y': 6699, 'team': 'enemy', 'falls': None}, {'x': 1169, 'y': 4287, 'team': 'enemy', 'falls': None}]
 | dict_keys(['casual', 'sharp', 'random', 'oracle', 'oracle_jitter']) {'exact_start': True, 'arrival_s': 8.8}
 The command printed a segment of the replay helper functions and inspected the structure of a level data file, which contains keys for players, towers, stats, and an oracle entry with an arrival time of 8.8 seconds.
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && python3 (temp file) && sed -n 1,80p web/src/daily.ts
+● cd <repo> && python3 (temp file) && sed -n 1,80p web/src/daily.ts
 | (True, 301, '2885340-g1-3654-apa-pit', 1, 12.767, 0.613)
 | ...
 | return out;
@@ -253,7 +253,7 @@ The command ran successfully (exit code 0) and printed a list of results, though
 ● Edited files
 Updated pipeline/publish.py
 The publish.py file was edited to add a route_min_gap helper and an alive_at helper, and the index-data function now includes a route_min_gap_8s value.
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21/pipeline && python3 -c "
+● cd <repo>/pipeline && python3 -c "
 import json, publish
 for i in ['2885340-g1-3654-apa-pit','2796222-g5-3941-thanatos-home','2825047-g5-2554-blaber-home','2964593-g1-3605-vulcan-home']:
     print(i, publish.route_min_gap(json.load(open('../web/public/data/levels/%s.json'%i))))
@@ -271,7 +271,7 @@ docs/junie-tasks.md [158—162]
 docs/junie-tasks.md [176—180]
 ...
 9 files more
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && cat tests/daily.test.ts && sed -n 160,180p web/src/main.ts && sed -n 1,12p web/src/main.ts
+● cd <repo> && cat tests/daily.test.ts && sed -n 160,180p web/src/main.ts && sed -n 1,12p web/src/main.ts
 | // The daily pick (web/src/daily.ts): level 1 is always a quick level, never the same two days running; level 2 is
 | ...
 | import { Bump, nextBump } from './bump';
@@ -293,7 +293,7 @@ The test file for the publish module's tier rules and featured pick was opened, 
 ● Edited files
 Updated pipeline/tests/test_publish.py
 The test file was edited to add a new `route_min_gap_8s` field to an index assertion and to add tests for the route's minimum gap calculation.
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && git add pipeline/publish.py pipeline/tests/test_publish.py web/src/daily.ts tests/daily.test.ts && git status --short && git commit -q -m "Task 21.2: level 1 has a near miss by design (route_min_gap_8s, limit 600)" -m "pipeline/publish.py daily_fields() adds route_min_gap_8s to index.json: the smallest gap between the proven route (oracle_path replayed as path_arrival replays it) and any living enemy's or standing enemy tower's sight edge in the route's first 8 s. daily.ts: the first level is drawn from quick rookie levels with route_min_gap_8s <= NEAR_GAP (isOpener), falling back to quick, then rookie, then all.
+● cd <repo> && git add pipeline/publish.py pipeline/tests/test_publish.py web/src/daily.ts tests/daily.test.ts && git status --short && git commit -q -m "Task 21.2: level 1 has a near miss by design (route_min_gap_8s, limit 600)" -m "pipeline/publish.py daily_fields() adds route_min_gap_8s to index.json: the smallest gap between the proven route (oracle_path replayed as path_arrival replays it) and any living enemy's or standing enemy tower's sight edge in the route's first 8 s. daily.ts: the first level is drawn from quick rookie levels with route_min_gap_8s <= NEAR_GAP (isOpener), falling back to quick, then rookie, then all.
 Decision: NEAR_GAP is 600, not 400. On today's data only 2 quick rookie levels have a gap of 400 or less (301, 340) and 3 have 600 or less (301, 340, 434), so fewer than 8 qualify at either limit; per the task, 600 is used. Rotation still never repeats a level two days running.
 Regenerate the index (web/public/data is not in git): cd pipeline && python3 publish.py --index ../web/public/data" --trailer "Co-authored-by: Junie <junie@jetbrains.com>" && git log --oneline | head -1
 | M  pipeline/publish.py
@@ -320,7 +320,7 @@ web/src/main.ts [370 - 490]
 The file `web/src/main.ts` was opened at line 380, showing a section that handles the initials screen and score submission.
 ● Found "^#+ .*Task 2[12]" in docs/junie-tasks.md
 docs/junie-tasks.md [173—177]
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && sed -n '175,200p' docs/junie-tasks.md | fold -w 220 && git status --short && git log --oneline | head -5
+● cd <repo> && sed -n '175,200p' docs/junie-tasks.md | fold -w 220 && git status --short && git log --oneline | head -5
 | ## Task 21: a stranger sees the danger before it catches them
 | ...
 | 1e50a67 README: server test count
@@ -361,7 +361,7 @@ The audio module now has a tick sound that plays every 0.3 seconds while a sight
 ● Edited files
 Updated web/src/main.ts
 The edit to web/src/main.ts was applied, wiring a per-frame danger warning into the update and draw logic across six replacements.
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && sed -i '2s/Project, EdgeArrow, drawMap/Project, EdgeArrow, Warning, drawMap/' web/src/main.ts && sed -n '2p' web/src/main.ts | cut -c1-120
+● cd <repo> && sed -i '2s/Project, EdgeArrow, drawMap/Project, EdgeArrow, Warning, drawMap/' web/src/main.ts && sed -n '2p' web/src/main.ts | cut -c1-120
 | import { W, H, COL, FONT, Cam, Box, Project, EdgeArrow, Warning, drawMap, drawWorld, drawBump, drawClose, drawSlabOverla
 The import line in the web project's main file was updated to include `Warning`, and the command completed successfully.
 ● Opened file
@@ -373,7 +373,7 @@ A new test file with danger() and alertLevel() test cases was created, covering 
 ● Edited files
 Updated tests/danger.test.ts
 The test for moving-enemy timing was updated to expect the light to be reached at the 16th frame, with the edge starting 310 units away instead of 300.
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && git add web/src/engine.ts web/src/render.ts web/src/audio.ts web/src/main.ts tests/danger.test.ts && git commit -q -m "Task 21.1: a warning you can read before a sight edge reaches you" -m "engine.ts danger(level, t, x, y): per live enemy and standing enemy tower, the gap to its sight edge now and the time until its sight reaches the light within 1.0 s along its recorded path (light standing still), plus where its circle will be in 1.0 s. alertLevel(): 1 when an edge is within 250 units or reaches within 1.0 s, 2 under 100 units.
+● cd <repo> && git add web/src/engine.ts web/src/render.ts web/src/audio.ts web/src/main.ts tests/danger.test.ts && git commit -q -m "Task 21.1: a warning you can read before a sight edge reaches you" -m "engine.ts danger(level, t, x, y): per live enemy and standing enemy tower, the gap to its sight edge now and the time until its sight reaches the light within 1.0 s along its recorded path (light standing still), plus where its circle will be in 1.0 s. alertLevel(): 1 when an edge is within 250 units or reaches within 1.0 s, 2 under 100 units.
 Both views (flat drawWorld and slab overlay) draw a thin pulsing amber ring where each warning sight circle will be in 1.0 s (faster pulse at level 2) and turn the runner's halo amber; audio.ts sfx.tick() plays a soft tick every 0.3 s at level 2. Display and sound only: rules and scores unchanged.
 Decision: towers warn like enemies (they end the run the same way); their ring stays where they stand." --trailer "Co-authored-by: Junie <junie@jetbrains.com>" && git log --oneline | head -1
 | 53d8d1d Task 21.1: a warning you can read before a sight edge reaches you
@@ -387,7 +387,7 @@ The file opened at line 150 showed code for the leaderboard and input handling, 
 ● Opened file
 web/src/main.ts [250 - 370]
 The file was opened at line 260, showing a portion of the file's contents around that line with the rest of the file truncated.
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && cat web/src/session.ts && ls tests/e2e && grep -n "INTRO_S\|GO IN\|intro\|__fog" tests/e2e/*.ts | head -80
+● cd <repo> && cat web/src/session.ts && ls tests/e2e && grep -n "INTRO_S\|GO IN\|intro\|__fog" tests/e2e/*.ts | head -80
 | // How long a booth session takes, screen by screen. main.ts runs the screens with these times; scripts/runlength.mjs
 | ...
 | tests/e2e/booth.spec.ts:528:    await page.waitForFunction(() => (window as any).__fog.state().state === 'board', null, { timeout: 2000 });
@@ -396,13 +396,13 @@ The command read the booth session timing file and searched the end-to-end test 
 ● Found "^#+ .*(Task 2[01]|21\.)" in docs/junie-tasks.md
 docs/junie-tasks.md [163—167]
 docs/junie-tasks.md [173—177]
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && sed -n '175,200p' docs/junie-tasks.md | fold -w 200 && git status --short
+● cd <repo> && sed -n '175,200p' docs/junie-tasks.md | fold -w 200 && git status --short
 | ## Task 21: a stranger sees the danger before it catches them
 | ...
 | it when /data/index.json is missing, and the README's quick start says so. Test that the game boots on the sample level with no data folder.
 | Keep movement, sight rules, level routes and scoring as they are, except the diagonal slide in item 4.
 Task 21's seven-item list was printed and the working tree showed no changes.
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && git log --format='%h %s' | head -8 && git check-ignore -v web/public/data pipeline/out
+● cd <repo> && git log --format='%h %s' | head -8 && git check-ignore -v web/public/data pipeline/out
 | 53d8d1d Task 21.1: a warning you can read before a sight edge reaches you
 | ...
 | .gitignore:11:web/public/data	web/public/data
@@ -422,7 +422,7 @@ tests/e2e/booth.spec.ts [812—816]
 ● Opened file
 web/src/main.ts [580 - 700]
 The file was opened at line 590, showing a section of the web entry's main script, with a large middle portion truncated.
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && cat tests/session.test.ts && grep -n "held(\|__fog\b\|state: state\|function resultPress" -A0 web/src/main.ts && grep -n "state()" web/src/main.ts
+● cd <repo> && cat tests/session.test.ts && grep -n "held(\|__fog\b\|state: state\|function resultPress" -A0 web/src/main.ts && grep -n "state()" web/src/main.ts
 | // A whole booth session's length: each level's play time from the engine plus the game's own screen times
 | ...
 | --
@@ -443,7 +443,7 @@ The test file was updated with multiple edits to the session timing tests, and t
 ● Edited files
 Updated web/src/main.ts
 The multi-edit to the main game file applied all of its intro, initials, and input-handling changes, and the file was updated successfully.
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && sed -i "s/initials: initials.join(''), hint: initialsHint() }),/initials: initials.join(''), hint: initialsHint(), counting: countFrom !== null, stale: [...stale] }),/" web/src/main.ts && grep -c "counting: countFrom" web/src/main.ts && sed -n '1,40p;95,135p' tests/e2e/booth.spec.ts
+● cd <repo> && sed -i "s/initials: initials.join(''), hint: initialsHint() }),/initials: initials.join(''), hint: initialsHint(), counting: countFrom !== null, stale: [...stale] }),/" web/src/main.ts && grep -c "counting: countFrom" web/src/main.ts && sed -n '1,40p;95,135p' tests/e2e/booth.spec.ts
 | 1
 | ...
 | await waitState(page, 'initials', 5000);
@@ -460,7 +460,7 @@ docs/ci-full.txt [120—124]
 docs/ci-full.txt [176—180]
 ...
 43 files more
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && sed -n '118,126p;174,182p' docs/ci-full.txt | cut -c1-300 && sed -n '1,12p' playwright.config.ts && cat ci.sh | head -40
+● cd <repo> && sed -n '118,126p;174,182p' docs/ci-full.txt | cut -c1-300 && sed -n '1,12p' playwright.config.ts && cat ci.sh | head -40
 | ✓   5 [flat] › tests/e2e/offline.spec.ts:34:1 › with the worker active and the network gone, /?view=flat and /?x=1 load from the cached game page (1.2s)
 | ...
 | fi
@@ -477,7 +477,7 @@ tests/e2e/booth.spec.ts [47—51]
 tests/e2e/booth.spec.ts [62—76]
 ...
 28 files more
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && sed -n '10,35p' tests/e2e/board.spec.ts && sed -n '286,320p;352,420p;425,465p;610,630p;675,690p;700,715p;745,795p' tests/e2e/booth.spec.ts
+● cd <repo> && sed -n '10,35p' tests/e2e/board.spec.ts && sed -n '286,320p;352,420p;425,465p;610,630p;675,690p;700,715p;745,795p' tests/e2e/booth.spec.ts
 | async function waitState(page: Page, s: string, ms = 120000) {
 | ...
 | test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
@@ -509,7 +509,7 @@ tests/e2e/booth.spec.ts [157—167]
 ● Edited files
 Updated web/src/main.ts
 A comment explaining the `counting` and `stale` fields was added above the test-hook `state()` function in the web main file.
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && git status --short && git log --oneline -8 && grep -n '^## Task 2[01]' docs/junie-tasks.md
+● cd <repo> && git status --short && git log --oneline -8 && grep -n '^## Task 2[01]' docs/junie-tasks.md
 | M tests/e2e/board.spec.ts
 | ...
 | 165:## Task 20: the game looks like its film
@@ -518,7 +518,7 @@ The repository has five modified files, and the recent commits show Tasks 21.1, 
 ● Opened file
 docs/junie-tasks.md
 The tasks document was opened at line 175 and has 185 lines in total.
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && git add tests/e2e/board.spec.ts tests/e2e/booth.spec.ts tests/session.test.ts web/src/main.ts web/src/session.ts && git commit -q -m "Task 21.3 + 21.6: no input bleed between screens; the soak plays 20 sessions
+● cd <repo> && git add tests/e2e/board.spec.ts tests/e2e/booth.spec.ts tests/session.test.ts web/src/main.ts web/src/session.ts && git commit -q -m "Task 21.3 + 21.6: no input bleed between screens; the soak plays 20 sessions
 
 - After a result, the next level's intro waits for a press (or starts its countdown by itself after 6 s); no press
   cuts that countdown short, and the clock starts when it ends. Level 1's intro keeps its skippable countdown
@@ -531,7 +531,7 @@ The tasks document was opened at line 175 and has 185 lines in total.
 | a9fe028 Task 21.3 + 21.6: no input bleed between screens; the soak plays 20 sessions
 | 0 129
 The git commit a9fe028 was created with the message about no input bleed between screens and running 20 soak sessions, and the index check reported 0 of 129 levels containing the `route_min_gap_8s` marker.
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && timeout 300 python3 (temp file) 2>&1 | tail -25
+● cd <repo> && timeout 300 python3 (temp file) 2>&1 | tail -25
 | (False, 152, '3000378-g3-3654-blaber-home', 1, 19.467, 0.748)
 | ...
 | (False, 9421, '2964593-g1-3001-loki-pit', 1, 31.1, 0.72)
@@ -557,7 +557,7 @@ The test file was edited to change one test's expected timing, and a new test wa
 ● Edited files
 Updated tests/lesson.test.ts
 The test file's clock-repetition check was rewritten to assert that the set of clock times equals the list length, so no clock appears twice.
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && sed -i 's/ before crossing`;/ first`;/' web/src/lesson.ts && sed -i 's/at 28:40 before crossing\./at 28:40 first./; s|// a 1 s wait at the start (30 still frames), then on: the route waited before crossing|// a 1 s wait at the start (30 still frames), then on: the route waited first|' tests/lesson.test.ts && git diff --stat && grep -n 'first' web/src/lesson.ts tests/lesson.test.ts | head
+● cd <repo> && sed -i 's/ before crossing`;/ first`;/' web/src/lesson.ts && sed -i 's/at 28:40 before crossing\./at 28:40 first./; s|// a 1 s wait at the start (30 still frames), then on: the route waited before crossing|// a 1 s wait at the start (30 still frames), then on: the route waited first|' tests/lesson.test.ts && git diff --stat && grep -n 'first' web/src/lesson.ts tests/lesson.test.ts | head
 | tests/lesson.test.ts | 20 ++++++++++++++++++--
 | ...
 | tests/lesson.test.ts:56:    // a 1 s wait at the start (30 still frames), then on: the route waited first
@@ -566,7 +566,7 @@ The wait line was shortened by replacing "before crossing" with "first" in both 
 ● Edited files
 Updated web/src/daily.ts
 The comment in web/src/daily.ts was updated to state that 2 shipped quick rookie levels meet the 400 threshold and 3 meet 600, so the near-miss gap was set to 600.
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && git add web/src/lesson.ts tests/lesson.test.ts web/src/daily.ts && git commit -q -m "Task 21.5: the lesson never says the same time twice
+● cd <repo> && git add web/src/lesson.ts tests/lesson.test.ts web/src/daily.ts && git commit -q -m "Task 21.5: the lesson never says the same time twice
 
 When the route reached the place in the same second as the catch, the line read 'covered ... at 28:51; the route got
 there by 28:51'. It now tells what the route did instead: its longest wait (0.5 s or more), e.g. 'the route waited
@@ -587,13 +587,13 @@ web/src/main.ts [87—91]
 web/src/main.ts [95—99]
 ...
 12 files more
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && sed -n '44,58p' web/src/daily.ts && grep -n -E 'function pickLevels|function newSession|LEVELS_PER_RUN' web/src/main.ts && grep -n -E 'export function setMap|export function drawMap|mapImg' web/src/render.ts | head && grep -n -E "data|index\.json|levels/" server/server.mjs | head -30 && cat .gitignore && wc -c web/public/data/walk.bin && file web/public/data/map.png
+● cd <repo> && sed -n '44,58p' web/src/daily.ts && grep -n -E 'function pickLevels|function newSession|LEVELS_PER_RUN' web/src/main.ts && grep -n -E 'export function setMap|export function drawMap|mapImg' web/src/render.ts | head && grep -n -E "data|index\.json|levels/" server/server.mjs | head -30 && cat .gitignore && wc -c web/public/data/walk.bin && file web/public/data/map.png
 | }
 | ...
 | 22500 web/public/data/walk.bin
 | web/public/data/map.png: PNG image data, 1500 x 1500, 8-bit/color RGB, non-interlaced
 The command ran successfully and showed the level-selection logic, the locations of related functions and data references, the ignore rules, and the sizes and format of the data files.
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && node --version && grep -n -A22 'export interface LevelData' web/src/engine.ts && python3 -c "
+● cd <repo> && node --version && grep -n -A22 'export interface LevelData' web/src/engine.ts && python3 -c "
 import json;L=json.load(open('web/public/data/levels/2825047-g5-2604-thanatos-pit.json'))
 for k,v in L.items():
   s=json.dumps(v); print(k, s[:160])
@@ -622,7 +622,7 @@ web/src/engine.ts [8—12]
 ● Edited files
 Created scripts/sample.mjs
 A sample level generator script, scripts/sample.mjs, was created with 109 lines, but the file was not run, so no output files have been produced.
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && node scripts/sample.mjs 2>&1 | tail -5 && ls -la web/public/sample web/public/sample/levels && file web/public/sample/map.png
+● cd <repo> && node scripts/sample.mjs 2>&1 | tail -5 && ls -la web/public/sample web/public/sample/levels && file web/public/sample/map.png
 | code: 'ERR_MODULE_NOT_FOUND',
 | ...
 | ls: cannot access 'web/public/sample': No such file or directory
@@ -642,13 +642,13 @@ docs/junie-tasks.md [125—129]
 ● Opened file
 docs/junie-tasks.md
 The file was opened at the requested line, but the middle of its content was truncated in the output.
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && node scripts/sample.mjs 2>&1 | tail -5; ls -la web/public/sample web/public/sample/levels 2>&1; file web/public/sample/map.png 2>&1
+● cd <repo> && node scripts/sample.mjs 2>&1 | tail -5; ls -la web/public/sample web/public/sample/levels 2>&1; file web/public/sample/map.png 2>&1
 | at ModuleJob.run (node:internal/modules/esm/module_job:343:25)
 | ...
 | ls: cannot access 'web/public/sample/levels': No such file or directory
 | web/public/sample/map.png: cannot open `web/public/sample/map.png' (No such file or directory)
 The sample script ran with an error stack trace and exited with code 0, and the expected sample directory and map file were not found.
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && node scripts/sample.mjs 2>&1 | head -12; head -3 scripts/stuck.mjs; grep -n "^import" scripts/stuck.mjs scripts/runlength.mjs
+● cd <repo> && node scripts/sample.mjs 2>&1 | head -12; head -3 scripts/stuck.mjs; grep -n "^import" scripts/stuck.mjs scripts/runlength.mjs
 | file://scripts/sample.mjs:66
 | ...
 | scripts/runlength.mjs:10:import { sessionSeconds } from '../web/src/session.ts';
@@ -657,7 +657,7 @@ Running the sample script failed because the route was caught by Cedar before re
 ● Edited files
 Updated scripts/sample.mjs
 The multi-edit to the sample script was applied, with four changes to the blocks, route, and scenario setup, and the file now has 112 lines.
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && node scripts/sample.mjs 2>&1 | head -6; ls -la web/public/sample web/public/sample/levels 2>&1; file web/public/sample/map.png 2>&1; git status --short
+● cd <repo> && node scripts/sample.mjs 2>&1 | head -6; ls -la web/public/sample web/public/sample/levels 2>&1; file web/public/sample/map.png 2>&1; git status --short
 | sample level: route 76 moves, arrives in 17.60 s (528 frames, cell 100)
 | ...
 | ?? scripts/sample.mjs
@@ -683,7 +683,7 @@ web/sw.js [10—14]
 ● Edited files
 Updated web/src/main.ts
 The multi-edit to the web main file was applied successfully, adding a fallback so the app loads a clearly marked sample level when the real match data is absent.
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && sed -i "s/id: ID, series: 'sample', game: 1, event: 'Sample level', stage: 'Sample', date: 'not real match data',/id: ID, series: 'sample', game: 1, event: TITLE, stage: 'Sample', date: 'not real match data',/; s/^const ID = 'sample';/const ID = 'sample';\nconst TITLE = 'Sample level, not real match data';   \/\/ shown on screen (the play HUD's event line, the index title)/; s/levels: \[{ id: ID, tier: 1, title: 'Sample level, not real match data',/levels: [{ id: ID, tier: 1, title: TITLE,/" scripts/sample.mjs && sed -i 's/counting: countFrom !== null, stale: \[...stale\] })/counting: countFrom !== null, stale: [...stale], data: dataDir })/' web/src/main.ts && sed -i 's|    // counting: the intro'"'"'s countdown is on; stale: arrows held from the level before, not steering|    // counting: the intro'"'"'s countdown is on; stale: arrows held from the level before, not steering; data: the level\n    // data folder (sample/ without GRID data)|' web/src/main.ts && grep -n "TITLE\|event:" scripts/sample.mjs && grep -n "data: dataDir\|data: the level" web/src/main.ts && node scripts/sample.mjs && cat web/public/sample/index.json
+● cd <repo> && sed -i "s/id: ID, series: 'sample', game: 1, event: 'Sample level', stage: 'Sample', date: 'not real match data',/id: ID, series: 'sample', game: 1, event: TITLE, stage: 'Sample', date: 'not real match data',/; s/^const ID = 'sample';/const ID = 'sample';\nconst TITLE = 'Sample level, not real match data';   \/\/ shown on screen (the play HUD's event line, the index title)/; s/levels: \[{ id: ID, tier: 1, title: 'Sample level, not real match data',/levels: [{ id: ID, tier: 1, title: TITLE,/" scripts/sample.mjs && sed -i 's/counting: countFrom !== null, stale: \[...stale\] })/counting: countFrom !== null, stale: [...stale], data: dataDir })/' web/src/main.ts && sed -i 's|    // counting: the intro'"'"'s countdown is on; stale: arrows held from the level before, not steering|    // counting: the intro'"'"'s countdown is on; stale: arrows held from the level before, not steering; data: the level\n    // data folder (sample/ without GRID data)|' web/src/main.ts && grep -n "TITLE\|event:" scripts/sample.mjs && grep -n "data: dataDir\|data: the level" web/src/main.ts && node scripts/sample.mjs && cat web/public/sample/index.json
 | 14:const TITLE = 'Sample level, not real match data';   // shown on screen (the play HUD's event line, the index title)
 | ...
 | ]
@@ -726,8 +726,8 @@ Updated web/src/lesson.ts
 Updated tests/lesson.test.ts
 Created scripts/sample.mjs
 Created tests/sample.test.ts
-! Running: cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && git status --short && git log --oneline -3 && cat .gitignore && git check-ignore -v web/public/sample/index.json web/public/data/index.json; ls .junie 2>&1
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && git status --short && git log --oneline -3 && cat .gitignore && git check-ignore -v web/public/sample/index.json web/public/data/index.json; ls .junie 2>&1
+! Running: cd <repo> && git status --short && git log --oneline -3 && cat .gitignore && git check-ignore -v web/public/sample/index.json web/public/data/index.json; ls .junie 2>&1
+● cd <repo> && git status --short && git log --oneline -3 && cat .gitignore && git check-ignore -v web/public/sample/index.json web/public/data/index.json; ls .junie 2>&1
 | M web/src/main.ts
 | ...
 | .gitignore:11:web/public/data	web/public/data/index.json
@@ -745,7 +745,7 @@ The README.md file was opened and displayed, describing Fog Runner, a free fan g
 ● Edited files
 Updated README.md
 The README's "Run it" section was updated with a note on running the game without GRID data, using the built-in sample level.
-! Running: cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && git add scripts/sample.mjs web/public/sample tests/sample.test.ts tests/e2e/sample.spec.ts web/src/main.ts README.md && git status --short && git commit -q -m "Task 21.7: a clone without GRID data boots on a hand-made sample level
+! Running: cd <repo> && git add scripts/sample.mjs web/public/sample tests/sample.test.ts tests/e2e/sample.spec.ts web/src/main.ts README.md && git status --short && git commit -q -m "Task 21.7: a clone without GRID data boots on a hand-made sample level
 
 - web/public/sample/: one invented level (walk grid, map art, level, index), written and checked by
   node scripts/sample.mjs: the script replays its route through web/src/engine.ts and fails unless it reaches
@@ -757,7 +757,7 @@ The README's "Run it" section was updated with a note on running the game withou
 - Tests: tests/sample.test.ts (marked as a sample, route reaches the goal, daily pick, quiet start);
   tests/e2e/sample.spec.ts answers /data/ with 404 and boots into play on the sample level.
 - README quick start says so." --trailer "Co-authored-by: Junie <junie@jetbrains.com>" && git log --oneline -1
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && git add scripts/sample.mjs web/public/sample tests/sample.test.ts tests/e2e/sample.spec.ts web/src/main.ts README.md && git status --short && git commit -q -m "Task 21.7: a clone without GRID data boots on a hand-made sample level
+● cd <repo> && git add scripts/sample.mjs web/public/sample tests/sample.test.ts tests/e2e/sample.spec.ts web/src/main.ts README.md && git status --short && git commit -q -m "Task 21.7: a clone without GRID data boots on a hand-made sample level
 
 - web/public/sample/: one invented level (walk grid, map art, level, index), written and checked by
   node scripts/sample.mjs: the script replays its route through web/src/engine.ts and fails unless it reaches
@@ -774,8 +774,8 @@ The README's "Run it" section was updated with a note on running the game withou
 | M  web/src/main.ts
 | 7b2b7fa Task 21.7: a clone without GRID data boots on a hand-made sample level
 The README quick-start update and the sample-level files were committed as "Task 21.7" (commit 7b2b7fa) with exit code 0.
-! Running: cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && git log --oneline -8 && git status --short
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && git log --oneline -8 && git status --short
+! Running: cd <repo> && git log --oneline -8 && git status --short
+● cd <repo> && git log --oneline -8 && git status --short
 | 7b2b7fa Task 21.7: a clone without GRID data boots on a hand-made sample level
 | ...
 | fa9aeb6 docs: Tasks 20 and 21
@@ -784,11 +784,11 @@ The last eight commits were listed, and git status reported no uncommitted chang
 ● Edited files
 Created (temp file)
 A Python script was created to make substring edits to the project's README file, and the file was created successfully.
-! Running: cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && python3 (temp file) && git diff --stat && git commit -qam "README: Task 21 (danger warning, level-1 near-miss pick at 600, screens wait for a press, diagonal slide, lesson, 20-session soak, sample level)
+! Running: cd <repo> && python3 (temp file) && git diff --stat && git commit -qam "README: Task 21 (danger warning, level-1 near-miss pick at 600, screens wait for a press, diagonal slide, lesson, 20-session soak, sample level)
 
 Decision: the 'about two and a half minutes' line is left as measured; scripts/runlength.mjs adds the
 1 s waits before levels 2 and 3 (session.ts introSeconds) on the next measure run." --trailer "Co-authored-by: Junie <junie@jetbrains.com>" && git log --oneline -1 && git status --short
-● cd ~/work/personal/hackathons/entries/devpost-cloud9-fog-runner-t21 && python3 (temp file) && git diff --stat && git commit -qam "README: Task 21 (danger warning, level-1 near-miss pick at 600, screens wait for a press, diagonal slide, lesson, 20-session soak, sample level)
+● cd <repo> && python3 (temp file) && git diff --stat && git commit -qam "README: Task 21 (danger warning, level-1 near-miss pick at 600, screens wait for a press, diagonal slide, lesson, 20-session soak, sample level)
 
 Decision: the 'about two and a half minutes' line is left as measured; scripts/runlength.mjs adds the
 1 s waits before levels 2 and 3 (session.ts introSeconds) on the next measure run." --trailer "Co-authored-by: Junie <junie@jetbrains.com>" && git log --oneline -1 && git status --short
