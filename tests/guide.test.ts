@@ -48,7 +48,7 @@ describe('the intro camera', () => {
   // Task 35.3: the card's band covered the runner's light once the camera moved. The card is drawn whole for 1.6 s,
   // fades out, and is gone before the camera leaves the frame; the camera holds the frame until then.
   it('draws the card while the camera frames the pair, and has it gone before the camera moves', () => {
-    expect(FRAME_S - CARD_FADE_S).toBeGreaterThanOrEqual(1.6);
+    expect(FRAME_S - CARD_FADE_S).toBeGreaterThanOrEqual(1.6 - 1e-9);   // 1.9 - 0.3 is 1.5999999999999999 in floats
     for (const t of [0, 1, 1.5]) expect(cardAlpha(t)).toBe(1);
     expect(cardAlpha(FRAME_S - CARD_FADE_S)).toBeCloseTo(1, 9);
     expect(cardAlpha(FRAME_S - CARD_FADE_S / 2)).toBeGreaterThan(0);
@@ -169,9 +169,15 @@ describe('the intro card layout', () => {
     [[7000, 2000], [7400, 11500]], [[12500, 2000], [12400, 13800]],
   ];
 
+  // Task 35.3 made FRAME_BOX 10 px shorter: [2000, 2500] to [6500, 5000] (2,800 units north to south with the ring)
+  // now frames at a span of 8,640, wider than the map's 8,437.5, so it takes a side column as the rule says
   it('keeps the card across the top when the pair, framed there, fills the screen', () => {
-    expect(introLayout(introPoints([2000, 2500], [6500, 5000]))).toBe(TOP_LAYOUT);
-    expect(introLayout(introPoints([1000, 7500], [14000, 7400]))).toBe(TOP_LAYOUT);
+    for (const [a, b] of [[[2000, 2500], [6500, 4800]], [[1000, 7500], [14000, 7400]]] as [number, number][][]) {
+      const pts = introPoints(a, b);
+      expect(frameAll(pts, TOP_LAYOUT.frame).span, `${a} to ${b} fills the screen`).toBeLessThanOrEqual(MAPN * H / W);
+      expect(introLayout(pts), `${a} to ${b}`).toBe(TOP_LAYOUT);
+    }
+    expect(introLayout(introPoints([2000, 2500], [6500, 5000])).side).toBe('left');
   });
 
   it('puts the card in a side column for a pair far apart north to south, on the side the map leaves dark', () => {
