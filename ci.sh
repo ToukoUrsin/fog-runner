@@ -6,7 +6,7 @@ npm run typecheck
 npm run build
 npm run build:test
 # the scoreboard server and the pipeline tests need no GRID data, so they always run
-npx vitest run tests/server.test.ts tests/lan.test.ts tests/qr.test.ts
+npx vitest run tests/server.test.ts tests/lan.test.ts tests/qr.test.ts tests/line.test.ts
 python3 -m pip install -q pytest numpy >/dev/null 2>&1 || true
 python3 -m pytest -q pipeline/tests
 if [ -f web/public/data/index.json ]; then
