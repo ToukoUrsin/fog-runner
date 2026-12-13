@@ -97,7 +97,7 @@ def main(data):
     numbers_path = os.path.join(OUT, 'levels_numbers.json')
     numbers = json.load(open(numbers_path)) if os.path.exists(numbers_path) else None
     bad = []
-    with Pool(min(os.cpu_count() or 1, 64)) as pool:
+    with Pool(workers()) as pool:
         done = pool.imap_unordered(measure, [(data, lid) for lid in dict.fromkeys(ids)])
         for lid, L, stats, ok in done:
             failed = note(lid, L, stats, ok, data, numbers, tiers)
@@ -106,6 +106,11 @@ def main(data):
         json.dump(numbers, open(numbers_path, 'w'), indent=1)
     print('levels', len(dict.fromkeys(ids)), 'routes failing', len(bad), bad)
     sys.exit(1 if bad else 0)
+
+def workers():
+    """One worker per CPU this process may run on (a sandbox's share, not the host's cores), at most 64."""
+    usable = len(os.sched_getaffinity(0)) if hasattr(os, 'sched_getaffinity') else os.cpu_count() or 1
+    return max(1, min(usable, 64))
 
 def note(lid, L, stats, ok, data, numbers, tiers):
     """Writes one level's new stats everywhere they are kept and prints them; [lid] when its route fails, else []."""
