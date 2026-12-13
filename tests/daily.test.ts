@@ -7,7 +7,7 @@ import path from 'node:path';
 import {
   pickLevels, isQuick, isOpener, openerArrival, isFairStart, firstPool, QUICK_ARRIVAL_S, QUICK_ARRIVAL_MAX_S, QUICK_CASUAL,
   OPENERS_MIN, NEAR_GAP, NEAR_CLOSE, FAIR_CASUAL, START_GAP_MIN, isMovingStart, fairArrival, FAIR_ARRIVAL_S,
-  FAIR_ARRIVAL_MAX_S, MOVING_MIN, DailyEntry,
+  FAIR_ARRIVAL_MAX_S, MOVING_MIN, keepsClear, clearGap, ROUTE_GAP_MIN, ROUTE_GAP_FLOOR, CLEAR_MIN, DailyEntry,
 } from '../web/src/daily';
 import { startGap, LevelData } from '../web/src/engine';
 
@@ -222,6 +222,52 @@ describe('the first level moves', () => {
   });
 });
 
+// Task 39.3: "Rookie level 1 (2796218-g1-3351-thanatos-home) caught me about 3 s after I started moving": its proven
+// route comes within 136 units of a sight in its first 8 s. Level 1's route keeps ROUTE_GAP_MIN clear; while fewer than
+// CLEAR_MIN fair starts do, the limit relaxes by 25 down to ROUTE_GAP_FLOOR; with none even then, every fair start.
+const clearOf = (id: string, route_min_gap_8s: number | null, arrival = 20, tier = 1): DailyEntry =>
+  ({ ...moving(id, arrival, 0.7, tier), route_min_gap_8s });
+
+describe('the first level keeps clear of the sights', () => {
+  const firstsOf = (ls: DailyEntry[]) => new Set(days('2026-12-11', 60).map(d => pickLevels(ls, 'feat', d)[0]));
+
+  it('calls a route clear at the limit or beyond, or with no sight to see it', () => {
+    expect(keepsClear(clearOf('at', ROUTE_GAP_MIN))).toBe(true);
+    expect(keepsClear(clearOf('under', ROUTE_GAP_MIN - 1))).toBe(false);
+    expect(keepsClear(clearOf('unseen', null))).toBe(true);
+    expect(keepsClear({ id: 'unmeasured', tier: 1 })).toBe(false);
+    expect(keepsClear(clearOf('relaxed', 175), 175)).toBe(true);
+  });
+
+  it('draws level 1 only from the fair starts that keep 300 units clear, every one of them', () => {
+    const ls = [clearOf('c-a', 2940), clearOf('c-b', 4808), clearOf('c-c', ROUTE_GAP_MIN), clearOf('near', 136), clearOf('pro', 5000, 20, 2)];
+    expect(clearGap(ls)).toBe(ROUTE_GAP_MIN);
+    expect(firstPool(ls).map(l => l.id)).toEqual(['c-a', 'c-b', 'c-c']);
+    expect(firstsOf(ls)).toEqual(new Set(['c-a', 'c-b', 'c-c']));
+  });
+
+  it('relaxes the limit by 25 units at a time down to 150 while fewer than three fair starts keep clear', () => {
+    const two = [clearOf('c-a', 2940), clearOf('c-b', 988)];
+    expect(clearGap([...two, clearOf('close', 240), clearOf('closer', 210)])).toBe(225);
+    expect(firstPool([...two, clearOf('close', 240), clearOf('closer', 210)]).map(l => l.id)).toEqual(['c-a', 'c-b', 'close']);
+    expect(clearGap([...two, clearOf('rim', ROUTE_GAP_FLOOR)])).toBe(ROUTE_GAP_FLOOR);
+    expect(firstPool([...two, clearOf('rim', ROUTE_GAP_FLOOR)]).length).toBe(CLEAR_MIN);
+    expect(clearGap([...two, clearOf('near', 136)])).toBe(ROUTE_GAP_FLOOR);
+    expect(firstPool([...two, clearOf('near', 136)]).map(l => l.id)).toEqual(['c-a', 'c-b']);
+  });
+
+  it('counts only the fair starts level 1 is drawn from: rookie, and moving while any moves', () => {
+    const ls = [clearOf('c-a', 2940), clearOf('c-b', 988), clearOf('slow', 4000, 44), clearOf('pro', 5000, 20, 2), clearOf('near', 200)];
+    expect(clearGap(ls)).toBe(200);
+    expect(firstPool(ls).map(l => l.id)).toEqual(['c-a', 'c-b', 'near']);
+  });
+
+  it('keeps every fair start when none keeps 150 units clear', () => {
+    const ls = [clearOf('n-a', 136), clearOf('n-b', 100), clearOf('n-c', 149)];
+    expect(firstPool(ls).map(l => l.id)).toEqual(['n-a', 'n-b', 'n-c']);
+  });
+});
+
 type Index = { levels: DailyEntry[]; featured: string | null };
 const readIndex = () => JSON.parse(fs.readFileSync(path.join(DATA, 'index.json'), 'utf8')) as Index;
 const readLevel = (id: string) => JSON.parse(fs.readFileSync(path.join(DATA, 'levels', `${id}.json`), 'utf8')) as LevelData;
@@ -260,5 +306,16 @@ describe('the daily pick on the shipped index', () => {
       const first = byId.get(pickLevels(ix.levels, ix.featured, d)[0])!;
       expect(isMovingStart(first, limit), first.id).toBe(true);
     }
+  });
+  // Task 39.3: on the shipped index 2825044-g4-2404-thanatos-pit, 2825047-g3-2113-blaber-pit and
+  // 2911104-g2-2325-blaber-pit keep 300 units clear; 2796218-g1-3351-thanatos-home (136) is no longer a level 1
+  if (hasIndex) it('opens every day on a fair start whose route keeps 300 units clear (150 at most relaxed), from at least three', () => {
+    const ix = readIndex();
+    const gap = clearGap(ix.levels), pool = firstPool(ix.levels);
+    expect(gap).toBeGreaterThanOrEqual(ROUTE_GAP_FLOOR);
+    expect(pool.length).toBeGreaterThanOrEqual(CLEAR_MIN);
+    expect(pool.every(l => keepsClear(l, gap)), pool.map(l => `${l.id} ${l.route_min_gap_8s}`).join(', ')).toBe(true);
+    const firsts = new Set(days('2026-12-11', 60).map(d => pickLevels(ix.levels, ix.featured, d)[0]));
+    expect(firsts).toEqual(new Set(pool.map(l => l.id)));
   });
 });

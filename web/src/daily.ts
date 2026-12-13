@@ -43,6 +43,33 @@ export function fairArrival(levels: DailyEntry[]): number {
   return a;
 }
 
+// Task 39.3: level 1's proven route also keeps clear: at least ROUTE_GAP_MIN from every sight edge in its first 8 s
+// (route_min_gap_8s; null: no sight could see it). While fewer than CLEAR_MIN of the fair starts level 1 would be drawn
+// from do, the limit relaxes by ROUTE_GAP_STEP down to ROUTE_GAP_FLOOR; with none even then, they all stay.
+export const ROUTE_GAP_MIN = 300;
+export const ROUTE_GAP_STEP = 25;
+export const ROUTE_GAP_FLOOR = 150;
+export const CLEAR_MIN = 3;
+
+export function keepsClear(l: DailyEntry, gap = ROUTE_GAP_MIN) {
+  return l.route_min_gap_8s === null || (l.route_min_gap_8s !== undefined && l.route_min_gap_8s >= gap);
+}
+
+// the route gap limit for these levels' rookie fair starts (the moving ones while there are any)
+export function clearGap(levels: DailyEntry[]): number {
+  const fairs = fairStarts(levels);
+  let g = ROUTE_GAP_MIN;
+  while (g > ROUTE_GAP_FLOOR && fairs.filter(l => keepsClear(l, g)).length < CLEAR_MIN) g -= ROUTE_GAP_STEP;
+  return g;
+}
+
+// the rookie fair starts that move, else every rookie fair start
+function fairStarts(levels: DailyEntry[]): DailyEntry[] {
+  const fair = levels.filter(l => l.tier === 1 && isFairStart(l));
+  const limit = fairArrival(levels), moving = fair.filter(l => isMovingStart(l, limit));
+  return moving.length ? moving : fair;
+}
+
 // without fair starts, level 1 is quick: a proven route this fast and a casual bot this lucky. While fewer than OPENERS_MIN levels
 // are openers, the arrival limit relaxes a second at a time up to QUICK_ARRIVAL_MAX_S (publish.py opener_arrival)
 export const QUICK_ARRIVAL_S = 20;
@@ -80,8 +107,9 @@ export function openerArrival(levels: DailyEntry[]): number {
   return a;
 }
 
-// the rookie levels with a fair start that moves (else every fair start; else, for an index without start_gap_5s, the
-// quick ones with a near miss, else the quick ones, else every rookie level; else every level) in a fixed shuffled
+// the rookie levels with a fair start that moves (else every fair start), only those whose route keeps clear when any
+// does; else, for an index without start_gap_5s, the quick ones with a near miss, else the quick ones, else every
+// rookie level; else every level. In a fixed shuffled
 // order, one step a day: the same on every machine, never the same level two days running while the pool has two or
 // more. Rookie only, so level 1 can never be the day's tier-2 level as well.
 function firstLevel(levels: DailyEntry[], day: string): string {
@@ -92,10 +120,12 @@ function firstLevel(levels: DailyEntry[], day: string): string {
 }
 
 export function firstPool(levels: DailyEntry[]): DailyEntry[] {
-  const rookie = levels.filter(l => l.tier === 1), fair = rookie.filter(isFairStart);
-  const limit = fairArrival(levels), moving = fair.filter(l => isMovingStart(l, limit));
-  if (moving.length) return moving;
-  if (fair.length) return fair;
+  const fairs = fairStarts(levels);
+  if (fairs.length) {
+    const gap = clearGap(levels), clear = fairs.filter(l => keepsClear(l, gap));
+    return clear.length ? clear : fairs;
+  }
+  const rookie = levels.filter(l => l.tier === 1);
   const quickLimit = openerArrival(levels);
   const quick = rookie.filter(l => isQuick(l, quickLimit)), near = quick.filter(l => isOpener(l, quickLimit));
   return near.length ? near : quick.length ? quick : rookie.length ? rookie : levels;
