@@ -11,7 +11,7 @@ import { W, H, COL, FONT, text, panel, type Box } from './render';
 import { Entry, CHANNEL, localBoard, resendLost } from './scores';
 import { cacheForOffline } from './offline';
 import { LIVE_CHANNEL, LiveView, type LiveRun } from './live';
-import { justSigned } from './rows';
+import { freshRow } from './rows';
 import { drawLive, loadLiveMap, liveMapReady, liveBox, liveVerdict, LIVE_BOARD_X } from './livemap';
 import { qrCode, QR_QUIET, type QR } from './qr';
 import type { Split } from './calls';
@@ -42,6 +42,9 @@ let live = false;
 // the run just signed (Task 35.2): told by its time, not by arriving while the board watched, so a board opened or
 // brought to the front after the sign highlights it too; since: the frame it was first drawn (null: not drawn yet)
 let fresh: { key: string; since: number | null } | null = null;
+// the runs this device signed today (Task 37): a board beside its game highlights that game's run, not another
+// booth's signed after it; read again with each board
+let mine: Entry[] = [];
 // the server's clock at its last push, and performance.now() then: rows are stamped on the server's clock
 let serverClock: { at: number; local: number } | null = null;
 // the line (Task 36): the level being called, from the server; the /call address phones scan and its QR code
@@ -53,13 +56,14 @@ const key = (e: Entry) => `${e.initials} ${e.score} ${e.at ?? ''}`;
 
 function show(list: Entry[], from: Source) {
   rows = list.slice(0, SHOWN); source = from;
+  mine = localBoard();
   markFresh();
 }
 function rowsClock() {
   return source === 'server' && serverClock ? serverClock.at + performance.now() - serverClock.local : Date.now();
 }
 function markFresh() {
-  const row = justSigned(rows, rowsClock(), NEW_MS);
+  const row = freshRow(rows, mine, rowsClock(), Date.now(), NEW_MS);
   const k = row ? key(row) : null;
   if (k !== (fresh?.key ?? null)) fresh = k ? { key: k, since: null } : null;
 }

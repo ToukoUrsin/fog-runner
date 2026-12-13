@@ -19,6 +19,15 @@ export function justSigned<T extends Row>(rows: T[], now: number, keepMs: number
   return timed.reduce((a: T | null, b) => (!a || (b.at ?? 0) > (a.at ?? 0) ? b : a), null);
 }
 
+// the row a board highlights (Task 37): the run this device signed last (`mine`, its own runs stamped on its own clock
+// ownNow), found on the board as the same run, so a run another booth signed after it does not take its place; when
+// this device signed none that new, the run signed last on the board's clock (now)
+export function freshRow<T extends Row>(rows: T[], mine: Row[], now: number, ownNow: number, keepMs: number): T | null {
+  const own = justSigned(mine, ownNow, keepMs);
+  if (own) return rows.find(r => sameRun(r, own)) ?? null;
+  return justSigned(rows, now, keepMs);
+}
+
 // the same signed run: the same initials and score, signed within SAME_RUN_MS (a row with no time is the run itself)
 export function sameRun(a: Row, b: Row): boolean {
   if (a.initials !== b.initials || a.score !== b.score) return false;

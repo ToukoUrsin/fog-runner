@@ -12,6 +12,8 @@ const LOST = 'EDC';
 const EDC = [4, 3, 2];
 const LATE = 'HGF';
 const HGF = [7, 6, 5];
+// a row as __board.rows() gives it: at is the server's time of the sign
+type Row = { initials: string; score: number; at?: number };
 
 async function st(page: Page) { return page.evaluate(() => (window as any).__fog.state()); }
 async function waitState(page: Page, s: string, ms = 120000) {
@@ -121,13 +123,15 @@ test.describe('second-monitor board', () => {
       board.on('pageerror', e => errors.push(String(e)));
       await board.goto('/board');
       await board.waitForFunction(() => (window as any).__board?.live() === true, null, { timeout: 10000 });
-      await board.waitForFunction(
-        want => ((window as any).__board.fresh() ?? '').startsWith(want),
-        `${LATE} ${score} `,
-        { timeout: 5000, polling: 50 },
-      );
-      const rows: { initials: string; score: number }[] = await board.evaluate(() => (window as any).__board.rows());
-      expect(rows.filter(r => r.initials === LATE && r.score === score).length).toBe(1);
+      // Task 37: this browser signed nothing, so the row just signed is the newest the board shows; on the suite's
+      // shared server another worker's run may be signed after this one, and is then the right row to highlight
+      await board.waitForFunction(() => (window as any).__board.fresh() !== null, null, { timeout: 5000, polling: 50 });
+      const { rows, fresh } = await board.evaluate(() => ({ rows: (window as any).__board.rows(), fresh: (window as any).__board.fresh() }));
+      const newest = (rows as Row[]).reduce((a, b) => ((b.at ?? 0) > (a.at ?? 0) ? b : a));
+      expect(fresh).toBe(`${newest.initials} ${newest.score} ${newest.at}`);
+      const mine = (rows as Row[]).filter(r => r.initials === LATE && r.score === score);
+      expect(mine.length).toBe(1);
+      expect(newest.at!).toBeGreaterThanOrEqual(mine[0].at!);
     } finally {
       await other.close();
     }
