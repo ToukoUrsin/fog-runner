@@ -13,7 +13,8 @@ function runMedian(): number | null {
   return typeof m === 'number' ? m : null;
 }
 
-// two pages (the game and the second-monitor board) and the service worker, kept at the site root as sw.js
+// three pages (the game, the second-monitor board and the line's phone page) and the service worker, kept at the
+// site root as sw.js
 export default defineConfig({
   base: './',
   define: { __RUN_MEDIAN_S__: JSON.stringify(runMedian()) },
@@ -21,7 +22,7 @@ export default defineConfig({
     outDir: 'dist',
     target: 'es2020',
     rollupOptions: {
-      input: { main: here('index.html'), board: here('board.html'), sw: here('sw.js') },
+      input: { main: here('index.html'), board: here('board.html'), call: here('call.html'), sw: here('sw.js') },
       output: { entryFileNames: chunk => (chunk.name === 'sw' ? 'sw.js' : 'assets/[name]-[hash].js') },
     },
   },

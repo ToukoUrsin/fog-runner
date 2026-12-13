@@ -345,8 +345,10 @@ function route(req, res) {
     if (req.method === 'POST') return postScore(req, res);
     return send(res, 405, { error: 'method' });
   }
-  serveStatic(pathname === '/board' ? '/board.html' : pathname, req, res);
+  serveStatic(PAGES[pathname] ?? pathname, req, res);
 }
+// the second-monitor board and the line's phone page (Task 36.1), at addresses short enough to type or scan
+const PAGES = { '/board': '/board.html', '/call': '/call.html' };
 const server = http.createServer((req, res) => {
   try { route(req, res); } catch { if (res.headersSent) res.destroy(); else send(res, 400, { error: 'bad request' }); }
 });
