@@ -180,12 +180,14 @@ const letters = (i: number) => 'O' + String.fromCharCode(65 + Math.floor(i / 26)
 const LIMIT = 20 * 1024;
 const RATE_MAX_POSTS = 30;   // server.mjs: POSTs per IP per minute
 // GET /api/scores/stream through node:http; next(n) waits for the n-th board pushed, nextLive(n) for the n-th live
-// chase message (event: live, Task 35.4), nextCalls(n) for the n-th split of the line's calls (event: calls, Task 36.2)
+// chase message (event: live, Task 35.4), nextCalls(n) for the n-th split of the line's calls (event: calls, Task 36.2),
+// nextPings(n) for the n-th change of the line's pings (event: pings, Task 39.1)
 type Pushed = { day: string; scores: (Entry & { at: number })[]; now: number };
 function watch(s: Server) {
   const boards: Pushed[] = [];
   const lives: unknown[] = [];
   const calls: unknown[] = [];
+  const pings: unknown[] = [];
   let wake = () => {};
   let type = '';
   const req = http.get({ host: '127.0.0.1', port: s.port, path: '/api/scores/stream', agent: false }, res => {
@@ -197,7 +199,7 @@ function watch(s: Server) {
         const lines = buf.slice(0, i).split('\n');
         const data = lines.find(l => l.startsWith('data: '));
         buf = buf.slice(i + 2);
-        const list = lines.includes('event: live') ? lives : lines.includes('event: calls') ? calls : boards;
+        const list = lines.includes('event: live') ? lives : lines.includes('event: calls') ? calls : lines.includes('event: pings') ? pings : boards;
         if (data) { list.push(JSON.parse(data.slice(6))); wake(); }
       }
     });
@@ -209,6 +211,7 @@ function watch(s: Server) {
   });
   return {
     next: (n: number) => nth(boards, n), nextLive: (n: number) => nth(lives, n), nextCalls: (n: number) => nth(calls, n),
+    nextPings: (n: number) => nth(pings, n),
     lives: () => lives.length, calls: () => calls.length, type: () => type, close: () => req.destroy(),
   };
 }
@@ -1039,6 +1042,151 @@ describe('the line calls each level (/api/calls)', () => {
     await s.stop();
     s = await startServer(dataDir, NOON, SITE.webRoot, BOOTH);
     expect(await view()).toEqual({ line: null });
+  });
+});
+
+// Task 39.1: the line pings the danger. While a level plays, a phone taps the live map; the game and /board ring the spot.
+// One ping per phone every 4 s, at most 3 on screen, only while a level plays; nothing stored.
+describe('the line pings the danger (/api/pings)', () => {
+  let s: Server;
+  let dataDir: string;
+  beforeAll(async () => { dataDir = tempDir('pings'); s = await startServer(dataDir, NOON, SITE.webRoot, BOOTH); });
+  afterAll(() => s.stop());
+
+  type Pings = { run: number | null; level: number | null; id: string | null; pinged: number; live: Record<string, unknown> | null; pings: { id: number; x: number; y: number; age: number }[] };
+  const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
+  let seq = 0;
+  const at = (level: number, phase: string, outcome: string | null = null) => ({
+    id: IDS[level], level, levels: 3, phase, data: 'data/', goalName: 'the goal', runner: [1000, 1000], trail: [], enemies: [], outcome,
+  });
+  async function live(run: unknown, src = 'booth') {
+    const r = await fetch(s.url + '/api/live', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ src, seq: ++seq, run }) });
+    expect(r.status).toBe(204);
+    await sleep(70);
+  }
+  // the clock moves on (the server's test clock jumps), and the game, still playing, says so again
+  async function later(iso: string, run: unknown) {
+    await s.setClock(`${DAY}T${iso}Z`);
+    await live(run);
+  }
+  const seen = async (q = 'b=TEST'): Promise<Pings> => (await fetch(s.url + '/api/pings?' + q)).json();
+  const phone = (i: number) => `phone${String(i).padStart(4, '0')}`;
+  // a ping by the i-th phone on the level playing now (run and level as its last look showed them), at x, y
+  async function ping(i: number, x = 5000, y = 6000, over: object = {}) {
+    const { run, level } = await seen();
+    const r = await fetch(s.url + '/api/pings', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ b: 'TEST', phone: phone(i), run, level, x, y, ...over }),
+    });
+    return { status: r.status, body: await r.json() };
+  }
+  const NONE = { run: null, level: null, id: null, pinged: 0, live: null, pings: [] };
+
+  it('takes no ping before a level plays: none with no run, none in the intro', async () => {
+    expect(await seen()).toEqual(NONE);
+    expect((await ping(1, 5000, 6000, { run: 1, level: 0 })).body).toEqual({ error: 'closed' });
+    await live(at(0, 'intro'));
+    expect(await ping(1, 5000, 6000, { run: 1, level: 0 })).toEqual({ status: 409, body: { error: 'closed' } });
+    expect((await seen()).pinged).toBe(0);
+  });
+
+  it('takes a ping while a level plays; the phone gets the live map, the game and /board the ring', async () => {
+    const w = watch(s);
+    try {
+      await w.next(1);
+      await later('13:00:00.000', at(0, 'play'));
+      const r = await ping(1, 5000.4, 6000);
+      expect(r).toMatchObject({ status: 200, body: { ok: true } });
+      const phoneSees = await seen();
+      expect(phoneSees).toMatchObject({ run: 1, level: 0, id: 'open-1', pinged: 1, live: { phase: 'play', runner: [1000, 1000] } });
+      expect(phoneSees.pings).toEqual([{ id: r.body.id, x: 5000, y: 6000, age: expect.any(Number) }]);
+      expect(phoneSees.pings[0].age).toBeLessThan(2000);
+      expect(await seen('game=booth')).toMatchObject({ run: 1, level: 0, pinged: 1, live: null, pings: [{ id: r.body.id, x: 5000, y: 6000 }] });
+      expect(await w.nextPings(1)).toMatchObject({ b: 'TEST', run: 1, level: 0, pinged: 1, live: null, pings: [{ id: r.body.id, x: 5000, y: 6000 }] });
+    } finally {
+      w.close();
+    }
+  });
+
+  it("shows another game window nothing of this booth's pings", async () => {
+    expect(await seen('game=window2')).toEqual(NONE);
+    expect(await seen('game=')).toEqual(NONE);
+  });
+
+  it('takes one ping per phone every 4 s', async () => {
+    expect(await ping(1)).toMatchObject({ status: 429, body: { error: 'wait' } });
+    await later('13:00:03.000', at(0, 'play'));
+    const r = await ping(1);
+    expect(r.status).toBe(429);
+    expect(r.body.in).toBeGreaterThan(0);
+    expect(r.body.in).toBeLessThanOrEqual(1500);
+    await later('13:00:04.500', at(0, 'play'));
+    expect((await ping(1)).status).toBe(200);
+    expect((await seen()).pinged).toBe(2);
+  });
+
+  it('keeps at most 3 pings on screen, each for 2 s', async () => {
+    await later('13:00:10.000', at(0, 'play'));
+    expect((await seen()).pings).toEqual([]);
+    for (const i of [11, 12, 13]) expect((await ping(i, 1000 * i, 1000)).status).toBe(200);
+    expect(await ping(14)).toEqual({ status: 409, body: { error: 'full' } });
+    expect((await seen()).pings.map(p => p.x)).toEqual([11000, 12000, 13000]);
+    await later('13:00:13.000', at(0, 'play'));
+    expect((await seen()).pings).toEqual([]);
+    expect((await ping(14)).status).toBe(200);
+    expect((await seen()).pinged).toBe(6);
+  });
+
+  it('refuses a ping for another level or run, and any ping once the level stops playing', async () => {
+    await later('13:00:20.000', at(0, 'play'));
+    expect((await ping(21, 5000, 6000, { level: 1 })).body).toEqual({ error: 'closed' });
+    expect((await ping(21, 5000, 6000, { run: 2 })).body).toEqual({ error: 'closed' });
+    await live(at(0, 'result', 'reached'));
+    expect(await ping(21, 5000, 6000, { run: 1, level: 0 })).toEqual({ status: 409, body: { error: 'closed' } });
+    // the result screen reads how many times the line pinged
+    expect(await seen('game=booth')).toEqual({ ...NONE, pinged: 6 });
+    await live(at(1, 'intro'));
+    expect((await seen('game=booth')).pinged).toBe(0);
+  });
+
+  it('drops the pings when the game goes quiet in play', async () => {
+    await later('13:01:00.000', at(1, 'play'));
+    expect((await ping(31)).status).toBe(200);
+    await s.setClock(`${DAY}T13:01:01.600Z`);
+    expect(await seen()).toMatchObject({ run: null, live: null, pings: [] });
+    expect((await ping(32, 5000, 6000, { run: 1, level: 1 })).body).toEqual({ error: 'closed' });
+  });
+
+  const bad: [string, object][] = [
+    ['a spot off the map', { x: -1, y: 100 }],
+    ['a spot past the map', { x: 100, y: 15001 }],
+    ['a spot as text', { x: '100', y: 100 }],
+    ['no spot', { x: undefined, y: undefined }],
+    ['a bad phone id', { phone: 'BAD' }],
+    ['no booth code', { b: undefined }],
+    ['a fractional level', { level: 0.5 }],
+  ];
+  for (const [why, over] of bad) {
+    it(`refuses ${why} with 400`, async () => {
+      expect((await ping(41, 5000, 6000, { run: 1, level: 1, ...over })).status).toBe(400);
+    });
+  }
+
+  it('answers a code no booth has with 404, and other methods with 405', async () => {
+    expect((await fetch(s.url + '/api/pings?b=TESX')).status).toBe(404);
+    expect((await ping(41, 5000, 6000, { b: 'TESX', run: 1, level: 1 })).status).toBe(404);
+    expect((await fetch(s.url + '/api/pings', { method: 'PUT' })).status).toBe(405);
+  });
+
+  it('turns away more than 20 pings a second from one address', async () => {
+    const post = () => fetch(s.url + '/api/pings', { method: 'POST', body: '{}' });
+    const codes = (await Promise.all(Array.from({ length: 45 }, post))).map(r => r.status);
+    expect(codes.filter(c => c === 429).length).toBeGreaterThanOrEqual(5);
+    expect(codes.every(c => c === 429 || c === 400)).toBe(true);
+  });
+
+  it('stores nothing on disk', () => {
+    expect(fs.readdirSync(dataDir)).toEqual([]);
   });
 });
 

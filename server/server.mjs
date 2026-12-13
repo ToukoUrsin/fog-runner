@@ -13,6 +13,7 @@ import { replay, isInput } from '../web/src/record.ts';
 import { LEVELS_PER_RUN, pickLevels, today } from '../web/src/daily.ts';
 import { topRuns } from '../web/src/rows.ts';
 import { boothCodeFrom, isBoothCode, newBoothCode } from '../web/src/pairing.ts';
+import { PING_MS, PING_EVERY_MS, MAX_PINGS, isMapSpot } from '../web/src/pings.ts';
 import { reachableHost } from './lan.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -45,6 +46,7 @@ const MAX_CALL_BYTES = 256;
 const CALLS = new Set(['made', 'caught']);
 const PHASES = new Set(['intro', 'play', 'result']);
 const FOLLOW_STALE_MS = 1500;      // live.ts LIVE_STALE_MS: a game this quiet is no longer followed
+const PINGS_IP_MAX_PER_S = 20;     // pings per IP in one second (fans behind one venue router)
 
 // ---------- scores ----------
 const mem = new Map();
@@ -185,7 +187,9 @@ function liveLimited(key, max) {
 const PAIRING = ['booth', 'game'].includes(process.env.PAIRING) ? process.env.PAIRING : process.env.FLY_APP_NAME ? 'game' : 'booth';
 const CODE_IDLE_MS = 30 * 60000;
 const MAX_BOOTHS = 200;
-const booths = new Map();       // code -> { code, src: its game (PAIRING=game), followed, line, runs, lastSplit }
+// code -> { code, src: its game (PAIRING=game), followed, line, runs, lastSplit, live, pings, pingedAt } (the last three:
+// the line's pings, Task 39.1)
+const booths = new Map();
 const codeOfGame = new Map();   // live src -> code (PAIRING=game)
 const BOOTH_CODE = PAIRING === 'booth' ? boothCodeFrom(process.env.BOOTH_CODE) ?? freshCode() : null;
 if (BOOTH_CODE) booths.set(BOOTH_CODE, newBooth(BOOTH_CODE));
@@ -196,7 +200,10 @@ function freshCode() {
   return code;
 }
 function newBooth(code) {
-  return { code, src: '', followed: { src: '', seq: 0, at: -Infinity, place: '' }, line: null, runs: 0, lastSplit: '' };
+  return {
+    code, src: '', followed: { src: '', seq: 0, at: -Infinity, place: '' }, line: null, runs: 0, lastSplit: '',
+    live: null, pings: [], pingedAt: new Map(),
+  };
 }
 // the booth a live message belongs to (null: a game with no run to call has no code yet)
 function boothOf(m) {
@@ -247,6 +254,8 @@ function followLive(m, now) {
 function follow(b, m, now) {
   const was = m.src === b.followed.src ? b.followed.place : null;
   b.followed = { src: m.src, seq: m.seq, at: now, place: placeOf(m.run) };
+  b.live = m.run;
+  if (m.run?.phase !== 'play') b.pings = [];
   if (!m.run) return;
   lineHears(b, m.run, was);
   pushSplit(b);
@@ -261,7 +270,7 @@ function lineHears(b, r, was) {
 }
 const levelCalls = r => ({
   n: r.level, id: r.id, data: r.data, goal: typeof r.goalName === 'string' ? r.goalName.slice(0, 60) : '',
-  open: r.phase === 'intro', calls: new Map(), outcome: null,
+  open: r.phase === 'intro', calls: new Map(), outcome: null, pinged: 0,
 });
 function settle(line, outcome) {
   const L = line.level;
@@ -331,6 +340,68 @@ function postCall(req, res) {
     const { code, body: answer } = takeCall(c);
     send(res, code, answer);
   }, MAX_CALL_BYTES);
+}
+
+// ---------- the line's pings (Task 39.1, web/src/pings.ts): a phone taps the live map, the game and /board ring it ----------
+// Only while the booth's followed game plays a level (its live messages say "play" and are fresh), one ping per phone
+// every PING_EVERY_MS, at most MAX_PINGS younger than PING_MS (a ping over that is turned away: the screen stays
+// readable), and PINGS_IP_MAX_PER_S per IP (phone ids are the phones' own word). In memory only; the pings go when the
+// level stops playing, the count of the level's pings stays with its calls for the result screen.
+let lastPingId = 0;
+const NO_PINGS = { run: null, level: null, id: null, pinged: 0, live: null, pings: [] };
+const playing = (b, now) => !!b.live && b.live.phase === 'play' && now - b.followed.at < FOLLOW_STALE_MS;
+const freshPings = (b, now) => (b.pings = b.pings.filter(p => now - p.at < PING_MS));
+// what a phone, /board or the game sees: the level playing, the pings of the booth's current level (also after it
+// played, for the result screen), the pings with their age and, for a phone, the live state it draws the map from
+function pingView(b, now, withLive) {
+  const L = playing(b, now) ? b.line?.level : null;
+  if (!L) return { ...NO_PINGS, pinged: b.line?.level?.pinged ?? 0 };
+  const pings = freshPings(b, now).map(p => ({ id: p.id, x: p.x, y: p.y, age: now - p.at }));
+  return { run: b.line.n, level: L.n, id: L.id, pinged: L.pinged, live: withLive ? b.live : null, pings };
+}
+// { b, phone, run, level, x, y }: the booth, the run and level the phone saw playing, and the spot in map units
+function parsePing(body) {
+  const v = body === null ? null : parsedJson(body);
+  if (!v || typeof v !== 'object' || !isBoothCode(v.b) || typeof v.phone !== 'string' || !PHONE_ID.test(v.phone)) return null;
+  return Number.isInteger(v.run) && Number.isInteger(v.level) && isMapSpot(v.x, v.y) ? v : null;
+}
+function takePing(p, now) {
+  const b = boothNamed(p.b);
+  if (!b) return { code: 404, body: { error: 'code' } };
+  const L = playing(b, now) ? b.line?.level : null;
+  if (!L || p.run !== b.line.n || p.level !== L.n) return { code: 409, body: { error: 'closed' } };
+  for (const [phone, at] of b.pingedAt) if (now - at >= PING_EVERY_MS) b.pingedAt.delete(phone);
+  const last = b.pingedAt.get(p.phone);
+  if (last !== undefined) return { code: 429, body: { error: 'wait', in: PING_EVERY_MS - (now - last) } };
+  if (freshPings(b, now).length >= MAX_PINGS) return { code: 409, body: { error: 'full' } };
+  const ping = { id: ++lastPingId, x: Math.round(p.x), y: Math.round(p.y), at: now };
+  b.pings.push(ping); b.pingedAt.set(p.phone, now); L.pinged++;
+  pushPings(b, now);
+  return { code: 200, body: { ok: true, id: ping.id } };
+}
+function pushPings(b, now) {
+  const json = JSON.stringify({ b: b.code, ...pingView(b, now, false) });
+  for (const res of watchers) res.write(`event: pings\ndata: ${json}\n\n`);
+}
+function postPing(req, res) {
+  if (liveLimited(`ping ${clientIp(req)}`, PINGS_IP_MAX_PER_S)) return send(res, 429, { error: 'slow down' });
+  readBody(req, body => {
+    const p = parsePing(body);
+    if (!p) return send(res, 400, { error: 'bad ping' });
+    const { code, body: answer } = takePing(p, Date.now());
+    send(res, code, answer);
+  }, MAX_CALL_BYTES);
+}
+// GET ?game=<src> (the game: its own booth's pings while it is the game followed) or ?b=<code> (a phone, /board)
+function getPings(q, res) {
+  const now = Date.now();
+  if (q.has('game')) {
+    const src = q.get('game'), b = boothNamed(BOOTH_CODE ?? codeOfGame.get(src));
+    return send(res, 200, b && src && src === b.followed.src ? pingView(b, now, false) : NO_PINGS);
+  }
+  const b = boothNamed(q.get('b'));
+  if (!b) return send(res, 404, { error: 'code' });
+  send(res, 200, pingView(b, now, true));
 }
 
 // ---------- rate limit: at most RATE_MAX_POSTS per IP in any RATE_WINDOW_MS ----------
@@ -417,6 +488,11 @@ function route(req, res) {
   if (pathname === '/api/calls') {
     if (req.method === 'GET') return getCalls(searchParams, res);
     if (req.method === 'POST') return postCall(req, res);
+    return send(res, 405, { error: 'method' });
+  }
+  if (pathname === '/api/pings') {
+    if (req.method === 'GET') return getPings(searchParams, res);
+    if (req.method === 'POST') return postPing(req, res);
     return send(res, 405, { error: 'method' });
   }
   if (pathname === '/api/scores') {
