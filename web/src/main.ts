@@ -1,5 +1,5 @@
-import { LevelData, Run, Walk, FPS, RC, MAPN, GOALR, downhill, wayPath, danger, alertLevel } from './engine';
-import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, RUNNER_Z, drawMap, drawWorld, drawBump, drawClose, drawSlabOverlay, drawGoalArrow, arrowFootprint, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN, drawDotsOver, raisedDots } from './render';
+import { LevelData, Run, Walk, FPS, RC, MAPN, GOALR, downhill, wayPath, danger, alertLevel, closingSights, Closing } from './engine';
+import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, RUNNER_Z, drawMap, drawWorld, drawBump, drawClose, drawSlabOverlay, drawGoalArrow, arrowFootprint, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN, drawDotsOver, raisedDots, drawSightMark } from './render';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, tagMin, resultScale, HUD_SMALLEST, MINI_SIZE } from './hud';
 import { Placed, Tag, placeTags } from './labels';
 import { stackLines, lineBox } from './card';
@@ -17,9 +17,10 @@ import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, merg
 import { cacheForOffline } from './offline';
 import { lessonIn, countWords, reallyLine, clockAt, whoLine, taskLine, madeItLine } from './lesson';
 import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
-import { introCam, frameAll, introPoints, followCam, blendCam, playSpan, edgeArrow, clearOfSight, Circle, vignetteStrength, warningsOn, introLayout, ontoMap, IntroLayout, TOP_LAYOUT, BAND_FADE } from './guide';
+import { introCam, frameAll, introPoints, followCam, blendCam, playSpan, edgeArrow, clearOfSight, Circle, vignetteStrength, warningsOn, introLayout, ontoMap, IntroLayout, TOP_LAYOUT, BAND_FADE, sightMark, SightMark, sightTarget, widenFor } from './guide';
 import { INTRO_S, INTRO_DEAF_S, WALK_OFF_S, INITIALS_DEAF_S, RESULT_DEAF_S, RESULT_WAIT_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
 import { LIVE_CHANNEL, LiveRun, LiveSender, liveRun } from './live';
+import type { BotKind } from '../../scripts/bots.ts';
 
 type IndexEntry = DailyEntry & { title: string };
 type State = 'loading' | 'attract' | 'intro' | 'play' | 'result' | 'final' | 'initials' | 'unsigned' | 'board';
@@ -496,6 +497,7 @@ let last = performance.now();
 let speed = 1;   // test builds may run the clock faster
 let manual = false;   // film capture: the host steps the clock frame by frame
 let busyMs = 0;       // test builds: a slow device, this many ms of busy work every frame
+let botDrive: ((r: Run) => [number, number]) | null = null;   // test builds: a scripted bot steers (__fog.bot)
 function frame(now: number) {
   if (busyMs) spin(busyMs);
   const ms = now - last;
@@ -525,7 +527,7 @@ function update(dt: number) {
     acc += dt;
     while (acc >= 1 / FPS && !run.outcome) {
       acc -= 1 / FPS;
-      const dx = (steer('r') ? 1 : 0) - (steer('l') ? 1 : 0), dy = (steer('u') ? 1 : 0) - (steer('d') ? 1 : 0);
+      const [dx, dy] = botDrive ? botDrive(run) : [(steer('r') ? 1 : 0) - (steer('l') ? 1 : 0), (steer('u') ? 1 : 0) - (steer('d') ? 1 : 0)];
       nudge = null;
       if ((dx || dy) && run.t >= MOVE_GRACE_S) touched = true;
       const near = run.nearMisses.length, [x0, y0] = [run.x, run.y];
@@ -899,6 +901,8 @@ function drawPlay() {
     drawClose(g, sx, sy, t - closeAt);
   }
   if (arrow) drawGoalArrow(g, arrow);
+  shownSights = sightsShown(r, t);
+  for (const s of shownSights) if (s.mark) drawSightMark(g, s.mark, hudK);
   hudAt(0, 0, () => hudLevel(L, clockAt(L, r.t)));
   hudAt(W, 0, () => hudTime(L.dur - r.t, L.dur));
   hudAt(W / 2, H, () => text(g, `Reach the ${goalLabel(L)} unseen`, W / 2, 1052, 34, COL.goal, 800, 'center'), goalLift());
@@ -910,9 +914,23 @@ function drawPlay() {
 // Task 28.4: on a short screen (a phone held sideways) the grown top HUD covered enemies coming from the top edge. The
 // play camera's centre moves down there by the top HUD's height, so the runner is drawn that much below the middle of
 // the screen; an enemy dot the HUD still covers is drawn over it (drawPlay). The booth screen (hudK 1) is unchanged.
+// Task 34: it widens (guide.ts widenFor) to keep the soonest closing sight in frame with the runner.
 function playCam(r: Run, span: number): Cam {
   const drop = hudK > 1 ? topHudBottom() : 0;
-  return followCam(r.x, r.y + drop * span / H, span, !slab);
+  const near = closingSights(r.L, r.t, r.x, r.y)[0];
+  const wide = widenFor([r.x, r.y], near ? sightTarget([r.x, r.y], near.at, near.r) : null, span);
+  return followCam(r.x, r.y + drop * wide / H, wide, !slab);
+}
+// Task 34: no catch from off the screen. Every sight closing in on the runner (engine.ts closingSights) as last drawn:
+// whether its dome shows on the screen, and its red chevron on the screen's edge while its dot is off the screen
+type ShownSight = Closing & { inView: boolean; mark: SightMark | null };
+let shownSights: ShownSight[] = [];
+function sightsShown(r: Run, t: number): ShownSight[] {
+  return closingSights(r.L, t, r.x, r.y).map(c => {
+    const [cx, cy, rad] = screenCircle(c.at[0], c.at[1], c.r);
+    const inView = cx + rad > 0 && cx - rad < W && cy + rad > 0 && cy - rad < H;
+    return { ...c, inView, mark: sightMark([cx, cy], c.name.toUpperCase(), c.reachIn) };
+  });
 }
 const topHudBottom = () => Math.max(...playHud().slice(0, 2).map(b => b[3]));
 function hudTime(timeLeft: number, dur: number) {
@@ -961,12 +979,13 @@ function goalArrow(r: Run, t: number): EdgeArrow | null {
 // its rim and (the slab's dome) its top
 const RIM = 8;
 function screenSights(r: Run, t: number): Circle[] {
-  return sightCircles(r, t).map(([x, y, rad]) => {
-    const [cx, cy] = onScreen(x, y);
-    const edge = Array.from({ length: RIM }, (_, k) => onScreen(x + rad * Math.cos(k * 2 * Math.PI / RIM), y + rad * Math.sin(k * 2 * Math.PI / RIM)));
-    if (slab) edge.push(onSlab(x, y, rad));
-    return [cx, cy, Math.max(...edge.map(([ex, ey]) => Math.hypot(ex - cx, ey - cy)))];
-  });
+  return sightCircles(r, t).map(([x, y, rad]) => screenCircle(x, y, rad));
+}
+function screenCircle(x: number, y: number, rad: number): Circle {
+  const [cx, cy] = onScreen(x, y);
+  const edge = Array.from({ length: RIM }, (_, k) => onScreen(x + rad * Math.cos(k * 2 * Math.PI / RIM), y + rad * Math.sin(k * 2 * Math.PI / RIM)));
+  if (slab) edge.push(onSlab(x, y, rad));
+  return [cx, cy, Math.max(...edge.map(([ex, ey]) => Math.hypot(ex - cx, ey - cy)))];
 }
 // the way the ground goes from the runner toward the goal (engine.ts downhill()), as a direction on the screen as drawn;
 // null where the way is empty
@@ -1226,6 +1245,12 @@ if (TEST) {
     },
     // start the service worker as the public build does after loading (the other tests run without it)
     offline: () => keepForOffline(),
+    // Task 34: a scripted bot (scripts/bots.ts) steers every level from here on, instead of the keys; a session of a
+    // day's levels, as the attract loop starts it; and the sights closing in on the light as last drawn in play, each
+    // with whether its dome is on the screen and its edge chevron (null while its dot is on the screen)
+    bot: async (kind: string, seed: number) => { const b = await import('../../scripts/bots.ts'); botDrive = b.botSteer(kind as BotKind, b.random(seed)); },
+    playDay: (day: string) => newSession(pickLevels(day)),
+    sights: () => shownSights.map(s => ({ name: s.name, reachIn: s.reachIn, inView: s.inView, mark: s.mark })),
   };
 }
 

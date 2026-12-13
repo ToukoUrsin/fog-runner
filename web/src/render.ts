@@ -2,6 +2,7 @@ import { LevelData, Run, RC, RT, MAPN, GOALR, NWC, Threat, Alert, warns, heading
 import { wallContours, Loop } from './walls';
 import { Bump, bumpAge } from './bump';
 import { Box, Placed, Screen, Seg, Tag, placeYou, outTo, placeGoal, placeArrowLabel, placeTags, byPriority, dotBox, dotsUnder } from './labels';
+import type { SightMark } from './guide';
 export type { Box, Seg };
 
 export const W = 1920, H = 1080;
@@ -472,6 +473,28 @@ export function drawGoalArrow(g: CanvasRenderingContext2D, { x, y, angle }: Edge
   g.lineWidth = 5; g.strokeText(arrowWord.s, arrowWord.x, arrowWord.y);
   g.fillText(arrowWord.s, arrowWord.x, arrowWord.y);
   g.textAlign = 'center';
+}
+
+// Task 34: an enemy's sight closing in from off the screen (guide.ts sightMark): a red chevron `size` long (times k,
+// the HUD's scale) pointing at the enemy, and the player's name just inside it, both outlined dark to read on any ground
+const MARK_LABEL = 30;
+export function drawSightMark(g: CanvasRenderingContext2D, { x, y, angle, size, name }: SightMark, k = 1) {
+  const len = size * k, wide = len * 0.9, ux = Math.cos(angle), uy = Math.sin(angle);
+  g.beginPath();
+  g.moveTo(x + ux * len / 2, y + uy * len / 2);
+  g.lineTo(x - ux * len / 2 - uy * wide / 2, y - uy * len / 2 + ux * wide / 2);
+  g.lineTo(x - ux * len / 8, y - uy * len / 8);
+  g.lineTo(x - ux * len / 2 + uy * wide / 2, y - uy * len / 2 - ux * wide / 2);
+  g.closePath();
+  g.lineJoin = 'round'; g.lineWidth = 6 * k; g.strokeStyle = 'rgba(3,6,12,0.9)'; g.stroke();
+  g.fillStyle = COL.enemy; g.fill();
+  const font = MARK_LABEL * k;
+  g.font = `800 ${font}px ${FONT.ui}`;
+  const w = g.measureText(name).width, off = len / 2 + 14 * k + Math.abs(ux) * w / 2 + Math.abs(uy) * font / 2;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.lineWidth = 6 * k; g.strokeText(name, x - ux * off, y - uy * off);
+  g.fillStyle = COL.enemy; g.fillText(name, x - ux * off, y - uy * off);
+  g.textBaseline = 'alphabetic';
 }
 
 // the minimap's panel: the map, and under it the legend for the red (left out on a short screen, where it would be

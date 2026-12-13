@@ -4,7 +4,7 @@
 // may run into a wall). At level start the red vignette is light, so the first
 // frame reads: you, the goal's direction, the walls. Pure: main.ts and render.ts draw what these return.
 import { W, H, Cam, Box } from './render';
-import { MAPN, GOALR } from './engine';
+import { MAPN, GOALR, RC, MARK_AHEAD } from './engine';
 
 type Pt = [number, number];
 export const FOLLOW_SPAN = 7600;           // the play camera: map units across the screen height
@@ -127,6 +127,36 @@ export function introCam(runner: Pt, goal: Pt, t: number, span = FOLLOW_SPAN, fr
 export function playSpan(level: number, t: number): number {
   if (level !== 0) return FOLLOW_SPAN;
   return FOLLOW_SPAN * (1 - OPEN_CLOSER * (1 - smooth(t / OPEN_S)));
+}
+
+// Task 34: no catch from off the screen. A sight that can reach the light within MARK_AHEAD s (engine.ts
+// closingSights) while its enemy's dot is off the screen gets a red chevron on ARROW_BOX's edge, pointing at the
+// enemy, with the player's name; it grows from MARK_MIN to MARK_MAX as the sight closes in.
+export const MARK_MIN = 40, MARK_MAX = 88;   // the chevron's length, canvas units at hudK 1
+export interface SightMark { x: number; y: number; angle: number; size: number; name: string }
+export function sightMark(p: Pt, name: string, reachIn: number, box: Box = ARROW_BOX): SightMark | null {
+  const a = edgeArrow(p, box);
+  if (!a) return null;
+  const close = 1 - Math.max(0, Math.min(1, reachIn / MARK_AHEAD));
+  return { ...a, size: MARK_MIN + (MARK_MAX - MARK_MIN) * close, name };
+}
+// The play camera widens, up to WIDEN_MAX times its span, to keep the nearest closing sight in frame with the runner:
+// the part of its dome SIGHT_DEPTH map units deep on the runner's side, within WIDEN_IN of the screen's half-size
+// from the runner. sightTarget: that point for a sight of radius r at `at` (null when the runner is inside it already).
+export const WIDEN_MAX = 1.3;
+const SIGHT_DEPTH = 500;
+const WIDEN_IN = 0.85;
+export function sightTarget(runner: Pt, at: Pt, r = RC): Pt | null {
+  const d = Math.hypot(runner[0] - at[0], runner[1] - at[1]);
+  if (d <= r) return null;
+  const k = (d - r + SIGHT_DEPTH) / d;
+  return [runner[0] + (at[0] - runner[0]) * k, runner[1] + (at[1] - runner[1]) * k];
+}
+// the span, from `span` up to WIDEN_MAX times it, at which `p` shows with the runner at the camera's centre
+export function widenFor(runner: Pt, p: Pt | null, span: number): number {
+  if (!p) return span;
+  const need = Math.max(2 * Math.abs(p[1] - runner[1]), 2 * Math.abs(p[0] - runner[0]) * H / W) / WIDEN_IN;
+  return Math.min(span * WIDEN_MAX, Math.max(span, need));
 }
 
 // k = 0: a, k = 1: b; the span blends geometrically, so the zoom reads steady

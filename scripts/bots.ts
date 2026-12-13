@@ -41,13 +41,22 @@ function gauss(rand: () => number): number {
 // after every engine frame
 export function playLevel(L: LevelData, walk: Walk, kind: BotKind, rand: () => number, watch?: (run: Run) => void): Run {
   const run = new Run(L, walk);
-  let h: Vec = [0, 0];
-  for (let f = 0; !run.outcome; f++) {
-    if (f % DECIDE === 0) h = decide(kind, run, f, h, rand);
-    run.step(h[0], h[1]);
+  const steer = botSteer(kind, rand);
+  while (!run.outcome) {
+    const [dx, dy] = steer(run);
+    run.step(dx, dy);
     watch?.(run);
   }
   return run;
+}
+// the bot's heading for the run's next engine frame, decided every DECIDE frames of the run's clock; the booth's test
+// build drives a real session with it (main.ts __fog.bot)
+export function botSteer(kind: BotKind, rand: () => number): (run: Run) => Vec {
+  let h: Vec = [0, 0];
+  return run => {
+    if (run.frame % DECIDE === 0) h = decide(kind, run, run.frame, h, rand);
+    return h;
+  };
 }
 
 function decide(kind: BotKind, run: Run, f: number, h: Vec, rand: () => number): Vec {

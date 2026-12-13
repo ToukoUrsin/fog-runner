@@ -377,15 +377,38 @@ export function danger(L: LevelData, t: number, x: number, y: number): Threat[] 
   }
   return out;
 }
-// the first engine frame within WARN_AHEAD s at which the enemy, alive, sees (x, y), in seconds from t
-function reachIn(tr: Track, t: number, x: number, y: number): number | null {
-  for (let k = 0; k <= Math.round(WARN_AHEAD * FPS); k++) {
+// the first engine frame within `ahead` s at which the enemy, alive, sees (x, y), in seconds from t; with `walk` (map
+// units per second) its sight counts that much wider per second, as far as the light could walk into it by then
+export function reachIn(tr: Track, t: number, x: number, y: number, ahead = WARN_AHEAD, walk = 0): number | null {
+  for (let k = 0; k <= Math.round(ahead * FPS); k++) {
     const s = t + k / FPS;
     if (!tr.isAlive(s)) continue;
     const [ex, ey] = tr.at(s);
-    if (Math.hypot(x - ex, y - ey) < RC) return k / FPS;
+    if (Math.hypot(x - ex, y - ey) < RC + walk * k / FPS) return k / FPS;
   }
   return null;
+}
+// Task 34 (display only): every living enemy player and standing enemy tower whose sight can reach the light at (x, y)
+// within MARK_AHEAD s, the light standing still or walking straight into it at SPEED; the light moves at most SPEED,
+// so any catch is in this list for the MARK_AHEAD s before it. at: the sight's centre now; r: its radius; reachIn:
+// the seconds until then, soonest first.
+export const MARK_AHEAD = 3;
+export interface Closing { name: string; at: [number, number]; r: number; reachIn: number }
+export function closingSights(L: LevelData, t: number, x: number, y: number): Closing[] {
+  const out: Closing[] = [];
+  for (const e of enemyTracks(L)) {
+    if (!e.tr.isAlive(t)) continue;
+    const at = e.tr.at(t);
+    if (Number.isNaN(at[0])) continue;
+    const k = reachIn(e.tr, t, x, y, MARK_AHEAD, SPEED);
+    if (k !== null) out.push({ name: e.name, at, r: RC, reachIn: k });
+  }
+  for (const w of L.towers) {
+    if (w.team !== 'enemy' || (w.falls !== null && w.falls <= t)) continue;
+    const gap = Math.hypot(x - w.x, y - w.y) - RT;
+    if (gap < SPEED * MARK_AHEAD) out.push({ name: 'tower', at: [w.x, w.y], r: RT, reachIn: Math.max(0, gap / SPEED) });
+  }
+  return out.sort((a, b) => a.reachIn - b.reachIn);
 }
 // Where an enemy is heading (display only): its real path from t to HEADING_S s later, one point per engine frame, from
 // the same Track positions the rules use. It ends early where the enemy dies or blinks (recall, flash), so it never

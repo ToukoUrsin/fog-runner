@@ -1,0 +1,106 @@
+// Task 34: no catch from off the screen. engine.ts closingSights() lists every sight that can reach the light within
+// MARK_AHEAD s; guide.ts puts a chevron on the screen's edge for one whose dot is off the screen and widens the play
+// camera to keep the nearest one in frame. Made-up levels, no GRID data.
+import { describe, it, expect } from 'vitest';
+import { closingSights, Run, Walk, RC, RT, SPEED, FPS, NWC, MARK_AHEAD, LevelData, PlayerData, TowerData } from '../web/src/engine';
+import { sightMark, sightTarget, widenFor, followCam, ARROW_BOX, MARK_MIN, MARK_MAX, WIDEN_MAX, FOLLOW_SPAN } from '../web/src/guide';
+import { toScreen, W, H } from '../web/src/render';
+import { random } from '../scripts/bots';
+
+function enemy(name: string, samples: [number, number, number][], alive: [number, boolean][] = []): PlayerData {
+  return { name, team: 'enemy', fan: false, samples, alive };
+}
+function level(players: PlayerData[], towers: TowerData[] = []): LevelData {
+  return { id: 'test', start: [7500, 7500], goal: [14000, 14000], dur: 20, players, towers, events: [], fan_path: [], oracle_path: null, stats: {} } as unknown as LevelData;
+}
+const still = (name: string, x: number, y: number) => enemy(name, [[0, x, y], [60, x, y]]);
+const open = new Walk(new Uint8Array(NWC * NWC).fill(1));
+
+describe('closingSights()', () => {
+  it('lists a still sight the light could walk into within MARK_AHEAD s, and none farther', () => {
+    const near = RC + SPEED * (MARK_AHEAD - 0.5), far = RC + SPEED * (MARK_AHEAD + 0.5);
+    const [a] = closingSights(level([still('A', 5000, 5000)]), 0, 5000 + near, 5000);
+    expect(a).toMatchObject({ name: 'A', at: [5000, 5000], r: RC });
+    expect(a.reachIn).toBeCloseTo(MARK_AHEAD - 0.5, 1);
+    expect(closingSights(level([still('A', 5000, 5000)]), 0, 5000 + far, 5000)).toEqual([]);
+  });
+
+  it('lists a sight that walks onto a light standing still, soonest first, towers included', () => {
+    const walker = enemy('B', [[0, 2000, 5000], [10, 8000, 5000]]);   // 600 units a second toward the light
+    const tower: TowerData = { x: 5000, y: 5000 - RT - 100, team: 'enemy', falls: null };
+    const list = closingSights(level([walker], [tower]), 0, 5000, 5000);
+    expect(list.map(c => c.name)).toEqual(['tower', 'B']);
+    expect(list[0]).toMatchObject({ at: [tower.x, tower.y], r: RT });
+    expect(list[0].reachIn).toBeCloseTo(100 / SPEED, 6);
+  });
+
+  it('leaves out dead enemies, allies and fallen towers', () => {
+    const ally: PlayerData = { ...still('Ally', 5000, 5000), team: 'ally' };
+    const dead = enemy('Dead', [[0, 5000, 5000], [60, 5000, 5000]], [[0, false]]);
+    const towers: TowerData[] = [{ x: 5000, y: 5000, team: 'enemy', falls: 1 }];
+    expect(closingSights(level([ally, dead], towers), 2, 5000, 5000)).toEqual([]);
+  });
+
+  it('names every catcher for the MARK_AHEAD s before the catch, however the light moves', () => {
+    // enemies walking across the middle of an open map, the light walking a random path among them
+    const L = level([
+      enemy('A', [[0, 3000, 6000], [20, 12000, 9000]]), enemy('B', [[0, 12000, 6000], [20, 3000, 8000]]),
+      enemy('C', [[0, 7500, 2000], [20, 7500, 13000]]),
+    ], [{ x: 9500, y: 9500, team: 'enemy', falls: null }]);
+    let catches = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const rand = random(seed), r = new Run(L, open), named: string[][] = [];
+      let h = [0, 0];
+      while (!r.outcome) {
+        named.push(closingSights(L, r.t, r.x, r.y).map(c => c.name));
+        if (r.frame % 10 === 0) h = [Math.round(rand() * 2 - 1), Math.round(rand() * 2 - 1)];
+        r.step(h[0], h[1]);
+      }
+      if (r.outcome.kind !== 'caught') continue;
+      catches++;
+      const by = r.outcome.by;
+      const before = named.slice(-Math.round(MARK_AHEAD * FPS));
+      before.forEach((n, i) => expect(n, `seed ${seed}: ${by} listed ${before.length - i} frames before the catch`).toContain(by));
+    }
+    expect(catches).toBeGreaterThan(5);
+  });
+});
+
+describe('the edge chevron', () => {
+  it('is there only while the dot is off the screen, on ARROW_BOX\'s edge, pointing at it', () => {
+    expect(sightMark([W / 2, H / 2], 'A', 1)).toBeNull();
+    const m = sightMark([W + 400, H / 2], 'QUAD', 1)!;
+    expect(m.name).toBe('QUAD');
+    expect(m.x).toBeCloseTo(ARROW_BOX[2], 6);
+    expect(m.angle).toBeCloseTo(Math.atan2(H / 2 - (ARROW_BOX[1] + ARROW_BOX[3]) / 2, W + 400 - (ARROW_BOX[0] + ARROW_BOX[2]) / 2), 6);
+  });
+
+  it('grows from MARK_MIN to MARK_MAX as the sight closes in', () => {
+    const size = (s: number) => sightMark([-300, H / 2], 'A', s)!.size;
+    expect(size(MARK_AHEAD)).toBeCloseTo(MARK_MIN, 6);
+    expect(size(0)).toBeCloseTo(MARK_MAX, 6);
+    expect(size(1)).toBeGreaterThan(size(2));
+  });
+});
+
+describe('the widening play camera', () => {
+  const runner: [number, number] = [7000, 7000];
+
+  it('aims SIGHT_DEPTH into the dome on the runner\'s side, and at nothing once the runner is inside', () => {
+    const p = sightTarget(runner, [7000 + RC + 1000, 7000])!;
+    expect(p[0]).toBeCloseTo(7000 + 1500, 6); expect(p[1]).toBeCloseTo(7000, 6);
+    expect(sightTarget(runner, [7000 + RC - 10, 7000])).toBeNull();
+    expect(sightTarget(runner, [7000, 7000 + RT + 200], RT)![1]).toBeCloseTo(7700, 6);
+  });
+
+  it('keeps the span when the point shows, widens to show it, and never past WIDEN_MAX', () => {
+    expect(widenFor(runner, null, FOLLOW_SPAN)).toBe(FOLLOW_SPAN);
+    expect(widenFor(runner, [7100, 7100], FOLLOW_SPAN)).toBe(FOLLOW_SPAN);
+    const p: [number, number] = [7000, 7000 + FOLLOW_SPAN * 0.55];
+    const span = widenFor(runner, p, FOLLOW_SPAN);
+    expect(span).toBeGreaterThan(FOLLOW_SPAN);
+    const [, sy] = toScreen(followCam(runner[0], runner[1], span), ...p);
+    expect(sy).toBeGreaterThanOrEqual(0); expect(sy).toBeLessThanOrEqual(H);
+    expect(widenFor(runner, [7000, 7000 + 10 * FOLLOW_SPAN], FOLLOW_SPAN)).toBeCloseTo(FOLLOW_SPAN * WIDEN_MAX, 6);
+  });
+});
