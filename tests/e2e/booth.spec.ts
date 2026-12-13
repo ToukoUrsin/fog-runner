@@ -1686,6 +1686,46 @@ for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
         await waitState(page, 'attract', 5000);
       }
     });
+
+    // Task 35.3: "the level 1 intro card's edge gradient covers the runner's start light" (slab view). Today's levels,
+    // each opened as level 1 (it counts down by itself), every 0.1 s of the whole intro: while the card is drawn, the
+    // runner's light as drawn (its halo's box) and the goal ring's points keep off the card's band, its lines and its
+    // prompt; the card is gone before the camera eases into the follow camera, so it never covers them on the way.
+    test('the card keeps off the runner\'s light and the goal through the whole intro, in the flat and the slab view', async ({ page }) => {
+      test.setTimeout(300000);
+      await page.goto('/');
+      await waitState(page, 'attract', 30000);
+      await page.evaluate(() => (window as any).__fog.lite());
+      const ids: string[] = await page.evaluate(() => (window as any).__fog.levels());
+      for (const id of ids) {
+        const shots = await page.evaluate(async id => {
+          const f = (window as any).__fog, out: any[] = [];
+          f.manual(true);
+          await f.playFirst(id);
+          for (let n = 0; n < 60 && f.state().state === 'intro'; n++) {
+            f.tick(n ? 6 : 0);
+            const intro = f.intro();
+            if (intro) out.push({ t: f.state().stateT, intro });
+          }
+          return out;
+        }, id);
+        expect(shots.length, `${id}: intro frames`).toBeGreaterThan(20);
+        expect(shots.some(s => s.intro.card === 0), `${id}: the card is gone before play`).toBe(true);
+        for (const s of shots) {
+          const at = `${id} at ${s.t.toFixed(1)} s`;
+          const { light, ring, band, prompt, lines, card } = s.intro;
+          if (!card) continue;
+          expect(overlap(light, band) || overlap(light, prompt), `${at}: the card over the runner's light`).toBe(false);
+          for (const l of lines) expect(overlap(light, l.box), `${at}: "${l.s}" over the runner's light`).toBe(false);
+          ring.forEach((p: number[], i: number) => {
+            expect(inBox(p, band) || inBox(p, prompt), `${at}: the card over ring point ${i}`).toBe(false);
+          });
+        }
+        await page.evaluate(() => { const f = (window as any).__fog; f.manual(false); });
+        await operatorCombo(page);
+        await waitState(page, 'attract', 5000);
+      }
+    });
   });
 }
 

@@ -372,6 +372,7 @@ const RUNNER_R = 17;          // 34 px across at 1080p
 export const RUNNER_Z = 60;   // the slab's runner and goal ring stand this high (slab.ts)
 const YOU_FONT = 36;
 const flicker = (t: number) => 1 + 0.08 * Math.sin(t * 23) + 0.05 * Math.sin(t * 37);
+export const RUNNER_HALO = RUNNER_R * 2.8 * 1.13;   // the core's halo at its widest flicker: the light as drawn
 function runnerCore(g: CanvasRenderingContext2D, x: number, y: number, flick: number, amber = false) {
   const R = RUNNER_R * 2.8 * flick;
   const col = amber ? HALO_WARNED : HALO_GOLD;

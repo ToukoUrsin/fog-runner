@@ -1,5 +1,5 @@
 import { LevelData, Run, Walk, FPS, RC, MAPN, GOALR, downhill, wayPath, danger, alertLevel, closingSights, Closing } from './engine';
-import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, RUNNER_Z, drawMap, drawWorld, drawBump, drawClose, drawSlabOverlay, drawGoalArrow, arrowFootprint, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN, drawDotsOver, raisedDots, drawSightMark } from './render';
+import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, RUNNER_Z, RUNNER_HALO, drawMap, drawWorld, drawBump, drawClose, drawSlabOverlay, drawGoalArrow, arrowFootprint, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN, drawDotsOver, raisedDots, drawSightMark } from './render';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, tagMin, resultScale, HUD_SMALLEST, MINI_SIZE } from './hud';
 import { Placed, Tag, placeTags } from './labels';
 import { stackLines, lineBox } from './card';
@@ -17,7 +17,7 @@ import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, merg
 import { cacheForOffline } from './offline';
 import { lessonIn, countWords, reallyLine, clockAt, whoLine, taskLine, madeItLine } from './lesson';
 import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
-import { introCam, frameAll, introPoints, followCam, blendCam, playSpan, edgeArrow, clearOfSight, Circle, vignetteStrength, warningsOn, introLayout, ontoMap, IntroLayout, TOP_LAYOUT, BAND_FADE, sightMark, SightMark, sightTarget, widenFor } from './guide';
+import { introCam, frameAll, introPoints, followCam, blendCam, playSpan, edgeArrow, clearOfSight, Circle, vignetteStrength, warningsOn, introLayout, ontoMap, IntroLayout, TOP_LAYOUT, BAND_FADE, cardAlpha, sightMark, SightMark, sightTarget, widenFor } from './guide';
 import { INTRO_S, INTRO_DEAF_S, WALK_OFF_S, INITIALS_DEAF_S, RESULT_DEAF_S, RESULT_WAIT_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
 import { LIVE_CHANNEL, LiveRun, LiveSender, liveRun } from './live';
 import type { BotKind } from '../../scripts/bots.ts';
@@ -251,7 +251,8 @@ function startLevel() {
 }
 // The intro card shows the runner and the goal together (Task 26.1): its camera frames both, the goal's whole ring
 // in the card layout's frame, clear of the card's text, as the view draws them (the slab tilted as its intro is), and
-// holds them there until the countdown is under way; only then does it ease into the follow camera. Task 28.4: the
+// holds them there until the countdown is under way; the card fades out, and only then does the camera ease into the
+// follow camera (Task 35.3: the card never covers the runner or the goal on the way). Task 28.4: the
 // card's text goes in a side column where the map would leave a side of the screen dark (guide.ts introLayout), and
 // the flat view moves the pair off the map's edge as far as the frame allows, so no third of the screen is empty.
 let introFrame: Cam = { cx: 0, cy: 0, span: 1 };
@@ -788,7 +789,8 @@ function drawAttract() {
 }
 function drawIntro() {
   const r = run!;
-  const avoid = [introLay.band, introLay.prompt];
+  const card = cardAlpha(introClock());
+  const avoid = card > 0 ? [introLay.band, introLay.prompt] : [introLay.prompt];
   if (slab) {
     drawSlab(cam, FAIR_TILT_MIN, 0, r, 0, stateT > 1.5, [r.x, r.y], stateT);
     drawSlabOverlay(g, onSlab, H / cam.span, r, 0, PUCK_H, avoid, [r.x, r.y], stateT);
@@ -798,8 +800,12 @@ function drawIntro() {
   }
   vignette(g, 0, vignetteStrength(0));
   g.fillStyle = `rgba(3,5,10,${Math.max(0, 0.45 - stateT * 0.3).toFixed(3)})`; g.fillRect(0, 0, W, H);
-  drawCardBand(introLay);
-  for (const l of introLines()) text(g, l.s, l.x, l.y, l.size, l.color, l.weight, 'center');
+  if (card > 0) {
+    g.globalAlpha = card;
+    drawCardBand(introLay);
+    for (const l of introLines()) text(g, l.s, l.x, l.y, l.size, l.color, l.weight, 'center');
+    g.globalAlpha = 1;
+  }
   const p = introPromptLine();
   text(g, p.s, p.x, p.y, p.size, COL.gold, 800, 'center');
 }
@@ -996,6 +1002,10 @@ function goalWay(r: Run): [number, number] | null {
   return [to[0] - from[0], to[1] - from[1]];
 }
 function onScreen(x: number, y: number) { return slab ? onSlab(x, y, 0) : toScreen(cam, x, y); }
+function runnerLightBox(r: Run): Box {
+  const [x, y] = slab ? onSlab(r.x, r.y, RUNNER_Z) : toScreen(cam, r.x, r.y);
+  return [x - RUNNER_HALO, y - RUNNER_HALO, x + RUNNER_HALO, y + RUNNER_HALO];
+}
 // frozen at the end of the level: every actor where it stood, the paths up to that moment
 function drawResult() {
   const r = run!, o = r.outcome!, view = resultView!;
@@ -1227,6 +1237,9 @@ if (TEST) {
       // band's solid part), the card's side ('top', 'left' or 'right'), and the map's corners on the screen
       lines: introLines().map(l => ({ s: l.s, box: l.box })), text: introLay.text, side: introLay.side,
       map: [[0, 0], [MAPN, 0], [MAPN, MAPN], [0, MAPN]].map(([x, y]) => onScreen(x, y)),
+      // Task 35.3: the runner's light as drawn (its core's halo, at the height the slab draws it) and the card's
+      // opacity (its band and lines; 0: not drawn, only the countdown line is)
+      light: runnerLightBox(run), card: cardAlpha(introClock()),
     } : null),
     // the attract screen as last drawn (Task 28.4): the map's corners in the flat view (null on the slab), the footer
     // line's box (null before the replay is in) and today's best panel (null when the board is empty)

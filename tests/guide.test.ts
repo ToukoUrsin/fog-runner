@@ -1,8 +1,8 @@
 // Where to go: the intro shows the runner and the goal together, then lands on the follow camera; the arrow sits on
 // the screen's edge and points at an off-screen goal; the vignette is light at level start.
 import { describe, it, expect } from 'vitest';
-import { introCam, frameBoth, frameAll, introPoints, followCam, blendCam, playSpan, edgeArrow, clearOfSight, boxInCircle, Arrow, Circle, vignetteStrength, warningsOn, CALM_WARN_S, FRAME_BOX, FRAME_S, EASE_S, ARROW_BOX, FOLLOW_SPAN, OPEN_CLOSER, OPEN_S, introLayout, sideLayout, ontoMap, TOP_LAYOUT, IntroLayout } from '../web/src/guide';
-import { toScreen, W, H, Box } from '../web/src/render';
+import { introCam, frameBoth, frameAll, introPoints, followCam, blendCam, playSpan, edgeArrow, clearOfSight, boxInCircle, Arrow, Circle, vignetteStrength, warningsOn, CALM_WARN_S, FRAME_BOX, FRAME_S, EASE_S, CARD_FADE_S, cardAlpha, ARROW_BOX, FOLLOW_SPAN, OPEN_CLOSER, OPEN_S, introLayout, sideLayout, ontoMap, TOP_LAYOUT, IntroLayout } from '../web/src/guide';
+import { toScreen, W, H, Box, RUNNER_HALO } from '../web/src/render';
 import { INTRO_S } from '../web/src/session';
 import { GOALR, MAPN } from '../web/src/engine';
 import { slabFrame, cameraPose, screenPoint, SLAB_FOV, FAIR_TILT_MIN } from '../web/src/slabgeo';
@@ -42,6 +42,21 @@ describe('the intro camera', () => {
       expect(Math.hypot(c.cx - last.cx, c.cy - last.cy)).toBeLessThan(200);
       expect(Math.abs(Math.log(c.span / last.span))).toBeLessThan(0.05);
       last = c;
+    }
+  });
+
+  // Task 35.3: the card's band covered the runner's light once the camera moved. The card is drawn whole for 1.6 s,
+  // fades out, and is gone before the camera leaves the frame; the camera holds the frame until then.
+  it('draws the card while the camera frames the pair, and has it gone before the camera moves', () => {
+    expect(FRAME_S - CARD_FADE_S).toBeGreaterThanOrEqual(1.6);
+    for (const t of [0, 1, 1.5]) expect(cardAlpha(t)).toBe(1);
+    expect(cardAlpha(FRAME_S - CARD_FADE_S)).toBeCloseTo(1, 9);
+    expect(cardAlpha(FRAME_S - CARD_FADE_S / 2)).toBeGreaterThan(0);
+    expect(cardAlpha(FRAME_S - CARD_FADE_S / 2)).toBeLessThan(1);
+    for (const t of [FRAME_S, FRAME_S + 0.01, FRAME_S + EASE_S, INTRO_S]) expect(cardAlpha(t)).toBe(0);
+    const framed = introCam(runner, goal, 0);
+    for (let t = 0; t <= INTRO_S; t += 1 / 60) {
+      if (cardAlpha(t) > 0) expect(introCam(runner, goal, t), `camera at ${t.toFixed(2)} s`).toEqual(framed);
     }
   });
 
@@ -91,6 +106,13 @@ describe('the intro camera', () => {
   it("frames the goal's whole ring, with room for its name between the card's text and its prompt", () => {
     expect(FRAME_BOX[1] - 460).toBeGreaterThanOrEqual(48);
     expect(930 - FRAME_BOX[3]).toBeGreaterThanOrEqual(48);
+    // Task 35.3: and the runner's light (its halo) framed anywhere in the box keeps off the band and the prompt
+    expect(FRAME_BOX[1] - RUNNER_HALO).toBeGreaterThan(TOP_LAYOUT.band[3]);
+    expect(FRAME_BOX[3] + RUNNER_HALO).toBeLessThan(TOP_LAYOUT.prompt[1]);
+    for (const side of ['left', 'right'] as const) {
+      const lay = sideLayout(side);
+      expect(Math.min(Math.abs(lay.frame[0] - lay.band[2]), Math.abs(lay.band[0] - lay.frame[2]))).toBeGreaterThan(RUNNER_HALO);
+    }
     const pairs: [number, number][][] = [[runner, goal], [[600, 600], [14400, 14400]], [[7000, 2000], [7400, 13800]], [[1000, 7500], [14000, 7400]]];
     for (const [a, b] of pairs) {
       const c = introCam(a, b, 0);

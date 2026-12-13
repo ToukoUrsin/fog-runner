@@ -9,10 +9,12 @@ import { MAPN, GOALR, RC, MARK_AHEAD } from './engine';
 type Pt = [number, number];
 export const FOLLOW_SPAN = 7600;           // the play camera: map units across the screen height
 // screen area the intro frames the runner and the goal's ring in: below its text band (to y 460) and above its prompt
-// (from y 930) by the goal's name (about 50 px) either way, so the name fits above the ring or below it (Task 26.1)
-export const FRAME_BOX: Box = [200, 510, W - 200, 870];
-export const FRAME_S = 1.6;                // intro seconds with both in frame
-export const EASE_S = 1.3;                 // then this long to ease into the follow camera (both within the 3 s intro)
+// (from y 930) by the goal's name (about 50 px) either way, so the name fits above the ring or below it (Task 26.1),
+// and by the runner's halo (render.ts RUNNER_HALO, 54 px), so its light keeps off the band's faded edge (Task 35.3)
+export const FRAME_BOX: Box = [200, 520, W - 200, 870];
+export const FRAME_S = 1.9;                // intro seconds with both in frame
+export const CARD_FADE_S = 0.3;            // the card fades out over the last of them, before the camera moves
+export const EASE_S = 1.0;                 // then this long to ease into the follow camera (both within the 3 s intro)
 export const ARROW_BOX: Box = [300, 230, W - 90, H - 110];   // the arrow runs on this box's edge, clear of the HUD
 export const OPEN_CLOSER = 0.15;           // level 1 opens this much closer than the play camera (span 15% smaller)
 export const OPEN_S = 3;                   // and eases out to it over this many seconds of play
@@ -121,6 +123,9 @@ export function introCam(runner: Pt, goal: Pt, t: number, span = FOLLOW_SPAN, fr
   const k = smooth((t - FRAME_S) / EASE_S);
   return blendCam(frame, followCam(runner[0], runner[1], span), k);
 }
+// Task 35.3: the intro card (its band and lines) t seconds into the countdown: fully drawn, then gone by FRAME_S, so
+// the camera never brings the runner or the goal under it; the countdown line stays
+export function cardAlpha(t: number) { return smooth((FRAME_S - t) / CARD_FADE_S); }
 
 // the follow camera's span t seconds into play of level `level` (0 = the first): level 1 opens OPEN_CLOSER closer,
 // so the runner reads big and moves fast on screen, and eases out to FOLLOW_SPAN over OPEN_S; the other levels keep it
