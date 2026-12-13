@@ -1,6 +1,6 @@
 import { LevelData, Run, Walk, FPS, RC, MAPN, GOALR, downhill, wayPath, danger, alertLevel } from './engine';
 import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, RUNNER_Z, drawMap, drawWorld, drawBump, drawClose, drawSlabOverlay, drawGoalArrow, arrowFootprint, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN, drawDotsOver, raisedDots } from './render';
-import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, tagMin, resultScale, HUD_SMALLEST } from './hud';
+import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, tagMin, resultScale, HUD_SMALLEST, MINI_SIZE } from './hud';
 import { Placed, Tag, placeTags } from './labels';
 import { stackLines, lineBox } from './card';
 import { Slab, createSlab, PUCK_H } from './slab';
@@ -853,7 +853,7 @@ function introPrompt() {
 // HUD panels, the minimap (with its legend on a tall screen), and the bottom lines, each with the screen corner or
 // edge it grows from on a short screen (hud.ts); words over the map stay off them. Grown, the goal line at the bottom
 // would meet the score line, so it is lifted above it.
-const MINI = { x: 40, y: H - 400, size: 220 };
+const MINI = { x: 40, y: H - 450, size: MINI_SIZE };
 const SCORE_LINE: Box = [W - 600, 1020, W - 30, 1062];
 let hudK = 1;          // the play HUD's scale, from the canvas's height on screen (fit)
 let hudLegend = true;  // the minimap's legend is drawn (fit)

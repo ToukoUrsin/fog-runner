@@ -491,9 +491,18 @@ export function minimap(g: CanvasRenderingContext2D, run: Run, t: number, fx: nu
   if (way.length) miniWay(g, [m(fx, fy), ...way.map(([x, y]) => m(x, y))]);
   const [gx, gy] = m(run.L.goal[0], run.L.goal[1]);
   g.strokeStyle = COL.goal; g.lineWidth = 3; g.beginPath(); g.arc(gx, gy, 9, 0, Math.PI * 2); g.stroke();
+  miniDomes(g, run, t, m, size / MAPN);
   for (const e of run.enemies) { if (!e.tr.isAlive(t)) continue; const [a, b] = e.tr.at(t); if (Number.isNaN(a)) continue; const [x, y] = m(a, b); g.fillStyle = COL.enemy; g.beginPath(); g.arc(x, y, 5, 0, Math.PI * 2); g.fill(); }
   for (const e of run.allies) { if (!e.tr.isAlive(t)) continue; const [a, b] = e.tr.at(t); if (Number.isNaN(a)) continue; const [x, y] = m(a, b); g.fillStyle = COL.ally; g.beginPath(); g.arc(x, y, 4, 0, Math.PI * 2); g.fill(); }
   const [x, y] = m(fx, fy); g.fillStyle = COL.gold; g.beginPath(); g.arc(x, y, 6, 0, Math.PI * 2); g.fill();
+}
+// Task 34: the sights on the minimap too, at their true size (k: minimap px per map unit): each tower's and each
+// living enemy's dome, filled faint red with a red rim
+function miniDomes(g: CanvasRenderingContext2D, run: Run, t: number, m: (x: number, y: number) => [number, number], k: number) {
+  const domes: [number, number, number][] = run.enemyTowersAt(t).map(w => [w.x, w.y, RT]);
+  for (const e of run.enemies) { if (!e.tr.isAlive(t)) continue; const [a, b] = e.tr.at(t); if (!Number.isNaN(a)) domes.push([a, b, RC]); }
+  g.fillStyle = 'rgba(255,42,31,0.22)'; g.strokeStyle = 'rgba(255,90,80,0.85)'; g.lineWidth = 1.5;
+  for (const [a, b, r] of domes) { const [x, y] = m(a, b); g.beginPath(); g.arc(x, y, r * k, 0, Math.PI * 2); g.fill(); g.stroke(); }
 }
 function miniWay(g: CanvasRenderingContext2D, pts: [number, number][]) {
   g.save();

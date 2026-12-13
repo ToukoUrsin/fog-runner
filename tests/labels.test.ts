@@ -2,7 +2,7 @@
 // and everything stays inside the screen by a margin.
 import { describe, it, expect } from 'vitest';
 import { Box, Screen, Seg, overlaps, placeYou, outTo, placeGoal, placeTags, placeArrowLabel, byPriority, lineCover, dotBox, dotsUnder } from '../web/src/labels';
-import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, tagMin, resultScale, MIN_TEXT_CSS, HUD_SMALLEST, MINI_MIN_CSS, RESULT_MIN_CSS } from '../web/src/hud';
+import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, tagMin, resultScale, MIN_TEXT_CSS, HUD_SMALLEST, MINI_MIN_CSS, RESULT_MIN_CSS, MINI_SIZE } from '../web/src/hud';
 import { tagFont, TAG_MIN } from '../web/src/render';
 
 const SC: Screen = { w: 1920, h: 1080, margin: 12 };
@@ -237,6 +237,11 @@ describe('the HUD on short screens', () => {
     expect(minimapShown(390, 220, hudScale(390))).toBe(true);
     expect(220 * hudScale(390) * 390 / 1080).toBeGreaterThanOrEqual(MINI_MIN_CSS - 0.5);
     expect(minimapShown(390, 220, 1)).toBe(false);
+  });
+  it('the minimap is at least 260 px wide at 1920x1080 and grows with the HUD on a phone', () => {
+    expect(MINI_SIZE * hudScale(1080)).toBeGreaterThanOrEqual(260);
+    expect(minimapShown(390, MINI_SIZE, hudScale(390))).toBe(true);
+    expect(MINI_SIZE * hudScale(390)).toBeGreaterThan(MINI_SIZE);
   });
   it('a panel grows from its corner', () => {
     const b = scaleBox([28, 26, 668, 176], 0, 0, 1.5);

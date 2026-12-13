@@ -8,6 +8,9 @@ export const MIN_TEXT_CSS = 12;    // no HUD text smaller than this many CSS px
 export const HUD_SMALLEST = 24;    // the smallest HUD font, canvas units at full size (the minimap's legend aside)
 const SHORT_CSS_H = 720;           // shorter than this (CSS px): the minimap's legend is left out
 export const MINI_MIN_CSS = 110;   // the minimap is at least this many CSS px across, or hidden
+// the minimap's width at full size (Task 34: at least 260 at 1920x1080, where a judge called 150 px tiny); it ends
+// before x 320, where the HUD-free part of the play screen starts
+export const MINI_SIZE = 270;
 const MARGIN = 12;                 // canvas units at full size
 const MARGIN_CSS = 8;              // at least this many CSS px on a small screen
 
