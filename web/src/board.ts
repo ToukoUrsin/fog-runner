@@ -6,7 +6,8 @@
 // browser over a BroadcastChannel, and from a game anywhere through the server's event stream (event "live", Task 35.4).
 // Task 36: with the chase, while the server is live, a QR code and the short address of /call let the line call the
 // level, with the split from the event stream (event "calls") and after the level how many called it; the board moves
-// down below them.
+// down below them. Task 39.2: the QR code opens /call?b=CODE for the booth code of the game in the chase (the booth
+// server's own code, or the one the hosted server gave that game), printed small under it; the split shown is that code's.
 import { W, H, COL, FONT, text, panel, type Box } from './render';
 import { Entry, CHANNEL, localBoard, resendLost } from './scores';
 import { cacheForOffline } from './offline';
@@ -15,7 +16,7 @@ import { freshRow } from './rows';
 import { drawLive, loadLiveMap, liveMapReady, liveBox, liveVerdict, LIVE_BOARD_X } from './livemap';
 import { qrCode, QR_QUIET, type QR } from './qr';
 import type { Split } from './calls';
-import { asSplit, boardLine, callAddress, isLoopbackHost, shortAddress, splitFor, type Where } from './line';
+import { asSplit, boardCode, boardLine, callAddress, isLoopbackHost, liveCode, shortAddress, splitFor, type Where } from './line';
 
 type Source = 'server' | 'local';
 
@@ -33,8 +34,9 @@ const WHERE_EVERY_MS = 15000; // at localhost: the laptop may join the venue's W
 interface Layout { title: number; titleSize: number; date: boolean; rowY: number; rowH: number; font: number; foot: boolean }
 const ROOMY: Layout = { title: 150, titleSize: 100, date: true, rowY: 318, rowH: 66, font: 56, foot: true };
 const UNDER_LINE: Layout = { title: 384, titleSize: 64, date: false, rowY: 470, rowH: 58, font: 50, foot: false };
-// the line's panel over the board: the QR code at its left, the words to the right of it
-const LINE = { x: 20, y: 14, w: 980, h: 290, qr: 262, textX: 316 };
+// the line's panel over the board: the QR code at its left with the booth code under it, the words to the right of it
+const LINE = { x: 20, y: 14, w: 980, h: 290, qr: 230, textX: 316 };
+const MAX_SPLITS = 256;   // the hosted server sends every game's split; the oldest are dropped
 
 let rows: Entry[] = [];
 let source: Source | null = null;
@@ -47,8 +49,11 @@ let fresh: { key: string; since: number | null } | null = null;
 let mine: Entry[] = [];
 // the server's clock at its last push, and performance.now() then: rows are stamped on the server's clock
 let serverClock: { at: number; local: number } | null = null;
-// the line (Task 36): the level being called, from the server; the /call address phones scan and its QR code
-let split: Split | null = null;
+// the line (Task 36): the level being called per booth code, from the server; what api/where said (at localhost);
+// the code the server put on the followed game's live messages; the /call address phones scan and its QR code
+const splits = new Map<string, Split>();
+let where: Where | null = null;
+let chaseCode = { src: '', code: '' };
 let callUrl: string | null = null;
 let callQr: QR | null = null;
 
@@ -78,17 +83,24 @@ function connect() {
   const es = new EventSource('api/scores/stream');
   es.onmessage = m => fromServer(JSON.parse(m.data));
   es.addEventListener('live', m => hearLive(JSON.parse((m as MessageEvent).data)));
-  es.addEventListener('calls', m => { split = asSplit(JSON.parse((m as MessageEvent).data)); });
-  es.onerror = () => { es.close(); live = false; split = null; showLocal(); window.setTimeout(connect, RETRY_MS); };
+  es.addEventListener('calls', m => keepSplit(asSplit(JSON.parse((m as MessageEvent).data))));
+  es.onerror = () => { es.close(); live = false; splits.clear(); showLocal(); window.setTimeout(connect, RETRY_MS); };
 }
-// the address phones reach /call at: this page's site, or at localhost the one the booth server reports (api/where)
-async function findCallAddress() {
-  const page = new URL(window.location.href);
-  const local = isLoopbackHost(page.hostname);
-  const where: Where | null = local ? await fetch('api/where', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null) : null;
-  setCallAddress(callAddress(page, where));
-  if (local) window.setTimeout(findCallAddress, WHERE_EVERY_MS);
+function keepSplit(s: Split | null) {
+  if (!s) return;
+  splits.delete(s.b); splits.set(s.b, s);
+  if (splits.size > MAX_SPLITS) splits.delete(splits.keys().next().value!);
 }
+// the booth code of the game in the chase (null: none known yet)
+const code = () => boardCode(chaseCode.src === chase.source() ? chaseCode.code : null, where);
+const codeSplit = () => splits.get(code() ?? '') ?? null;
+// the booth server's network address and code (api/where), asked at localhost; elsewhere /call is on this page's site
+async function findWhere() {
+  if (!isLoopbackHost(window.location.hostname)) return;
+  where = await fetch('api/where', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null);
+  window.setTimeout(findWhere, WHERE_EVERY_MS);
+}
+// the address phones reach /call at, with the chase's code: worked out each frame, its QR code only when it changes
 function setCallAddress(url: string | null) {
   if (url === callUrl) return;
   callUrl = url;
@@ -110,6 +122,8 @@ function listenLive() {
 function hearLive(m: unknown) {
   if (following !== null && (m as { src?: unknown } | null)?.src !== following) return;
   chase.take(m, performance.now());
+  const b = liveCode(m);
+  if (b && (m as { src: string }).src === chase.source()) chaseCode = { src: chase.source(), code: b };
   const r = chase.current(performance.now());
   if (r) loadLiveMap(r.data);
 }
@@ -123,6 +137,7 @@ function draw(now: number) {
   const run = chase.current(now);
   const lay = layout(now);
   cx = boardX(now);
+  setCallAddress(callAddress(new URL(window.location.href), where, code()));
   markFresh();
   if (fresh && fresh.since === null) fresh.since = now;
   text(g, "TODAY'S BEST", cx, lay.title, lay.titleSize, COL.goal, 800, 'center');
@@ -151,9 +166,11 @@ function drawLine(run: LiveRun, q: QR) {
   const tx = LINE.x + LINE.textX;
   panel(g, LINE.x, LINE.y, LINE.w, LINE.h, 0.6);
   drawQr(q, LINE.x + 14, LINE.y + 14, LINE.qr);
+  const b = code();
+  if (b) text(g, `CODE ${b}`, LINE.x + 14 + LINE.qr / 2, LINE.y + LINE.h - 14, 30, COL.text, 700, 'center', FONT.mono);
   text(g, 'CALL IT ON YOUR PHONE', tx, LINE.y + 78, 44, COL.gold, 800);
   text(g, shortAddress(callUrl ?? ''), tx, LINE.y + 146, 38, COL.text, 600, 'left', FONT.mono);
-  const s = splitFor(split, run);
+  const s = splitFor(codeSplit(), run);
   text(g, boardLine(s), tx, LINE.y + 222, 34, s?.outcome ? COL.goal : COL.text, 700);
 }
 // dark modules on white with the quiet zone, in whole canvas units a module
@@ -205,10 +222,11 @@ if (import.meta.env.VITE_TEST === '1') {
     heard: () => chase.heard,
     follow: (src: string) => { following = src; chase = new LiveView(); },
     boxes: () => ({ board: boardBox(performance.now()), chase: liveBox(), line: lineShown(performance.now()) ? lineBox() : null }),
-    // the line's panel (Task 36): shown or not, the /call address in its QR code, and the words under the address
+    // the line's panel (Task 36): shown or not, the /call address in its QR code, the words under the address, and the
+    // booth code under the QR code (Task 39.2)
     line: () => {
       const r = chase.current(performance.now());
-      return { shown: lineShown(performance.now()), url: callUrl, qr: callQr?.length ?? 0, words: r ? boardLine(splitFor(split, r)) : null };
+      return { shown: lineShown(performance.now()), url: callUrl, qr: callQr?.length ?? 0, words: r ? boardLine(splitFor(codeSplit(), r)) : null, code: code() };
     },
   };
 } else if (import.meta.env.PROD) {
@@ -219,6 +237,6 @@ showLocal();
 listenLocal();
 listenLive();
 connect();
-findCallAddress();
+findWhere();
 resendLost();
 requestAnimationFrame(draw);

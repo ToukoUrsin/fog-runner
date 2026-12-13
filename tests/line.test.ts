@@ -1,11 +1,12 @@
 // Task 36: what /board and the result screen say about the line's calls, and the /call address in /board's QR code.
+// Task 39.2: the address carries the booth code of the game in the chase.
 import { describe, it, expect } from 'vitest';
-import { asSplit, boardLine, callAddress, calledLine, isLoopbackHost, shortAddress, splitFor, splitLine } from '../web/src/line';
+import { asSplit, boardCode, boardLine, callAddress, calledLine, isLoopbackHost, liveCode, shortAddress, splitFor, splitLine } from '../web/src/line';
 import type { Split } from '../web/src/calls';
 import { qrCode } from '../web/src/qr';
 
 const split = (over: Partial<Split> = {}): Split => ({
-  run: 1, level: 0, levels: 3, id: 'L7', data: 'data/', goal: 'Mid tower', open: true,
+  b: 'WXYZ', run: 1, level: 0, levels: 3, id: 'L7', data: 'data/', goal: 'Mid tower', open: true,
   made: 7, caught: 3, outcome: null, right: null, ...over,
 });
 const page = (href: string) => new URL(href);
@@ -29,10 +30,18 @@ describe('the /call address', () => {
     expect(callAddress(page('http://localhost:8080/board'), { host: null, port: 8080 })).toBeNull();
     expect(callAddress(page('http://localhost:8080/board'), null)).toBeNull();
   });
-  it('prints without its scheme, and fits a QR code', () => {
+  it('opens /call?b=CODE with the booth code of the game the board shows', () => {
+    expect(callAddress(page('https://hk-cloud9.fly.dev/board'), null, 'WXYZ')).toBe('https://hk-cloud9.fly.dev/call?b=WXYZ');
+    expect(callAddress(page('https://hk-cloud9.fly.dev/board?b=ABCD'), null, 'WXYZ')).toBe('https://hk-cloud9.fly.dev/call?b=WXYZ');
+    expect(callAddress(page('http://localhost:8080/board'), { host: '192.168.1.20', port: 8080 }, 'WXYZ')).toBe('http://192.168.1.20:8080/call?b=WXYZ');
+  });
+  it('prints without its scheme or its code, and fits a QR code', () => {
     expect(shortAddress('http://192.168.100.200:8080/call')).toBe('192.168.100.200:8080/call');
     expect(shortAddress('https://hk-cloud9.fly.dev/call')).toBe('hk-cloud9.fly.dev/call');
+    expect(shortAddress('https://hk-cloud9.fly.dev/call?b=WXYZ')).toBe('hk-cloud9.fly.dev/call');
     expect(qrCode('http://192.168.100.200:65535/call')).not.toBeNull();
+    expect(qrCode('http://192.168.100.200:65535/call?b=WXYZ')).not.toBeNull();
+    expect(qrCode('https://hk-cloud9.fly.dev/call?b=WXYZ')).not.toBeNull();
   });
   it('knows loopback names as the page URL gives them', () => {
     expect(['localhost', '127.0.0.1', '127.1.2.3', '[::1]'].every(isLoopbackHost)).toBe(true);
@@ -73,11 +82,30 @@ describe('the split the board takes', () => {
     expect(asSplit(null)).toBeNull();
     expect(asSplit({ made: 1 })).toBeNull();
     expect(asSplit({ ...split(), made: '7' })).toBeNull();
+    expect(asSplit({ ...split(), b: undefined })).toBeNull();
+    expect(asSplit({ ...split(), b: 'wxyz' })).toBeNull();
   });
   it('shows it only beside the level it is for', () => {
     expect(splitFor(split(), { id: 'L7', level: 0 })).toEqual(split());
     expect(splitFor(split(), { id: 'L8', level: 0 })).toBeNull();
     expect(splitFor(split(), { id: 'L7', level: 1 })).toBeNull();
     expect(splitFor(null, { id: 'L7', level: 0 })).toBeNull();
+  });
+});
+
+describe('the booth code the board shows (Task 39.2)', () => {
+  it('reads the code the server put on a relayed live message', () => {
+    expect(liveCode({ src: 'g1', seq: 1, run: null, b: 'WXYZ' })).toBe('WXYZ');
+    expect(liveCode({ src: 'g1', seq: 1, run: null })).toBeNull();
+    expect(liveCode({ b: 'WXY' })).toBeNull();
+    expect(liveCode(null)).toBeNull();
+  });
+  it("is the chase's code, else the booth server's own, else none", () => {
+    const where = { host: '192.168.1.20', port: 8080, code: 'ABCD' };
+    expect(boardCode('WXYZ', where)).toBe('WXYZ');
+    expect(boardCode(null, where)).toBe('ABCD');
+    expect(boardCode(null, { ...where, code: null })).toBeNull();
+    expect(boardCode(null, { ...where, code: 'abcd' })).toBeNull();
+    expect(boardCode(null, null)).toBeNull();
   });
 });

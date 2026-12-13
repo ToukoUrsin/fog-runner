@@ -1,16 +1,20 @@
 // What a phone in the line shows on /call (Task 36.1). Pure (no DOM). The server (server.mjs, "the line's calls")
-// answers GET api/calls?phone=<id> with the level being called (the split) and this phone's call and right calls.
+// answers GET api/calls?b=<booth code>&phone=<id> with the level being called (the split) and this phone's call and
+// right calls. Task 39.2: with no booth code, or one the server no longer has, the phone asks for the code on /board.
 export type Call = 'made' | 'caught';
+// b: the booth code whose calls these are
 export interface Split {
-  run: number; level: number; levels: number; id: string; data: string; goal: string; open: boolean;
+  b: string; run: number; level: number; levels: number; id: string; data: string; goal: string; open: boolean;
   made: number; caught: number; outcome: Call | null; right: number | null;
 }
 export interface PhoneView { line: Split | null; yours?: Call | null; yourRight?: number }
 // intro: the level's intro line ('' until its level file is loaded); online: the last poll reached the server;
-// full: the server turned this phone away because the level already had its 500 calls
-export interface PhoneState { intro: string; online: boolean; full: boolean }
+// full: the server turned this phone away because the level already had its 500 calls; code: the booth code this
+// phone calls for, 'none' before one is given, 'stale' when the server has no booth with it (mistyped, or forgotten)
+export interface PhoneState { intro: string; online: boolean; full: boolean; code: 'ok' | 'none' | 'stale' }
 export type Tone = 'wait' | 'open' | 'right' | 'wrong';
-export interface PhoneScreen { head: string; line: string; note: string; tally: string; ask: boolean; tone: Tone }
+// ask: the MADE IT and CAUGHT buttons; askCode: the booth code's box
+export interface PhoneScreen { head: string; line: string; note: string; tally: string; ask: boolean; askCode: boolean; tone: Tone }
 
 export const CALL_WORD: Record<Call, string> = { made: 'MADE IT', caught: 'CAUGHT' };
 export const PHONE_ID = /^[a-z0-9]{8,40}$/;
@@ -22,6 +26,14 @@ export function newPhoneId(): string {
 }
 
 export function phoneScreen(v: PhoneView, st: PhoneState): PhoneScreen {
+  if (st.code !== 'ok') return codeScreen(st.code === 'stale');
+  return { ...callScreen(v, st), askCode: false };
+}
+function codeScreen(stale: boolean): PhoneScreen {
+  const note = stale ? 'That code is not on the big screen now. Check the letters under the QR code.' : '';
+  return { head: 'BOOTH CODE', line: 'Type the four letters under the QR code on the big screen.', note, tally: '', ask: false, askCode: true, tone: 'wait' };
+}
+function callScreen(v: PhoneView, st: PhoneState): Omit<PhoneScreen, 'askCode'> {
   const tally = st.online ? `Right calls this session: ${v.yourRight ?? 0}` : 'Looking for the booth...';
   const s = v.line;
   if (!s) return { head: 'NEXT CHASE', line: 'Calls open when the next level starts on the big screen.', note: '', tally, ask: false, tone: 'wait' };

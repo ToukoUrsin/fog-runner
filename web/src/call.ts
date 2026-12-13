@@ -3,15 +3,21 @@
 // whether this phone called it right, with its right calls this session. The phone's random id is kept in
 // localStorage. It asks the server once a second (calls.ts says what it shows), so it never takes one of the
 // event stream's watcher places that /board uses.
+// Task 39.2: the calls are a booth's, named by its code: /call?b=CODE from /board's QR code. With no code, or one the
+// server no longer has (mistyped, a restarted booth server, a hosted game gone quiet), the page asks for the code
+// printed under /board's QR code, and puts the code it is given in its address so a reload keeps it.
 import type { LevelData } from './engine';
 import { taskLine } from './lesson';
-import { type Call, type PhoneView, type Split, PHONE_ID, newPhoneId, phoneScreen } from './calls';
+import { type Call, type PhoneState, type PhoneView, type Split, PHONE_ID, newPhoneId, phoneScreen } from './calls';
+import { boothCodeFrom } from './pairing';
 
 const POLL_MS = 1000;
 const PHONE_KEY = 'fog-runner-phone';
 const LEVEL_ID = /^[\w-]{1,80}$/;
 
 const phone = phoneId();
+let booth = boothCodeFrom(new URLSearchParams(window.location.search).get('b'));
+let codeState: PhoneState['code'] = booth ? 'ok' : 'none';
 let view: PhoneView = { line: null };
 let online = true;
 let sending = false;
@@ -32,15 +38,31 @@ function phoneId() {
 const levelKey = (s: Split) => `${s.run} ${s.level}`;
 
 async function poll() {
+  if (booth) await ask(booth);
+  draw();
+  window.setTimeout(poll, POLL_MS);
+}
+async function ask(code: string) {
   try {
-    const r = await fetch(`api/calls?phone=${phone}`, { cache: 'no-store' });
-    online = r.ok;
-    if (r.ok) take(await r.json());
+    const r = await fetch(`api/calls?b=${code}&phone=${phone}`, { cache: 'no-store' });
+    online = r.ok || r.status === 404;
+    if (code !== booth) return;
+    if (r.status === 404) forget();
+    else if (r.ok) take(await r.json());
   } catch {
     online = false;
   }
+}
+// the server has no booth with this code: ask for it again
+function forget() {
+  booth = null; codeState = 'stale'; view = { line: null };
+}
+function join(typed: string) {
+  const code = boothCodeFrom(typed);
+  if (!code) { codeState = 'stale'; draw(); return; }
+  booth = code; codeState = 'ok'; view = { line: null }; full = '';
+  window.history.replaceState(null, '', `?b=${code}`);
   draw();
-  window.setTimeout(poll, POLL_MS);
 }
 // a poll answered before this phone's call reached the server keeps the call (no flash of the buttons again)
 function take(v: PhoneView) {
@@ -63,12 +85,12 @@ async function loadIntro(s: Split) {
 
 async function call(c: Call) {
   const s = view.line;
-  if (!s || !s.open || view.yours || sending) return;
+  if (!s || !s.open || view.yours || sending || !booth) return;
   sending = true; draw();
   try {
     const r = await fetch('api/calls', {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ phone, run: s.run, level: s.level, call: c }),
+      body: JSON.stringify({ b: booth, phone, run: s.run, level: s.level, call: c }),
     });
     heard(s, await r.json().catch(() => ({})));
   } catch { /* not sent: the buttons stay for another try while calls are open */ }
@@ -79,7 +101,8 @@ async function call(c: Call) {
 function heard(s: Split, a: { yours?: unknown; error?: unknown }) {
   const now = view.line;
   if (!now || levelKey(now) !== levelKey(s)) return;
-  if (a.yours === 'made' || a.yours === 'caught') view = { ...view, yours: a.yours };
+  if (a.error === 'code') forget();
+  else if (a.yours === 'made' || a.yours === 'caught') view = { ...view, yours: a.yours };
   else if (a.error === 'full') full = levelKey(s);
   else if (a.error === 'closed') view = { ...view, line: { ...now, open: false } };
 }
@@ -88,19 +111,21 @@ const el = (id: string) => document.getElementById(id) as HTMLElement;
 const buttons = [el('made'), el('caught')] as HTMLButtonElement[];
 function draw() {
   const isFull = !!view.line && full === levelKey(view.line);
-  const s = phoneScreen(view, { intro: intro.line, online, full: isFull });
+  const s = phoneScreen(view, { intro: intro.line, online, full: isFull, code: codeState });
   el('head').textContent = s.head;
   el('line').textContent = s.line;
   el('note').textContent = s.note;
   el('tally').textContent = s.tally;
   el('ask').hidden = !s.ask;
+  el('code').hidden = !s.askCode;
   document.body.dataset.tone = s.tone;
   for (const b of buttons) b.disabled = sending;
 }
 
 if (import.meta.env.VITE_TEST === '1') {
-  (window as any).__call = { phone: () => phone, view: () => view, intro: () => intro.line };
+  (window as any).__call = { phone: () => phone, view: () => view, intro: () => intro.line, booth: () => booth };
 }
+el('code').addEventListener('submit', e => { e.preventDefault(); join((el('code-in') as HTMLInputElement).value); });
 el('made').addEventListener('click', () => call('made'));
 el('caught').addEventListener('click', () => call('caught'));
 draw();

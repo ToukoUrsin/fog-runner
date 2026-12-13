@@ -4,13 +4,16 @@
 // at a time, so these tests answer api/where and api/calls themselves (page.route): the board takes a fixed booth
 // address, the game a fixed split for its own level. The last test plays the whole thing for real in three browser
 // contexts (the game, /board, a phone at 390x844 on /call) against a server of its own, which follows only that game.
+// Task 39.2: the QR code opens /call?b=CODE; a phone with no code or a stale one is asked for it; on the hosted server
+// (PAIRING=game) two games get two codes and a phone's call counts for its own game only.
 // Runs against the test build (npm run build:test); the board exposes __board there, the game __fog, the phone __call.
 import { test, expect, Page, Browser, BrowserContext } from '@playwright/test';
 import { existsSync } from 'node:fs';
 import { spawn, ChildProcess } from 'node:child_process';
 
-const BOOTH = { host: '192.168.1.20', port: 8090 };
-const CALL_URL = 'http://192.168.1.20:8090/call';
+const BOOTH = { host: '192.168.1.20', port: 8090, code: 'WXYZ' };
+const CALL_URL = 'http://192.168.1.20:8090/call?b=WXYZ';
+const CODED_CALL = /^http:\/\/192\.168\.1\.20:8090\/call\?b=([A-HJ-NP-Z]{4})$/;
 
 async function waitState(page: Page, s: string, ms = 120000) {
   await page.waitForFunction(x => (window as any).__fog?.state().state === x, s, { timeout: ms, polling: 100 });
@@ -40,8 +43,8 @@ async function playLevel1(game: Page) {
 async function answerCalls(game: Page, made: number, caught: number, right: number) {
   await game.route('**/api/calls?game=*', async route => {
     const r = await game.evaluate(() => { const f = (window as any).__fog; return { id: f.run()?.L.id ?? '', level: f.state().level }; });
-    const split = { run: 1, level: r.level, levels: 3, id: r.id, data: 'data/', goal: '', open: false, made, caught, outcome: 'made', right };
-    await route.fulfill({ json: { line: split } });
+    const split = { b: 'WXYZ', run: 1, level: r.level, levels: 3, id: r.id, data: 'data/', goal: '', open: false, made, caught, outcome: 'made', right };
+    await route.fulfill({ json: { b: 'WXYZ', line: split } });
   });
 }
 
@@ -56,8 +59,9 @@ test.describe("the line's calls", () => {
     await board.route('**/api/where', route => route.fulfill({ json: BOOTH }));
     await board.goto('/board');
     await board.waitForFunction(() => (window as any).__board?.live() === true, null, { timeout: 10000 });
-    // opened at 127.0.0.1: the QR code takes the address phones reach the booth at
+    // opened at 127.0.0.1: the QR code takes the address phones reach the booth at, with the booth server's code
     await board.waitForFunction(u => (window as any).__board.line().url === u, CALL_URL, { timeout: 5000 });
+    expect((await line(board)).code).toBe('WXYZ');
     expect((await line(board)).qr).toBeGreaterThanOrEqual(21);
 
     // no chase: no line panel, the board alone
@@ -72,6 +76,10 @@ test.describe("the line's calls", () => {
     await tap(game);
     await waitState(game, 'intro');
     await board.waitForFunction(() => (window as any).__board.line().shown === true, null, { timeout: 3000, polling: 50 });
+    // the code under the QR code is the one the QR code opens (the shared test server's own, once it follows this game)
+    const shown = await line(board);
+    expect(shown.url).toMatch(CODED_CALL);
+    expect(CODED_CALL.exec(shown.url)![1]).toBe(shown.code);
 
     // the panel, the board and the chase never overlap and all stay on the canvas
     const boxes = await board.evaluate(() => (window as any).__board.boxes());
@@ -115,8 +123,9 @@ type Booth = { url: string; port: number; stop: () => void };
 // environment (NODE_OPTIONS with Playwright's own loader hooks among it, which can take over the server's web/src/*.ts
 // imports meant for Node's type stripping) and never got to listen; a server still not up says why within 20 s
 const BOOTH_START_MS = 20000;
-function startBooth(): Promise<Booth> {
-  const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, PORT: '0', WEB_ROOT: 'web/dist-test' };
+// pairing: PAIRING and BOOTH_CODE (Task 39.2)
+function startBooth(pairing: NodeJS.ProcessEnv): Promise<Booth> {
+  const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, PORT: '0', WEB_ROOT: 'web/dist-test', ...pairing };
   const child: ChildProcess = spawn(process.execPath, ['server/server.mjs'], { cwd: process.cwd(), env, stdio: ['ignore', 'pipe', 'pipe'] });
   return new Promise((resolve, reject) => {
     let out = '', err = '';
@@ -143,7 +152,7 @@ const callView = (phone: Page) => phone.evaluate(() => (window as any).__call.vi
 test.describe('the line calls a real chase', () => {
   test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
   let booth: Booth;
-  test.beforeAll(async () => { booth = await startBooth(); });
+  test.beforeAll(async () => { booth = await startBooth({ PAIRING: 'booth', BOOTH_CODE: 'WXYZ' }); });
   test.afterAll(() => booth?.stop());
 
   test('a phone at 390x844 calls level 1, /board shows the split, the result says how the line called it', async ({ browser }) => {
@@ -159,12 +168,32 @@ test.describe('the line calls a real chase', () => {
 
       // /board at 127.0.0.1 puts the address phones reach the booth at in its QR code; this machine may have no network
       // address, so it is told the server's own port on 127.0.0.1, and the phone opens exactly what the QR code holds
-      await board.route('**/api/where', route => route.fulfill({ json: { host: '127.0.0.1', port: booth.port } }));
+      await board.route('**/api/where', async route => {
+        const real = await (await route.fetch()).json();
+        await route.fulfill({ json: { ...real, host: '127.0.0.1', port: booth.port } });
+      });
       await board.goto('/board');
       await board.waitForFunction(() => (window as any).__board?.live() === true, null, { timeout: 10000 });
-      await board.waitForFunction(u => (window as any).__board.line().url === u, `${booth.url}/call`, { timeout: 5000 });
+      await board.waitForFunction(u => (window as any).__board.line().url === u, `${booth.url}/call?b=WXYZ`, { timeout: 5000 });
+
+      // a phone that typed the address is asked for the code; a wrong one is refused, the booth's is taken
+      await phone.goto('/call');
+      await expect(phone.locator('#head')).toHaveText('BOOTH CODE');
+      await expect(phone.locator('#code')).toBeVisible();
+      await expect(phone.locator('#ask')).toBeHidden();
+      await phone.locator('#code-in').fill('abcd');
+      await phone.locator('#join').tap();
+      await expect(phone.locator('#note')).toHaveText(/not on the big screen/, { timeout: 5000 });
+      await expect(phone.locator('#code')).toBeVisible();
+      await phone.locator('#code-in').fill('wxyz');
+      await phone.locator('#join').tap();
+      await expect(phone.locator('#head')).toHaveText('NEXT CHASE', { timeout: 5000 });
+      expect(new URL(phone.url()).search).toBe('?b=WXYZ');
+
+      // the QR code's address opens straight on the booth's calls
       await phone.goto((await line(board)).url);
       await expect(phone.locator('#head')).toHaveText('NEXT CHASE');
+      await expect(phone.locator('#code')).toBeHidden();
       await expect(phone.locator('#ask')).toBeHidden();
 
       // level 1's intro, its clock held so the line has time to call
@@ -195,7 +224,7 @@ test.describe('the line calls a real chase', () => {
       await game.evaluate(() => (window as any).__fog.manual(false));
       await waitState(game, 'play', 10000);
       const run = (await callView(phone)).line.run;
-      const late = await phone.request.post('/api/calls', { data: { phone: 'latephone0001', run, level: 0, call: 'caught' } });
+      const late = await phone.request.post('/api/calls', { data: { b: 'WXYZ', phone: 'latephone0001', run, level: 0, call: 'caught' } });
       expect(late.status()).toBe(409);
       expect((await late.json()).error).toBe('closed');
 
@@ -217,6 +246,60 @@ test.describe('the line calls a real chase', () => {
       expect(errors).toEqual([]);
     } finally {
       await Promise.all(contexts.map(c => c.close()));
+    }
+  });
+});
+
+test.describe('the hosted server pairs each game with its own code', () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+  let hosted: Booth;
+  test.beforeAll(async () => { hosted = await startBooth({ PAIRING: 'game' }); });
+  test.afterAll(() => hosted?.stop());
+
+  // a visitor's game and its /board, the board following that game, the game held on level 1's intro
+  async function visitor(browser: Browser, errors: string[]) {
+    const contexts = await Promise.all([0, 1].map(() => boothContext(browser, hosted.url, { width: 1920, height: 1080 })));
+    const [game, board] = await Promise.all(contexts.map(c => c.newPage()));
+    for (const p of [game, board]) p.on('pageerror', e => errors.push(String(e)));
+    await board.route('**/api/where', route => route.fulfill({ json: { host: '127.0.0.1', port: hosted.port, code: null } }));
+    await board.goto('/board');
+    await board.waitForFunction(() => (window as any).__board?.live() === true, null, { timeout: 10000 });
+    await game.goto('/');
+    await waitState(game, 'attract', 30000);
+    await board.evaluate(s => (window as any).__board.follow(s), await game.evaluate(() => (window as any).__fog.liveSrc()));
+    await tap(game);
+    await waitState(game, 'intro');
+    await game.evaluate(() => (window as any).__fog.manual(true));
+    await board.waitForFunction(() => { const l = (window as any).__board.line(); return l.shown && l.code; }, null, { timeout: 5000, polling: 50 });
+    return { contexts, board };
+  }
+
+  test('two visitors get two codes, and a phone calls only the game whose QR code it scanned', async ({ browser }) => {
+    const errors: string[] = [];
+    const a = await visitor(browser, errors), b = await visitor(browser, errors);
+    const phoneContext = await boothContext(browser, hosted.url, { width: 390, height: 844 }, true);
+    try {
+      const [la, lb] = [await line(a.board), await line(b.board)];
+      expect(la.code).toMatch(/^[A-HJ-NP-Z]{4}$/);
+      expect(lb.code).toMatch(/^[A-HJ-NP-Z]{4}$/);
+      expect(la.code).not.toBe(lb.code);
+      expect(la.url).toBe(`${hosted.url}/call?b=${la.code}`);
+      expect(lb.url).toBe(`${hosted.url}/call?b=${lb.code}`);
+
+      const phone = await phoneContext.newPage();
+      phone.on('pageerror', e => errors.push(String(e)));
+      await phone.goto(la.url);
+      await expect(phone.locator('#ask')).toBeVisible({ timeout: 5000 });
+      await expect(phone.locator('#head')).toHaveText('LEVEL 1 OF 3');
+      await phone.locator('#made').tap();
+      await expect(phone.locator('#note')).toHaveText('Your call: MADE IT');
+      await a.board.waitForFunction(() => (window as any).__board.line().words === 'Line says: 1 MADE IT · 0 CAUGHT', null, { timeout: 5000, polling: 50 });
+      // the other visitor's board still invites its own line: the call did not count there
+      await b.board.waitForTimeout(1500);
+      expect((await line(b.board)).words).toBe('Call MADE IT or CAUGHT before GO');
+      expect(errors).toEqual([]);
+    } finally {
+      await Promise.all([...a.contexts, ...b.contexts, phoneContext].map(c => c.close()));
     }
   });
 });

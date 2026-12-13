@@ -116,6 +116,8 @@ export class LiveView {
     this.run = m.run; this.at = now; this.heard++;
   }
   current(now: number): LiveRun | null { return now - this.at < LIVE_STALE_MS ? this.run : null; }
+  // the game window followed ('' before any message)
+  source(): string { return this.src; }
 }
 function isLiveMessage(m: unknown): m is LiveMessage {
   if (!m || typeof m !== 'object' || !('run' in m)) return false;
