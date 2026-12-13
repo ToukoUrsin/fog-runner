@@ -24,6 +24,25 @@ export function isFairStart(l: DailyEntry) {
   return (l.casual ?? 0) >= FAIR_CASUAL && l.start_gap_5s != null && l.start_gap_5s >= START_GAP_MIN;
 }
 
+// Task 34: level 1 also moves: a fair start whose proven route arrives within FAIR_ARRIVAL_S. While fewer than
+// MOVING_MIN fair starts do, the limit relaxes a second at a time up to FAIR_ARRIVAL_MAX_S; with none even then, every
+// fair start stays in the pool.
+export const FAIR_ARRIVAL_S = 30;
+export const FAIR_ARRIVAL_MAX_S = 35;
+export const MOVING_MIN = 3;
+
+export function isMovingStart(l: DailyEntry, arrival = FAIR_ARRIVAL_S) {
+  return isFairStart(l) && l.arrival !== undefined && l.arrival <= arrival;
+}
+
+// the arrival limit for these levels' rookie fair starts
+export function fairArrival(levels: DailyEntry[]): number {
+  const rookie = levels.filter(l => l.tier === 1);
+  let a = FAIR_ARRIVAL_S;
+  while (a < FAIR_ARRIVAL_MAX_S && rookie.filter(l => isMovingStart(l, a)).length < MOVING_MIN) a++;
+  return a;
+}
+
 // without fair starts, level 1 is quick: a proven route this fast and a casual bot this lucky. While fewer than OPENERS_MIN levels
 // are openers, the arrival limit relaxes a second at a time up to QUICK_ARRIVAL_MAX_S (publish.py opener_arrival)
 export const QUICK_ARRIVAL_S = 20;
@@ -61,10 +80,10 @@ export function openerArrival(levels: DailyEntry[]): number {
   return a;
 }
 
-// the rookie levels with a fair start (else, for an index without start_gap_5s, the quick ones with a near miss, else
-// the quick ones, else every rookie level; else every level) in a fixed shuffled order, one step a day: the same on
-// every machine, never the same level two days running while the pool has two or more. Rookie only, so level 1 can
-// never be the day's tier-2 level as well.
+// the rookie levels with a fair start that moves (else every fair start; else, for an index without start_gap_5s, the
+// quick ones with a near miss, else the quick ones, else every rookie level; else every level) in a fixed shuffled
+// order, one step a day: the same on every machine, never the same level two days running while the pool has two or
+// more. Rookie only, so level 1 can never be the day's tier-2 level as well.
 function firstLevel(levels: DailyEntry[], day: string): string {
   const pool = firstPool(levels).map(l => l.id);
   pool.sort((a, b) => daySeed(a) - daySeed(b) || (a < b ? -1 : 1));
@@ -74,9 +93,11 @@ function firstLevel(levels: DailyEntry[], day: string): string {
 
 export function firstPool(levels: DailyEntry[]): DailyEntry[] {
   const rookie = levels.filter(l => l.tier === 1), fair = rookie.filter(isFairStart);
+  const limit = fairArrival(levels), moving = fair.filter(l => isMovingStart(l, limit));
+  if (moving.length) return moving;
   if (fair.length) return fair;
-  const limit = openerArrival(levels);
-  const quick = rookie.filter(l => isQuick(l, limit)), near = quick.filter(l => isOpener(l, limit));
+  const quickLimit = openerArrival(levels);
+  const quick = rookie.filter(l => isQuick(l, quickLimit)), near = quick.filter(l => isOpener(l, quickLimit));
   return near.length ? near : quick.length ? quick : rookie.length ? rookie : levels;
 }
 

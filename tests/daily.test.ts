@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   pickLevels, isQuick, isOpener, openerArrival, isFairStart, firstPool, QUICK_ARRIVAL_S, QUICK_ARRIVAL_MAX_S, QUICK_CASUAL,
-  OPENERS_MIN, NEAR_GAP, NEAR_CLOSE, FAIR_CASUAL, START_GAP_MIN, DailyEntry,
+  OPENERS_MIN, NEAR_GAP, NEAR_CLOSE, FAIR_CASUAL, START_GAP_MIN, isMovingStart, fairArrival, FAIR_ARRIVAL_S,
+  FAIR_ARRIVAL_MAX_S, MOVING_MIN, DailyEntry,
 } from '../web/src/daily';
 import { startGap, LevelData } from '../web/src/engine';
 
@@ -180,6 +181,47 @@ describe('the first level has a fair start', () => {
   });
 });
 
+// Task 34: level 1 moves: a fair start whose proven route arrives within FAIR_ARRIVAL_S. While fewer than MOVING_MIN
+// fair starts do, the limit relaxes a second at a time up to FAIR_ARRIVAL_MAX_S; with none even then, every fair start.
+const moving = (id: string, arrival: number, casual = 0.7, tier = 1): DailyEntry => ({ ...fair(id, casual, 1000, tier), arrival });
+
+describe('the first level moves', () => {
+  const levels: DailyEntry[] = [
+    moving('m-a', 12), moving('m-b', FAIR_ARRIVAL_S), moving('m-c', 25.5), moving('slow-fair', 44),
+    moving('quick-unfair', 10, FAIR_CASUAL - 0.01), moving('quick-pro', 10, 0.7, 2), fair('pro', 0.4, 3000, 2),
+  ];
+  const firstsOf = (ls: DailyEntry[]) => new Set(days('2026-12-11', 60).map(d => pickLevels(ls, 'feat', d)[0]));
+
+  it('calls a start moving only when it is fair and arrives within the limit', () => {
+    expect(levels.filter(l => isMovingStart(l)).map(l => l.id)).toEqual(['m-a', 'm-b', 'm-c', 'quick-pro']);
+    expect(isMovingStart({ id: 'no-arrival', tier: 1, casual: 0.9, start_gap_5s: 1000 })).toBe(false);
+  });
+
+  it('draws level 1 only from the moving fair starts, every one of them, never the same two days running', () => {
+    expect(fairArrival(levels)).toBe(FAIR_ARRIVAL_S);
+    expect(firstsOf(levels)).toEqual(new Set(['m-a', 'm-b', 'm-c']));
+    const firsts = days('2026-12-11', 60).map(d => pickLevels(levels, 'feat', d)[0]);
+    for (let i = 1; i < firsts.length; i++) expect(firsts[i]).not.toBe(firsts[i - 1]);
+  });
+
+  it('relaxes the limit a second at a time up to 35 s while fewer than three fair starts move', () => {
+    const two = [moving('m-a', 12), moving('m-b', 20)];
+    expect(fairArrival([...two, moving('late', 31.5)])).toBe(32);
+    expect(firstsOf([...two, moving('late', 31.5), moving('later', 33)])).toEqual(new Set(['m-a', 'm-b', 'late']));
+    expect(fairArrival([...two, moving('too-late', 35.5)])).toBe(FAIR_ARRIVAL_MAX_S);
+    expect(firstsOf([...two, moving('too-late', 35.5)])).toEqual(new Set(['m-a', 'm-b']));
+  });
+
+  it('does not count tier-2 levels towards the three', () => {
+    expect(fairArrival([moving('m-a', 12), moving('m-b', 20), moving('quick-pro', 10, 0.7, 2)])).toBe(FAIR_ARRIVAL_MAX_S);
+  });
+
+  it('keeps every fair start when none arrives within 35 s', () => {
+    const slow = [moving('s-a', 40), moving('s-b', 36), moving('unfair', 10, 0.3)];
+    expect(firstPool(slow).map(l => l.id)).toEqual(['s-a', 's-b']);
+  });
+});
+
 type Index = { levels: DailyEntry[]; featured: string | null };
 const readIndex = () => JSON.parse(fs.readFileSync(path.join(DATA, 'index.json'), 'utf8')) as Index;
 const readLevel = (id: string) => JSON.parse(fs.readFileSync(path.join(DATA, 'levels', `${id}.json`), 'utf8')) as LevelData;
@@ -208,5 +250,15 @@ describe('the daily pick on the shipped index', () => {
       if (ix.featured) expect(third).toBe(ix.featured);
       if (i > 0) expect(first).not.toBe(picks[i - 1][0]);
     });
+  });
+  if (hasIndex) it('opens every day on a fair start whose proven route arrives within 30 s (35 s at most), from at least three', () => {
+    const ix = readIndex();
+    const limit = fairArrival(ix.levels), byId = new Map(ix.levels.map(l => [l.id, l]));
+    expect(limit).toBeLessThanOrEqual(FAIR_ARRIVAL_MAX_S);
+    expect(ix.levels.filter(l => l.tier === 1 && isMovingStart(l, limit)).length).toBeGreaterThanOrEqual(MOVING_MIN);
+    for (const d of days('2026-12-11', 60)) {
+      const first = byId.get(pickLevels(ix.levels, ix.featured, d)[0])!;
+      expect(isMovingStart(first, limit), first.id).toBe(true);
+    }
   });
 });
