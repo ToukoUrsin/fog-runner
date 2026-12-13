@@ -2,10 +2,10 @@
 // on the local ones. Every level is played again through web/src/engine.ts, with no pipeline and no GRID data: the
 // shipped route (web/src/route.ts) must reach the goal unseen, no single held arrow may clear the level, and the
 // two-arrow plans of the ship gate (holdRate) and the casual bot (scripts/bots.ts) must come out as index.json, the
-// level file's stats.hold and numbers.json (featured) say, within TOL. The bot runs CASUAL_RUNS times from starts
-// jittered as pipeline/lib.py starts() does, with this file's own seeded random numbers, so its numbers come out the
-// same on every machine but are not the pipeline's runs: hence the tolerance. Node type stripping imports this file:
-// types only, no TypeScript-only syntax.
+// level file's stats.hold and numbers.json (featured) say, within TOL (the casual win rate: within casualTol). The bot
+// runs CASUAL_RUNS times from starts jittered as pipeline/lib.py starts() does, with this file's own seeded random
+// numbers, so its numbers come out the same on every machine but are not the pipeline's runs: hence the tolerance.
+// Node type stripping imports this file: types only, no TypeScript-only syntax.
 import fs from 'node:fs';
 import path from 'node:path';
 import { Run, Walk, HOLD_DIRS, RC, FPS, holdRate } from '../web/src/engine.ts';
@@ -13,15 +13,22 @@ import type { LevelData } from '../web/src/engine.ts';
 import { replayRoute } from '../web/src/route.ts';
 import { playLevel, random } from './bots.ts';
 
-export const CASUAL_RUNS = 400;   // as pipeline/levels.py bot_stats()
+export const CASUAL_RUNS = 400;   // the bot's runs here
+export const SITE_CASUAL_RUNS = 400;  // the pipeline's casual runs behind the site's rate (pipeline/levels.py bot_stats())
 export const CASUAL_SEED = 21;
 const JITTER = 150;               // the bot starts within this of the level start (pipeline/lib.py starts())
 export const TOL = {
   arrival: 1 / FPS + 0.05,        // s: one engine frame, plus index.json's rounding to the tenth of a second
-  casual: 0.05,                   // the casual bot's win rate: 5 points
+  casualFloor: 0.03,              // the casual bot's win rate: never tighter than 3 points (see casualTol)
   close: 50,                      // map units: the median closest call of its winning runs
   plans: 0.01,                    // the share of two-arrow plans that may end the other way (a frame on a sight edge)
 };
+
+// how far the bot's casual win rate may be from the site's rate p: three standard deviations of the difference of two
+// independent samples (CASUAL_RUNS here, SITE_CASUAL_RUNS in the pipeline), at least TOL.casualFloor; 0.106 at p = 0.45
+export function casualTol(p: number): number {
+  return Math.max(TOL.casualFloor, 3 * Math.sqrt(p * (1 - p) * (1 / CASUAL_RUNS + 1 / SITE_CASUAL_RUNS)));
+}
 
 export interface IndexEntry { id: string; arrival?: number; casual?: number; close_median?: number | null }
 export interface Index { levels: IndexEntry[]; featured?: string | null }
@@ -121,7 +128,7 @@ export function problems(c: Check, claim: Claim): string[] {
   else out.push(...differs('route arrival (s)', c.arrival, claim.arrival, TOL.arrival));
   if (c.singles > 0) out.push(`${c.singles} of 8 single held arrows clear the level`);
   out.push(...plansDiffer(c.plans, claim.plans));
-  out.push(...differs('casual win rate', c.casual, claim.casual, TOL.casual));
+  out.push(...differs('casual win rate', c.casual, claim.casual, casualTol(claim.casual ?? 0)));
   out.push(...differs('casual median close distance (units)', c.close, claim.close, TOL.close));
   return out;
 }
