@@ -100,8 +100,7 @@ export class Slab {
     this.pucks = pieces();
     this.glows = glowDiscs();
     this.domeLook = domeMaterial();
-    this.domes = new InstancedMesh(domeGeometry(), this.domeLook, MAX_DOMES);
-    this.domes.renderOrder = 2;
+    this.domes = domeMesh(this.domeLook);
     this.runner = new Mesh(new SphereGeometry(55, 24, 16), new MeshPhysicalMaterial({ color: '#fff6ea', emissive: WARM, emissiveIntensity: 0.9, roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.1 }));
     // blended, not added: added over the core it would burn to white, and over a dome it would wash out the red
     this.halo = new Sprite(new SpriteMaterial({ map: glowTexture('255,170,80'), depthWrite: false, depthTest: false, transparent: true }));
@@ -252,9 +251,7 @@ export class Slab {
   private placeDomes(run: Run, t: number, circles: boolean, runner: [number, number] | null) {
     const all = circles ? sightCircles(run, t) : [];
     const shown = this.probe ? nearest(all, this.probe) : all.slice(0, MAX_DOMES);
-    shown.forEach(([x, y, R], i) => this.domes.setMatrixAt(i, this.m4.makeScale(R, R, R).setPosition(x, y, 0)));
-    this.domes.count = shown.length;
-    this.domes.instanceMatrix.needsUpdate = true;
+    setDomes(this.domes, shown, this.m4);
     (this.domeLook.uniforms.uRunner.value as Vector2).set(runner?.[0] ?? NOWHERE, runner?.[1] ?? NOWHERE);
   }
 
@@ -399,6 +396,19 @@ function glowDiscs() {
 }
 
 // ---------- sight domes: a unit hemisphere and its floor disc, scaled to the radius per instance ----------
+export function domeMesh(look: Material) {
+  const d = new InstancedMesh(domeGeometry(), look, MAX_DOMES);
+  d.renderOrder = 2;
+  return d;
+}
+// the domes (x, y, R) of this frame. The bounds follow them (Task 35.5): three keeps an instanced mesh's bounding sphere
+// from the first frame it is culled with, so domes that moved since could all be culled by a camera close to the board.
+export function setDomes(mesh: InstancedMesh, domes: [number, number, number][], m4 = new Matrix4()) {
+  domes.forEach(([x, y, R], i) => mesh.setMatrixAt(i, m4.makeScale(R, R, R).setPosition(x, y, 0)));
+  mesh.count = domes.length;
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.computeBoundingSphere();
+}
 function domeGeometry() {
   const shell = new SphereGeometry(1, DOME_SEGMENTS, 16, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2);
   const disc = new CircleGeometry(1, DOME_SEGMENTS).translate(0, 0, 0.006);
