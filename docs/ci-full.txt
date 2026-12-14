@@ -1,8 +1,9 @@
-CI on ba636f5, 13 Dec 2026, clean E2B sandboxes (4 vCPU / 8 GiB):
+CI on 653dd67, 14 Dec 2026, a clean E2B sandbox (4 vCPU / 8 GiB):
 - typecheck, build, build:test: OK
 - pytest pipeline/tests: 97 passed
-- vitest: 32 files, 720 tests passed
+- vitest: 35 files, 797 tests passed
 - scripts/measure.py: numbers.json
-- Playwright (3 workers): 142 tests, 141 passed, 1 skipped (17.3 min)
+- docker build of the deploy image: OK
+- Playwright (3 workers): 145 tests, 144 passed, 1 skipped (20.0 min)
 
 Earlier record (a40d73e, 13 Dec): 103 pytest, 624 vitest, 104 Playwright passed. The commit message of e128611 counted the Playwright tests 6 times ("617"), because each of its 6 --shard jobs ran the whole suite; the right count is 104.

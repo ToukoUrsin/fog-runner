@@ -402,3 +402,23 @@ A judge played the build after Task 38: "The crowd feature is a binary tap with 
 3. An intro card never drops a run: after 45 s with no press it shows "Still playing?" as play does (Task 17), and only then returns to attract; README says what the code does. Level 1 is drawn only from fair starts whose proven route also keeps at least 300 units from every sight in its first 8 s (route_min_gap_8s in the index); state which qualify (keep at least 3; relax by 25 units at a time down to 150 if fewer).
 4. /staff for the events team (a plain page, no login, linked nowhere in the game; the booth laptop's operator opens it): today's runs, runs per hour, the share of runs that got each level's runner out, median run length, phones that joined, calls and pings per hour, the peak line (phones active in the last 5 minutes), and a one-day CSV download. The server keeps these counts with the day's board (no names beyond the initials already on the board, no phone ids). Tests.
 Keep sight radii, speed and scoring as they are; keep every existing test passing.
+
+## Task 40: three browser tests after Task 39
+
+1. tests/e2e/line.spec.ts:54 "/board shows the QR code and short address of /call beside the chase, at the booth address": board.waitForFunction(u => __board.line().url === u, CALL_URL) timed out after 5 s.
+2. tests/e2e/line.spec.ts:158 "a phone at 390x844 calls level 1 ...": waitForFunction(u => __board.line().url === u, `${booth.url}/call?b=WXYZ`) timed out after 5 s.
+Since Task 39.2 the QR opens /call?b=CODE; check what __board.line().url returns now (the code, the booth address) against what the tests expect, and fix whichever is wrong against Task 39.2 in docs/junie-tasks.md.
+3. tests/e2e/booth.spec.ts:85 "booth loop: clean reset across sessions, no leaks": waitForState timed out after 120 s (the soak plays 20 whole sessions). Details from the log:
+[42/145] [flat] › tests/e2e/offscreen.spec.ts:56:7 › no catch from off the screen at 1920x1080 › the casual bot's catches on day +3 were on screen or marked for 1 s
+[43/145] [flat] › tests/e2e/offscreen.spec.ts:56:7 › no catch from off the screen at 1920x1080 › the casual bot's catches on day +4 were on screen or marked for 1 s
+[44/145] [flat] › tests/e2e/offscreen.spec.ts:56:7 › no catch from off the screen at 1920x1080 › the casual bot's catches on day +5 were on screen or marked for 1 s
+    TimeoutError: page.waitForFunction: Timeout 120000ms exceeded.
+      16 |   // polled every 100 ms, not on animation frames: a long run at 30x on a loaded machine can starve the page's frames
+    > 17 |   await page.waitForFunction(x => (window as any).__fog?.state().state === x, s, { timeout: ms, polling: 100 });
+        at waitState (<repo>/tests/e2e/booth.spec.ts:17:14)
+        at sign (<repo>/tests/e2e/booth.spec.ts:82:9)
+        at playSession (<repo>/tests/e2e/booth.spec.ts:69:3)
+        at <repo>/tests/e2e/booth.spec.ts:102:5
+    Error Context: test-results/booth-booth-loop-clean-reset-across-sessions-no-leaks-flat/error-context.md
+[47/145] [flat] › tests/e2e/offscreen.spec.ts:56:7 › no catch from off the screen at 1920x1080 › the casual bot's catches on day +6 were on screen or marked for 1 s
+Likely cause: Task 39.3's "Still playing?" on intro cards, or Task 39.1's pings, changed the session flow the soak expects; find it and fix the cause (code or test), keeping a session that walks away returning to attract.
