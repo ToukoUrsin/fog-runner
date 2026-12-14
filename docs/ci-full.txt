@@ -1,9 +1,10 @@
-CI on 653dd67, 14 Dec 2026, a clean E2B sandbox (4 vCPU / 8 GiB):
+CI on e7563b9, 14 Dec 2026, a clean E2B sandbox (4 vCPU / 8 GiB):
 - typecheck, build, build:test: OK
-- pytest pipeline/tests: 97 passed
-- vitest: 35 files, 797 tests passed
+- pytest pipeline/tests: 99 passed
+- vitest: 36 files, 842 tests passed
 - scripts/measure.py: numbers.json
 - docker build of the deploy image: OK
-- Playwright (3 workers): 145 tests, 144 passed, 1 skipped (20.0 min)
+- Playwright (3 workers): 146 tests, 144 passed, 1 skipped, 1 failed: [slab] booth.spec.ts:1682 "intro cards at 1920x1080" waited 5 s for a state under software WebGL (the same test passes in the flat view and passed in the slab view on 653dd67).
+- scripts/arrow.mjs: level 1's pool 3 levels, the arrow follower gets out of each 100% of 50 starts.
 
 Earlier record (a40d73e, 13 Dec): 103 pytest, 624 vitest, 104 Playwright passed. The commit message of e128611 counted the Playwright tests 6 times ("617"), because each of its 6 --shard jobs ran the whole suite; the right count is 104.

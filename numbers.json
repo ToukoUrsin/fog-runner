@@ -1,5 +1,5 @@
 {
- "commit": "653dd67",
+ "commit": "e7563b9",
  "grid": {
   "lol_series": 745,
   "lol_games": 1741,
@@ -99,18 +99,18 @@
   "first_day": "2027-01-01",
   "days": 60,
   "casual": {
-   "median": 134.2,
-   "p90": 157.6,
+   "median": 140,
+   "p90": 176.2,
    "sessions": 600
   },
   "sharp": {
-   "median": 134.6,
-   "p90": 158.1,
+   "median": 151.5,
+   "p90": 188,
    "sessions": 600
   },
   "random": {
-   "median": 108.8,
-   "p90": 144,
+   "median": 109.2,
+   "p90": 145.8,
    "sessions": 600
   }
  }
