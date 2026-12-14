@@ -14,8 +14,8 @@ export const WC = 100;         // walk-mask cell
 export const NWC = 150;
 export const LOOK = 8;         // steps of open floor compared on each side when a wall turns the light
 export const AROUND = 35;      // steps looked across, on each side, for a way past an obstacle (4 walk cells)
-export const PROGRESS_POINTS = 600;   // the whole way from the start to the goal, unseen
-export const UNSEEN_BONUS = 200;      // still unseen when the time runs out
+export const PROGRESS_POINTS = 600;   // the whole way along the level's route from the start to the goal
+export const ROUTE_NEAR = 600;        // progress counts only within this far of the route (routeMarks)
 export const NEAR = 60;               // a near miss: within this far outside an enemy player's sight edge
 export const NEAR_HOLD = 15;          // engine frames (0.5 s) the light must then stay unseen for it to count
 export const NEAR_POINTS = 25;        // per near miss
@@ -454,7 +454,7 @@ export class Run {
   allies: { tr: Track; name: string; fan: boolean }[];
   towers: TowerData[];
   path: [number, number, number][] = [];
-  best: number;        // closest distance to the goal so far
+  marks: Mark[] | null = null;   // the route progress is measured along (routeMarks), built when first asked for
   moved = false;       // the light ever left its start
   blocked = false;     // this frame an arrow was held and the light could not move at all
   across: Vec = [0, 0]; // the step across slide() took last frame to go around an obstacle; [0, 0] after the arrows change
@@ -475,7 +475,6 @@ export class Run {
       else this.allies.push({ tr: this.tracks[i], name: p.name, fan: p.fan });
     });
     this.towers = L.towers;
-    this.best = this.goalDist();
     this.path.push([0, this.x, this.y]);
   }
   goalDist() { return Math.hypot(this.x - this.L.goal[0], this.y - this.L.goal[1]); }
@@ -504,7 +503,6 @@ export class Run {
     this.frame++;
     this.t = this.frame / FPS;
     if (this.frame % 3 === 0) this.path.push([this.t, this.x, this.y]);
-    this.best = Math.min(this.best, this.goalDist());
     const by = this.seenBy(this.x, this.y, this.t);
     if (by) { this.outcome = { kind: 'caught', t: this.t, by, x: this.x, y: this.y }; return; }
     this.noteNearMisses();
@@ -527,14 +525,16 @@ export class Run {
     this.nearPending = this.nearPending.filter(n => !due.includes(n));
     for (const n of due) if (this.nearMisses.length < NEAR_MAX) this.nearMisses.push(n);
   }
-  // progress 0..1 toward the goal from the start
+  // progress 0..1 toward the goal along the level's route: the most of it the light ever gained, at any point of its
+  // path or where it is now; standing still adds nothing
   progress() {
-    const d0 = Math.hypot(this.L.start[0] - this.L.goal[0], this.L.start[1] - this.L.goal[1]);
-    return Math.max(0, Math.min(1, 1 - this.best / d0));
+    const marks = this.marks ??= routeMarks(this.L, this.walk);
+    const left = this.path.reduce((m, [, x, y]) => Math.min(m, leftAlong(marks, x, y)), leftAlong(marks, this.x, this.y));
+    return Math.max(0, Math.min(1, 1 - left / marks[0][2]));
   }
-  // a light that never left its start scores nothing; out of time pays for the closest it got plus a bonus for staying
-  // unseen, caught only half of that progress, so a run that is seen never beats stopping unseen where it was seen;
-  // each counted near miss adds NEAR_POINTS on top (a caught run keeps those counted before it was seen)
+  // a light that never left its start scores nothing; caught or out of time pays for the most of the route it gained,
+  // the same either way, so hiding until the time runs out never beats trying (Task 41.2); each counted near miss adds
+  // NEAR_POINTS on top (a caught run keeps those counted before it was seen)
   score(): number {
     const o = this.outcome;
     if (!o || !this.moved) return 0;
@@ -542,8 +542,7 @@ export class Run {
   }
   outcomePoints(o: Outcome): number {
     if (o.kind === 'reached') return 1000 + Math.round((this.L.dur - o.t) * 20);
-    const points = PROGRESS_POINTS * this.progress();
-    return o.kind === 'caught' ? Math.round(points / 2) : Math.round(points) + UNSEEN_BONUS;
+    return Math.round(PROGRESS_POINTS * this.progress());
   }
   // a copy that plays on from here on its own (the tracks, walk and field are shared, they never change)
   fork(): Run {
@@ -551,6 +550,56 @@ export class Run {
     r.path = [...this.path]; r.nearMisses = [...this.nearMisses]; r.nearPending = [...this.nearPending];
     return r;
   }
+}
+
+// The route that existed: every level ships because the level search (pipeline/lib.py oracle) found an unseen way
+// to the goal, stored as oracle_path, one arrow held for ORACLE_STEP frames per move. Replayed through the engine
+// it gives the positions the light passes and its arrival time. tests/parity.test.ts checks that arrival against the pipeline.
+export const ORACLE_STEP = 7;   // engine frames per oracle_path move (step_frames in pipeline/lib.py)
+export interface Route { pts: Vec[]; arrival: number }
+
+// the light's position on every frame (the start first) up to the goal; null when the level has no route
+// or the replay does not reach the goal unseen
+export function replayRoute(L: LevelData, walk: Walk): Route | null {
+  if (!L.oracle_path?.length) return null;
+  const r = new Run(L, walk);
+  const pts: Vec[] = [[r.x, r.y]];
+  for (const [dx, dy] of L.oracle_path) {
+    for (let k = 0; k < ORACLE_STEP && !r.outcome; k++) { r.step(dx, dy); pts.push([r.x, r.y]); }
+    if (r.outcome) break;
+  }
+  return r.outcome?.kind === 'reached' ? { pts, arrival: r.outcome.t } : null;
+}
+
+// Task 41.2: how far the light still has to go, measured along the route: the route's marks are its point at every
+// oracle move and its end (the straight line from the start to the goal, marked as often, on a level with no route
+// that replays). From a point, the straight way to a mark within ROUTE_NEAR of it plus the route's length on from that
+// mark, the least over those marks; Infinity (nothing gained) farther from the route than that. The first mark is the
+// start, with the route's whole length.
+type Mark = [number, number, number];   // x, y, the route's length on from there to its end
+const MARK_STEP = SPEED * ORACLE_STEP / FPS;
+function routeMarks(L: LevelData, walk: Walk): Mark[] {
+  const route = replayRoute(L, walk)?.pts.filter((_, f, all) => f % ORACLE_STEP === 0 || f === all.length - 1);
+  const pts = route ?? straightMarks(L.start, L.goal);
+  const marks: Mark[] = [];
+  let left = 0;
+  for (let i = pts.length - 1; i >= 0; i--) {
+    if (i < pts.length - 1) left += Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+    marks.push([pts[i][0], pts[i][1], left]);
+  }
+  return marks.reverse();
+}
+function straightMarks([sx, sy]: Vec, [gx, gy]: Vec): Vec[] {
+  const n = Math.max(1, Math.ceil(Math.hypot(gx - sx, gy - sy) / MARK_STEP));
+  return Array.from({ length: n + 1 }, (_, k): Vec => [sx + (gx - sx) * k / n, sy + (gy - sy) * k / n]);
+}
+function leftAlong(marks: Mark[], x: number, y: number): number {
+  let least = Infinity;
+  for (const [mx, my, left] of marks) {
+    const d = Math.hypot(x - mx, y - my);
+    if (d <= ROUTE_NEAR) least = Math.min(least, d + left);
+  }
+  return least;
 }
 
 // The hold player (pipeline/lib.py hold() is the twin): one of the 8 arrows held for t seconds, then another of the 8

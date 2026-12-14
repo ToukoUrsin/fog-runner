@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Run, Walk, Track, RC, NWC, LevelData, PlayerData, goalField, fieldAt, downhill, wayPath, PROGRESS_POINTS, UNSEEN_BONUS, NEAR, NEAR_POINTS, NEAR_MAX } from '../web/src/engine';
+import { Run, Walk, Track, RC, NWC, LevelData, PlayerData, goalField, fieldAt, downhill, wayPath, PROGRESS_POINTS, ROUTE_NEAR, NEAR, NEAR_POINTS, NEAR_MAX } from '../web/src/engine';
 
 const DATA = path.join(__dirname, '..', 'web', 'public', 'data');
 const hasData = fs.existsSync(path.join(DATA, 'index.json')) && fs.existsSync(path.join(DATA, 'walk.bin'));
@@ -378,7 +378,7 @@ describe('scoring', () => {
     while (!r.outcome) { r.step(-1, 0); track(); }                  // then back out until the time is up
     expect(r.outcome.kind).toBe('time');
     expect(r.score()).toBeGreaterThan(0);
-    expect(r.score()).toBeLessThanOrEqual(Math.round(PROGRESS_POINTS * (1 - closest / d0)) + UNSEEN_BONUS);
+    expect(r.score()).toBeLessThanOrEqual(Math.round(PROGRESS_POINTS * (1 - closest / d0)));
     // walking away again earns nothing more than stopping at the closest point
     const stay = new Run(level([3000, 5000], goal, 6), open);
     hold(stay, 1, 0, 90); hold(stay, 0, 0, 1000);
@@ -393,29 +393,67 @@ describe('scoring', () => {
     return L;
   };
 
-  it('a caught run scores half its progress points', () => {
+  it('a caught run scores its progress points', () => {
     const r = new Run(watched(60), open);
     hold(r, 1, 0, 1000);
     expect(r.outcome?.kind).toBe('caught');
-    expect(r.score()).toBe(Math.round(PROGRESS_POINTS * r.progress() / 2));
+    expect(r.progress()).toBeCloseTo((6500 - RC - 3000) / 4000, 2);
+    expect(r.score()).toBe(Math.round(PROGRESS_POINTS * r.progress()));
   });
 
-  it('unseen at the time limit pays its progress points plus the unseen bonus', () => {
+  it('unseen at the time limit pays its progress points and nothing for the time survived', () => {
     const r = new Run(level([3000, 5000], [7000, 5000], 6), open);
-    hold(r, 1, 0, 60); hold(r, 0, 0, 1000);
+    hold(r, 1, 0, 80); hold(r, 0, 0, 1000);
     expect(r.outcome?.kind).toBe('time');
-    expect(r.score()).toBe(Math.round(PROGRESS_POINTS * r.progress()) + UNSEEN_BONUS);
+    expect(r.score()).toBe(Math.round(PROGRESS_POINTS * 920 / 4000));   // 80 frames of 11.5 units
   });
 
-  it('a seen run never scores more than stopping unseen where it was seen', () => {
+  // Task 41.2: "TIME'S UP after mostly standing still paid +316; being caught while going for the goal paid +7 to +197"
+  it("TIME'S UP never scores more than being caught at the same spot", () => {
     const caught = new Run(watched(60), open);
     hold(caught, 1, 0, 1000);
-    const frames = caught.frame;
-    // the same moves with nobody watching, stopped one frame short of where it was seen, then still until the time is up
+    // the same moves with nobody watching, stopped where it was seen, then still until the time is up
     const stopped = new Run(level([3000, 5000], [7000, 5000], 60), open);
-    hold(stopped, 1, 0, frames - 1); hold(stopped, 0, 0, 30 * 60);
+    hold(stopped, 1, 0, caught.frame); hold(stopped, 0, 0, 30 * 60);
     expect(stopped.outcome?.kind).toBe('time');
-    expect(caught.score()).toBeLessThan(stopped.score());
+    expect([stopped.x, stopped.y]).toEqual([caught.x, caught.y]);
+    expect(stopped.score()).toBeLessThanOrEqual(caught.score());
+    // and hiding short of it pays less than going on until seen
+    const short = new Run(level([3000, 5000], [7000, 5000], 60), open);
+    hold(short, 1, 0, 60); hold(short, 0, 0, 30 * 60);
+    expect(short.score()).toBeLessThan(caught.score());
+  });
+
+  // a route that goes the long way: 2012.5 units up, 4025 right, then 1725 down into the goal ring (7762.5 in all;
+  // each oracle move is 7 frames of 11.5 units)
+  const ROUTE_LEN = 7762.5;
+  const detour = () => {
+    const L = level([3000, 6000], [7000, 6000], 60);
+    const moves = (n: number, d: [number, number]) => Array.from({ length: n }, () => d);
+    L.oracle_path = [...moves(25, [0, -1]), ...moves(50, [1, 0]), ...moves(25, [0, 1])];
+    return L;
+  };
+
+  it('progress is measured along the route the level shipped with', () => {
+    const up = new Run(detour(), open);
+    hold(up, 0, -1, 175); hold(up, 0, 0, 30 * 60);               // the route's first leg
+    expect(up.progress()).toBeCloseTo(2012.5 / ROUTE_LEN, 3);
+    const straight = new Run(detour(), open);
+    hold(straight, 1, 0, 175); hold(straight, 0, 0, 30 * 60);   // as far straight at the goal, 2000 units off the route
+    expect(straight.progress()).toBe(0);
+    expect(straight.score()).toBeLessThan(up.score());
+  });
+
+  it('near the route counts, less the way back to it; farther than ROUTE_NEAR from it counts nothing', () => {
+    const r = new Run(detour(), open);
+    hold(r, 0, -1, 175); hold(r, 1, 0, 30); hold(r, 0, 1, 30);   // up the route, along it, then 345 units off it
+    const along = (2012.5 + 345) / ROUTE_LEN;
+    expect(r.progress()).toBeCloseTo(along, 3);                    // the best was on the route, before leaving it
+    hold(r, 1, 0, 120);                                            // on, 345 off the route: within ROUTE_NEAR of it
+    expect(r.progress()).toBeGreaterThan(along + 0.1);
+    const off = new Run(detour(), open);
+    hold(off, 1, 0, Math.ceil((ROUTE_NEAR + 50) / 11.5));
+    expect(off.progress()).toBe(0);
   });
 });
 
@@ -452,14 +490,14 @@ describe('near misses', () => {
     const r = walkEast([stander('Busio', 5000, 30), { name: 'Eye', team: 'enemy', fan: false, samples: [[0, 6000, 5000]], alive: [] }]);
     expect(r.outcome?.kind).toBe('caught');
     expect(r.nearMisses).toEqual([]);
-    expect(r.score()).toBe(Math.round(PROGRESS_POINTS * r.progress() / 2));
+    expect(r.score()).toBe(Math.round(PROGRESS_POINTS * r.progress()));
   });
 
   it('a caught run keeps the near misses counted before it was seen', () => {
     const r = walkEast([stander('Busio', 4000, 30), { name: 'Eye', team: 'enemy', fan: false, samples: [[0, 7000, 5000]], alive: [] }]);
     expect(r.outcome?.kind).toBe('caught');
     expect(r.nearMisses.map(n => n.name)).toEqual(['Busio']);
-    expect(r.score()).toBe(Math.round(PROGRESS_POINTS * r.progress() / 2) + NEAR_POINTS);
+    expect(r.score()).toBe(Math.round(PROGRESS_POINTS * r.progress()) + NEAR_POINTS);
   });
 
   it('each enemy counts once per level, however often it is passed', () => {

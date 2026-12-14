@@ -722,11 +722,13 @@ function verdict(r: Run) {
   if (o.kind === 'reached') return madeItLine(r.L);
   return o.kind === 'caught' ? `SEEN BY ${o.by.toUpperCase()}` : "TIME'S UP";
 }
-// the level's score with its close calls (each one is in the score)
+// the level's score with what it paid for: short of the goal, the share of the route gained (never the time survived,
+// Task 41.2); and the close calls (each one is in the score)
 function pointsLine(r: Run) {
   if (!r.moved) return '+0 POINTS: the light never moved';
-  const n = r.nearMisses.length;
-  return `+${r.score()} POINTS · ${n ? n : 'no'} close call${n === 1 ? '' : 's'}`;
+  const n = r.nearMisses.length, calls = `${n ? n : 'no'} close call${n === 1 ? '' : 's'}`;
+  if (r.outcome!.kind === 'reached') return `+${r.score()} POINTS · ${calls}`;
+  return `+${r.score()} POINTS · ${Math.round(r.progress() * 100)}% of the route · ${calls}`;
 }
 
 // the fan's path up to where the light stopped, and the real pro's up to where he stood at that moment

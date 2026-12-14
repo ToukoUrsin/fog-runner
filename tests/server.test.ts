@@ -64,7 +64,7 @@ const openScore = (inputs: string[]) => inputs.reduce((sum, s, i) => sum + repla
 const WIN = '200f';      // straight right: reaches the goal at frame 148, the rest is ignored
 const run = (initials: string, inputs: string[], extra: Partial<RunBody> = {}): RunBody => ({ initials, levels: IDS, inputs, ...extra });
 // a run that walks right for `frames` frames on each level and stands still after, unseen until the time is up: per level
-// 3.45 progress points a frame plus the unseen bonus
+// 3.45 progress points a frame, nothing for the time survived
 const walked = (initials: string, frames: number, extra: Partial<RunBody> = {}) => run(initials, Array(3).fill(frames ? `${frames}f` : ''), extra);
 const pts = (frames: number) => openScore(walked('', frames).inputs);
 
@@ -352,9 +352,9 @@ describe('replayed scores', () => {
     expect(openScore(tampered)).toBeLessThan(win);
   });
 
-  it('a run unseen at the time limit is paid its progress points plus the unseen bonus, as in the engine', async () => {
+  it('a run unseen at the time limit is paid its progress points only, as in the engine', async () => {
     const r = await post(s, walked('UNS', 40));   // 40 frames of 11.5 units: 23% of the way, 138 progress points
-    expect(JSON.parse(r.body).score).toBe(3 * (138 + 200));
+    expect(JSON.parse(r.body).score).toBe(3 * 138);
   });
 
   it('input after the level ended changes nothing', async () => {

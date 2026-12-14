@@ -1,11 +1,11 @@
-// The route that existed: every level ships because the level search (pipeline/lib.py oracle) found an unseen way
-// to the goal, stored as oracle_path, one arrow held for ORACLE_STEP frames per move. Replayed through the engine
-// it gives the positions the light passes and its arrival time. tests/parity.test.ts checks that arrival against the pipeline.
+// The route that existed (engine.ts replayRoute: the score measures progress along it, Task 41.2) and the guide that
+// follows it.
 // scripts/checks.ts imports this file as it is (Node type stripping): types only, no TypeScript-only syntax.
-import { Run, SPEED } from './engine.ts';
-import type { LevelData, Walk } from './engine.ts';
+import { SPEED } from './engine.ts';
+import type { Route } from './engine.ts';
+export { ORACLE_STEP, replayRoute } from './engine.ts';
+export type { Route } from './engine.ts';
 
-export const ORACLE_STEP = 7;   // engine frames per oracle_path move (step_frames in pipeline/lib.py)
 // Task 41.1: the gold arrow points GUIDE_AHEAD_S of walking along the route past its point nearest the light (the
 // route's waits do not count, so it never points at the light's own spot), or at the goal within GUIDE_GOAL of it;
 // level 1's gold trail shows TRAIL_S of walking along it
