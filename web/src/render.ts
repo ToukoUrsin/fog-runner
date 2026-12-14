@@ -425,6 +425,22 @@ export function drawClose(g: CanvasRenderingContext2D, sx: number, sy: number, a
   g.globalAlpha = 1; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
 }
 
+// Task 42.1: the guide says hold still (the route waits here): a gold ring around the light at (sx, sy) on screen and
+// "WAIT" left of it ("YOU" is above, "CLOSE!" right), both pulsing WAIT_HZ times a second; t: the level clock
+const WAIT_FONT = 48, WAIT_HZ = 2;
+export function drawWait(g: CanvasRenderingContext2D, sx: number, sy: number, t: number) {
+  const k = 0.5 + 0.5 * Math.sin(t * WAIT_HZ * 2 * Math.PI);
+  g.globalAlpha = 0.55 + 0.45 * k;
+  g.lineWidth = 6; g.strokeStyle = COL.gold;
+  g.beginPath(); g.arc(sx, sy, RUNNER_R * (2.2 + 0.5 * k), 0, Math.PI * 2); g.stroke();
+  g.font = `800 ${WAIT_FONT}px ${FONT.ui}`; g.textAlign = 'right'; g.textBaseline = 'middle';
+  g.lineJoin = 'round'; g.lineWidth = 8; g.strokeStyle = 'rgba(3,6,12,0.9)';
+  const x = sx - RUNNER_R * 2.8 - 14;
+  g.strokeText('WAIT', x, sy);
+  g.fillStyle = COL.gold; g.fillText('WAIT', x, sy);
+  g.globalAlpha = 1; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+}
+
 // the line's ping (Task 39.1): a gold ring at (sx, sy) on screen pulsing out to `size` px, a still inner ring and the
 // word above it, outlined dark to read on any ground; pulse: pings.ts pingPulse at the ping's age
 const PING_FONT = 34;

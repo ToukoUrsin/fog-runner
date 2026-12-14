@@ -1,5 +1,5 @@
 import { LevelData, Run, Walk, FPS, RC, MAPN, GOALR, downhill, wayPath, danger, alertLevel, closingSights, Closing } from './engine';
-import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, RUNNER_Z, RUNNER_HALO, drawMap, drawWorld, drawBump, drawClose, drawPing, drawSlabOverlay, drawGoalArrow, arrowFootprint, arrowBox, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN, drawDotsOver, raisedDots, drawSightMark } from './render';
+import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, RUNNER_Z, RUNNER_HALO, drawMap, drawWorld, drawBump, drawClose, drawWait, drawPing, drawSlabOverlay, drawGoalArrow, arrowFootprint, arrowBox, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN, drawDotsOver, raisedDots, drawSightMark } from './render';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, tagMin, resultScale, HUD_SMALLEST, MINI_SIZE } from './hud';
 import { Placed, Tag, placeTags } from './labels';
 import { stackLines, lineBox } from './card';
@@ -12,7 +12,7 @@ import { touchDirs, touchEnd, stickKnob, keepClear } from './touch';
 import { LEVELS_PER_RUN, pickLevels as pickDaily, today, DailyEntry } from './daily';
 import { Recorder } from './record';
 import { Bump, nextBump } from './bump';
-import { Route, replayRoute, guideTarget, routeAhead, TRAIL_S } from './route';
+import { Route, replayRoute, guide, Guide, routeNext, TRAIL_S } from './route';
 import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, mergeSigned, rankOf } from './scores';
 import { cacheForOffline } from './offline';
 import { lessonIn, countWords, reallyLine, clockAt, whoLine, taskLine, madeItLine } from './lesson';
@@ -1004,11 +1004,9 @@ function drawPlay() {
     drawBump(g, cam, bump, t);
   }
   vignette(g, dangerEdge(r), vignetteStrength(r.t));
-  if (closeAt >= 0) {
-    const [sx, sy] = slab ? onSlab(r.x, r.y, PUCK_H) : toScreen(cam, r.x, r.y);
-    drawClose(g, sx, sy, t - closeAt);
-  }
+  if (closeAt >= 0) drawClose(g, ...runnerOnScreen(r), t - closeAt);
   drawPings();
+  if (guideNow(r)?.wait) drawWait(g, ...runnerOnScreen(r), t);
   if (arrow) drawGoalArrow(g, arrow);
   shownSights = sightsShown(r, t);
   for (const s of shownSights) if (s.mark) drawSightMark(g, s.mark, hudK);
@@ -1020,12 +1018,18 @@ function drawPlay() {
   drawDotsOver(g, hud);
   if (finger) drawStick(stickView(finger));
 }
+const runnerOnScreen = (r: Run): [number, number] => (slab ? onSlab(r.x, r.y, PUCK_H) : toScreen(cam, r.x, r.y));
+// Task 42.1: what the gold arrow shows now: where the route is a second on, or WAIT (route.ts guide); null for a
+// level without a route
+function guideNow(r: Run): Guide | null {
+  return playRoute ? guide(playRoute, r.L.goal, r.x, r.y, r.frame) : null;
+}
 // Task 41.1: on level 1 (the rookie level) the next TRAIL_S of the route as a faint gold dotted trail from the light,
-// under the actors
+// under the actors; by the route's time while the light keeps it (Task 42.1)
 const trailShown = () => !!playRoute && session?.i === 0;
 function drawTrail(r: Run) {
   if (!trailShown()) return;
-  const pts = [[r.x, r.y] as [number, number], ...routeAhead(playRoute!, r.x, r.y, TRAIL_S)].map(([x, y]) => onScreen(x, y));
+  const pts = [[r.x, r.y] as [number, number], ...routeNext(playRoute!, r.x, r.y, r.frame, TRAIL_S)].map(([x, y]) => onScreen(x, y));
   g.save();
   g.strokeStyle = COL.gold; g.globalAlpha = 0.5; g.lineWidth = 7; g.lineCap = 'round'; g.setLineDash([1, 18]);
   g.beginPath(); g.moveTo(pts[0][0], pts[0][1]);
@@ -1033,9 +1037,9 @@ function drawTrail(r: Run) {
   g.stroke();
   g.restore();
 }
-// the minimap's gold line: the rest of the route from its point nearest the light, else the walking way to the goal
+// the minimap's gold line: the rest of the route (as the trail follows it), else the walking way to the goal
 function miniWay(r: Run): [number, number][] {
-  return playRoute ? routeAhead(playRoute, r.x, r.y, Infinity) : wayPath(r.field, r.x, r.y);
+  return playRoute ? routeNext(playRoute, r.x, r.y, r.frame, Infinity) : wayPath(r.field, r.x, r.y);
 }
 // Task 28.4: on a short screen (a phone held sideways) the grown top HUD covered enemies coming from the top edge. The
 // play camera's centre moves down there by the top HUD's height, so the runner is drawn that much below the middle of
@@ -1094,9 +1098,10 @@ function canvasAt(px: number, py: number): [number, number] {
 }
 // the goal off the screen: the gold arrow at the edge, pointing along the level's route (goalWay); its name is
 // placed with the other words. Neither sits in a sight at level time t (guide.ts clearOfSight, Task 26.2), nor the arrow
-// on the goal banner however large the HUD (Task 35.6).
+// on the goal banner however large the HUD (Task 35.6). No arrow while the guide shows WAIT (Task 42.1).
 let shownArrow: EdgeArrow | null = null;   // as last drawn in play
 function goalArrow(r: Run, t: number): EdgeArrow | null {
+  if (guideNow(r)?.wait) return null;
   const [gx, gy] = r.L.goal;
   const box = arrowRunBox(bannerBox()[1]);
   const a = edgeArrow(onScreen(gx, gy), box, goalWay(r));
@@ -1117,10 +1122,12 @@ function screenCircle(x: number, y: number, rad: number): Circle {
   return [cx, cy, Math.max(...edge.map(([ex, ey]) => Math.hypot(ex - cx, ey - cy)))];
 }
 // Task 41.1: the way the gold arrow points, as a direction on the screen as drawn: along the level's route (route.ts
-// guideTarget), or the way the ground goes toward the goal (engine.ts downhill()) for a level without one; null where
-// that way is empty
+// guide, Task 42.1), or the way the ground goes toward the goal (engine.ts downhill()) for a level without one; null
+// where that way is empty or the guide shows WAIT
 function goalWay(r: Run): [number, number] | null {
-  const ahead = playRoute ? guideTarget(playRoute, r.L.goal, r.x, r.y) : downhill(r.field, r.x, r.y);
+  const now = guideNow(r);
+  if (now?.wait) return null;
+  const ahead = now ? now.to : downhill(r.field, r.x, r.y);
   if (!ahead) return null;
   const from = onScreen(r.x, r.y), to = onScreen(ahead[0], ahead[1]);
   return [to[0] - from[0], to[1] - from[1]];
@@ -1389,6 +1396,8 @@ if (TEST) {
     pings: () => keepPings(heldPings, [], performance.now()).map(p => [p.x, p.y]),
     // the screen direction the gold goal arrow points (also while the goal is on screen and the arrow is not drawn)
     goalWay: () => (run ? goalWay(run) : null),
+    // Task 42.1: the guide shows WAIT on the light now (the route waits there)
+    guideWait: () => !!(run && guideNow(run)?.wait),
     // the intro card as last drawn (1920x1080 canvas units): the runner, the goal ring's points (at the height the
     // slab draws them), the goal's name, and the card's dark band and prompt
     intro: () => (run && state === 'intro' ? {

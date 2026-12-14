@@ -1,14 +1,14 @@
 // The route that existed (engine.ts replayRoute: the score measures progress along it, Task 41.2) and the guide that
 // follows it.
 // scripts/checks.ts imports this file as it is (Node type stripping): types only, no TypeScript-only syntax.
-import { SPEED } from './engine.ts';
+import { SPEED, FPS } from './engine.ts';
 import type { Route } from './engine.ts';
 export { ORACLE_STEP, replayRoute } from './engine.ts';
 export type { Route } from './engine.ts';
 
 // Task 41.1: the gold arrow points GUIDE_AHEAD_S of walking along the route past its point nearest the light (the
 // route's waits do not count, so it never points at the light's own spot), or at the goal within GUIDE_GOAL of it;
-// level 1's gold trail shows TRAIL_S of walking along it
+// level 1's gold trail shows TRAIL_S along it. Task 42.1 keeps both to the route's time while the light is near it (guide)
 export const GUIDE_AHEAD_S = 2;
 export const GUIDE_GOAL = 600;
 export const TRAIL_S = 3;
@@ -35,10 +35,49 @@ function nearestIndex(pts: Pt[], x: number, y: number): number {
   return best;
 }
 
-// where the gold arrow points from the light at (x, y): the goal within GUIDE_GOAL of it, else GUIDE_AHEAD_S on along
-// the route
+// Task 41's rule, now the fallback (see guide): the goal within GUIDE_GOAL of the light at (x, y), else GUIDE_AHEAD_S
+// on along the route
 export function guideTarget(route: Route, goal: Pt, x: number, y: number): Pt {
   if (Math.hypot(goal[0] - x, goal[1] - y) <= GUIDE_GOAL) return goal;
   const ahead = routeAhead(route, x, y, GUIDE_AHEAD_S);
   return ahead[ahead.length - 1];
+}
+
+// Task 42.1: the guide keeps the route's time. A proven route often waits for a sight to pass, so the arrow points
+// where the route is GUIDE_LEAD_S after the level clock's frame now, not a distance ahead. It shows WAIT instead when
+// the light is within WAIT_NEAR of that point (the route waits there, or the light is ahead of it), or while the route
+// stands still now within WAIT_NEAR of the light, until it moves on. Farther than GUIDE_FAR from where the route is now,
+// the light has left it: Task 41's nearest-point rule (guideTarget). Within GUIDE_GOAL of the goal: the goal.
+export const GUIDE_LEAD_S = 1;
+export const GUIDE_FAR = 600;
+export const WAIT_NEAR = SPEED * 0.25;
+export type Guide = { wait: true } | { wait: false; to: Pt };
+
+// where the route is at engine frame f (its start before it, its end after it)
+export function routeAt(route: Route, f: number): Pt {
+  return route.pts[frameIndex(route, f)];
+}
+const frameIndex = (route: Route, f: number) => Math.max(0, Math.min(route.pts.length - 1, Math.round(f)));
+// the light at (x, y) is within GUIDE_FAR of where the route is at frame f
+export function keepsTime(route: Route, x: number, y: number, f: number): boolean {
+  const [rx, ry] = routeAt(route, f);
+  return Math.hypot(rx - x, ry - y) <= GUIDE_FAR;
+}
+export function guide(route: Route, goal: Pt, x: number, y: number, f: number): Guide {
+  if (Math.hypot(goal[0] - x, goal[1] - y) <= GUIDE_GOAL || !keepsTime(route, x, y, f)) return { wait: false, to: guideTarget(route, goal, x, y) };
+  const to = routeAt(route, f + GUIDE_LEAD_S * FPS);
+  const near = (p: Pt) => Math.hypot(p[0] - x, p[1] - y) <= WAIT_NEAR;
+  return near(to) || (standsAt(route, f) && near(routeAt(route, f))) ? { wait: true } : { wait: false, to };
+}
+// the route does not move from frame f to the next (a waiting move, or its end)
+function standsAt(route: Route, f: number): boolean {
+  const [ax, ay] = routeAt(route, f), [bx, by] = routeAt(route, f + 1);
+  return ax === bx && ay === by;
+}
+// the route for the next `s` seconds from frame f, from the light while it keeps the route's time, else Task 41's
+// walking distance on from the route point nearest the light
+export function routeNext(route: Route, x: number, y: number, f: number, s: number): Pt[] {
+  if (!keepsTime(route, x, y, f)) return routeAhead(route, x, y, s);
+  const from = frameIndex(route, f);
+  return route.pts.slice(from, from + Math.round(s * FPS) + 1);
 }

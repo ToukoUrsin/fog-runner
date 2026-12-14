@@ -6,8 +6,8 @@
 // Node type stripping imports this file: types only, no TypeScript-only syntax.
 import { Run, SPEED, FPS, RC, RT } from '../web/src/engine.ts';
 import type { LevelData, Walk } from '../web/src/engine.ts';
-import { guideTarget } from '../web/src/route.ts';
-import type { Route } from '../web/src/route.ts';
+import { guide } from '../web/src/route.ts';
+import type { Route, Guide } from '../web/src/route.ts';
 
 export type BotKind = 'casual' | 'sharp' | 'random';
 export const BOTS: BotKind[] = ['casual', 'sharp', 'random'];
@@ -63,13 +63,16 @@ export function botSteer(kind: BotKind, rand: () => number): (run: Run) => Vec {
 }
 
 // Task 41.1: a fan who only follows the gold arrow: every DECIDE frames, of the 8 arrows the one nearest the way the
-// arrow points (route.ts guideTarget), held until the next decision
+// arrow points (route.ts guide), held until the next decision; no arrow while it shows WAIT (Task 42.1)
 export function arrowSteer(route: Route): (run: Run) => Vec {
   let h: Vec = [0, 0];
   return run => {
-    if (run.frame % DECIDE === 0) h = nearestArrow(guideTarget(route, run.L.goal, run.x, run.y), run.x, run.y);
+    if (run.frame % DECIDE === 0) h = arrowFor(guide(route, run.L.goal, run.x, run.y, run.frame), run.x, run.y);
     return h;
   };
+}
+function arrowFor(g: Guide, x: number, y: number): Vec {
+  return g.wait ? [0, 0] : nearestArrow(g.to, x, y);
 }
 function nearestArrow(to: Vec, x: number, y: number): Vec {
   const k = Math.round(Math.atan2(to[1] - y, to[0] - x) / (Math.PI / 4));

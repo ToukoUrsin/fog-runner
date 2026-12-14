@@ -1,10 +1,11 @@
 // Task 41.1: the gold arrow follows the route that exists (route.ts guideTarget, routeAhead), and a fan who only
 // follows it (scripts/bots.ts arrowRate) gets out of level 1 from at least ARROW_RATE_MIN of ARROW_STARTS jittered starts.
+// Task 42.1: the guide keeps the route's time (route.ts guide, routeNext) and shows WAIT where the route waits.
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Walk, LevelData, SPEED } from '../web/src/engine';
-import { Route, replayRoute, routeAhead, guideTarget, GUIDE_AHEAD_S, GUIDE_GOAL } from '../web/src/route';
+import { Walk, LevelData, SPEED, FPS } from '../web/src/engine';
+import { Route, replayRoute, routeAhead, guideTarget, guide, routeAt, routeNext, GUIDE_AHEAD_S, GUIDE_GOAL, GUIDE_FAR, WAIT_NEAR, TRAIL_S } from '../web/src/route';
 import { firstPool, DailyEntry } from '../web/src/daily';
 import { arrowRate, ARROW_RATE_MIN } from '../scripts/bots';
 
@@ -51,6 +52,63 @@ describe('guideTarget', () => {
   it('points along the route just outside GUIDE_GOAL of the goal', () => {
     const goal: [number, number] = [0, -(GUIDE_GOAL + 1)];
     expect(guideTarget(ROUTE, goal, 0, 0)).not.toEqual(goal);
+  });
+});
+
+// a route by frame, as replayRoute gives it: 2 s east at SPEED to (690, 0), a 2 s wait there, then 2 s north
+const PER = SPEED / FPS;
+const TIMED: Route = {
+  pts: [
+    ...Array.from({ length: 2 * FPS + 1 }, (_, i) => [i * PER, 0] as [number, number]),
+    ...Array.from({ length: 2 * FPS }, () => [2 * SPEED, 0] as [number, number]),
+    ...Array.from({ length: 2 * FPS }, (_, i) => [2 * SPEED, (i + 1) * PER] as [number, number]),
+  ],
+  arrival: 6,
+};
+const WAIT_AT: [number, number] = [2 * SPEED, 0];
+const TIMED_GOAL: [number, number] = [2 * SPEED, 5000];
+
+describe('routeAt', () => {
+  it('gives the route by frame, held at its start before it and at its end after it', () => {
+    expect(routeAt(TIMED, FPS)).toEqual([SPEED, 0]);
+    expect(routeAt(TIMED, -5)).toEqual([0, 0]);
+    expect(routeAt(TIMED, 1e6)).toEqual(TIMED.pts.at(-1));
+  });
+});
+
+describe('guide (Task 42.1)', () => {
+  it('points where the route is one second after the level clock, not a walking distance ahead', () => {
+    expect(guide(TIMED, TIMED_GOAL, 0, 0, 0)).toEqual({ wait: false, to: [SPEED, 0] });
+  });
+  it('shows WAIT on the light where the route waits a second on', () => {
+    expect(guide(TIMED, TIMED_GOAL, ...WAIT_AT, 2 * FPS)).toEqual({ wait: true });
+  });
+  it('keeps WAIT while the route still stands on the light, until it moves on', () => {
+    expect(guide(TIMED, TIMED_GOAL, ...WAIT_AT, 3.5 * FPS)).toEqual({ wait: true });
+    expect(guide(TIMED, TIMED_GOAL, ...WAIT_AT, 4 * FPS + 1).wait).toBe(false);
+  });
+  it('points on to the waiting spot for a light behind it', () => {
+    expect(guide(TIMED, TIMED_GOAL, 2 * SPEED - WAIT_NEAR - 10, 0, 2.5 * FPS)).toEqual({ wait: false, to: WAIT_AT });
+  });
+  it("falls back to Task 41's nearest-point rule more than GUIDE_FAR from where the route is now", () => {
+    const [x, y] = [2 * SPEED, GUIDE_FAR];
+    expect(guide(TIMED, TIMED_GOAL, x, y, 0)).toEqual({ wait: false, to: guideTarget(TIMED, TIMED_GOAL, x, y) });
+  });
+  it('points at the goal within GUIDE_GOAL of it, even where the route waits', () => {
+    const goal: [number, number] = [2 * SPEED, GUIDE_GOAL - 1];
+    expect(guide(TIMED, goal, ...WAIT_AT, 2 * FPS)).toEqual({ wait: false, to: goal });
+  });
+});
+
+describe('routeNext (the level-1 trail, Task 42.1)', () => {
+  it('shows the next TRAIL_S of the route by time while the light keeps it', () => {
+    const pts = routeNext(TIMED, 0, 0, FPS, TRAIL_S);
+    expect(pts[0]).toEqual([SPEED, 0]);
+    expect(pts).toHaveLength(TRAIL_S * FPS + 1);
+    expect(pts.at(-1)).toEqual(routeAt(TIMED, FPS + TRAIL_S * FPS));
+  });
+  it("falls back to Task 41's walking distance from the nearest point off the route's time", () => {
+    expect(routeNext(TIMED, 2 * SPEED, GUIDE_FAR, 0, TRAIL_S)).toEqual(routeAhead(TIMED, 2 * SPEED, GUIDE_FAR, TRAIL_S));
   });
 });
 
