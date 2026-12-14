@@ -13,12 +13,11 @@ import path from 'node:path';
 import { Run, Walk, HOLD_DIRS, RC, FPS, holdRate } from '../web/src/engine.ts';
 import type { LevelData } from '../web/src/engine.ts';
 import { replayRoute } from '../web/src/route.ts';
-import { playLevel, random } from './bots.ts';
+import { playLevel, random, startsNear } from './bots.ts';
 
 export const CASUAL_RUNS = 400;   // the bot's runs here
 export const SITE_CASUAL_RUNS = 400;  // the pipeline's casual runs behind the site's rate (pipeline/levels.py bot_stats())
 export const CASUAL_SEED = 21;
-const JITTER = 150;               // the bot starts within this of the level start (pipeline/lib.py starts())
 export const TOL = {
   arrival: 1 / FPS + 0.05,        // s: one engine frame, plus index.json's rounding to the tenth of a second
   casualFloor: 0.03,              // the casual bot's win rate: never tighter than 3 points (see casualTol)
@@ -74,7 +73,7 @@ export function singleHoldsCleared(L: LevelData, walk: Walk): number {
 // with that median's bootstrap interval
 export function casualBot(L: LevelData, walk: Walk, seed = CASUAL_SEED): { casual: number | null } & CloseStats {
   const rand = random(seed);
-  const starts = startsNear(L, walk, rand);
+  const starts = startsNear(L, walk, rand, CASUAL_RUNS);
   const closes: number[] = [];
   for (const start of starts) {
     let close = Infinity;
@@ -113,18 +112,6 @@ export function closeBand(xs: number[]): [number, number] {
   medians.sort((a, b) => a - b);
   const tail = Math.round(BOOT.resamples * (1 - BOOT.level) / 2);
   return [Math.floor(medians[tail]), Math.ceil(medians[BOOT.resamples - 1 - tail])];
-}
-
-// up to CASUAL_RUNS floor points within JITTER of the level start that no one sees at the first moment
-function startsNear(L: LevelData, walk: Walk, rand: () => number): [number, number][] {
-  const look = new Run(L, walk);
-  const out: [number, number][] = [];
-  for (let tries = 0; out.length < CASUAL_RUNS && tries < CASUAL_RUNS * 200; tries++) {
-    const r = JITTER * Math.sqrt(rand()), a = rand() * 2 * Math.PI;
-    const x = L.start[0] + r * Math.cos(a), y = L.start[1] + r * Math.sin(a);
-    if (walk.ok(x, y) && !look.seenBy(x, y, 0)) out.push([x, y]);
-  }
-  return out;
 }
 
 // the distance from the light to the nearest living enemy player's sight edge now; Infinity with none

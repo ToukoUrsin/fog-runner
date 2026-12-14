@@ -12,7 +12,7 @@ import { touchDirs, touchEnd, stickKnob, keepClear } from './touch';
 import { LEVELS_PER_RUN, pickLevels as pickDaily, today, DailyEntry } from './daily';
 import { Recorder } from './record';
 import { Bump, nextBump } from './bump';
-import { Route, replayRoute } from './route';
+import { Route, replayRoute, guideTarget, routeAhead, TRAIL_S } from './route';
 import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, mergeSigned, rankOf } from './scores';
 import { cacheForOffline } from './offline';
 import { lessonIn, countWords, reallyLine, clockAt, whoLine, taskLine, madeItLine } from './lesson';
@@ -72,6 +72,8 @@ let acc = 0;
 let initials = ['A', 'A', 'A']; let initPos = 0; let initChanged = false;
 // the unseen route the level search found, drawn green on the result screen (see routeToShow)
 let shownRoute: { route: Route; label: string } | null = null;
+// the same route for the level now playing: the gold arrow follows it, level 1 draws its trail (Task 41.1)
+let playRoute: Route | null = null;
 let bump: Bump | null = null;   // the last time a wall stopped the light (see bump.ts)
 let closeAt = -1;   // the level time the last near miss was counted (engine.ts), -1 if none: "CLOSE!" shows from then
 let resultView: ResultView | null = null;   // the result panel, laid out once when the level ends
@@ -236,6 +238,7 @@ async function newSession(ids = pickLevels()) {
 }
 function startLevel() {
   run = new Run(session!.levels[session!.i], walk);
+  playRoute = replayRoute(run.L, walk);
   recorder = new Recorder();
   touched = false;
   moved = false;
@@ -274,7 +277,7 @@ function go(s: State) {
   if (s !== 'result') slab?.setPaths(null);
   if (s === 'play') { startDrone(); sfx.start(); }
   if (s === 'result') { stopDrone(); }
-  if (s === 'attract') { session = null; run = null; shownRoute = null; resultView = null; keys.clear(); stopDrone(); fetchBoard(); }
+  if (s === 'attract') { session = null; run = null; shownRoute = null; playRoute = null; resultView = null; keys.clear(); stopDrone(); fetchBoard(); }
   if (s === 'initials') { initials = ['A', 'A', 'A']; initPos = 0; initChanged = false; }
 }
 function total() { return session ? session.scores.reduce((a, b) => a + b, 0) : 0; }
@@ -909,6 +912,7 @@ function introLines(): { s: string; size: number; color: string; weight: number;
     { s: `LEVEL ${session!.i + 1} / ${LEVELS_PER_RUN} · ${tier}`, size: 36, color: COL.goal, weight: 800 },
     { s: `${L.teams} · Game ${L.game} · ${L.date}`, size: 44, color: COL.text, weight: 800 },
     { s: task, size: 40, color: COL.text, weight: 600 },
+    ...(trailShown() ? [{ s: 'Follow the gold trail.', size: 36, color: COL.gold, weight: 800 }] : []),
     ...(who ? [{ s: who, size: 34, color: COL.gold, weight: 600 }] : []),
     ...(L.event ? [{ s: L.event.replace(' - ', ' · '), size: 26, color: COL.dim, weight: 600 }] : []),
   ];
@@ -971,10 +975,12 @@ function drawPlay() {
   const warning = shownWarning(r);
   if (slab) {
     drawSlab(slabCam(), slabTilt, 0, r, t, true, [r.x, r.y], t);
+    drawTrail(r);
     drawSlabOverlay(g, onSlab, H / cam.span, r, t, PUCK_H, hud, [r.x, r.y], t, arrow, warning);
     drawBump(g, cam, bump, t, onSlab);
   } else {
     drawMap(g, cam);
+    drawTrail(r);
     drawWorld(g, cam, r, t, { runner: [r.x, r.y], avoid: hud, arrow, warning });
     drawBump(g, cam, bump, t);
   }
@@ -991,9 +997,26 @@ function drawPlay() {
   hudAt(W, 0, () => hudTime(L.dur - r.t, L.dur));
   hudAt(W / 2, H, () => text(g, `Reach the ${goalLabel(L)} unseen`, W / 2, 1052, 34, COL.goal, 800, 'center'), goalLift());
   hudAt(W, H, () => text(g, `LEVEL ${session!.i + 1}/${LEVELS_PER_RUN}   SCORE ${total()}`, W - 40, 1052, 26, COL.dim, 700, 'right', FONT.mono));
-  if (hudMini) hudAt(0, H, () => minimap(g, r, t, r.x, r.y, MINI.x, MINI.y, MINI.size, hudLegend, wayPath(r.field, r.x, r.y)));
+  if (hudMini) hudAt(0, H, () => minimap(g, r, t, r.x, r.y, MINI.x, MINI.y, MINI.size, hudLegend, miniWay(r)));
   drawDotsOver(g, hud);
   if (finger) drawStick(stickView(finger));
+}
+// Task 41.1: on level 1 (the rookie level) the next TRAIL_S of the route as a faint gold dotted trail from the light,
+// under the actors
+const trailShown = () => !!playRoute && session?.i === 0;
+function drawTrail(r: Run) {
+  if (!trailShown()) return;
+  const pts = [[r.x, r.y] as [number, number], ...routeAhead(playRoute!, r.x, r.y, TRAIL_S)].map(([x, y]) => onScreen(x, y));
+  g.save();
+  g.strokeStyle = COL.gold; g.globalAlpha = 0.5; g.lineWidth = 7; g.lineCap = 'round'; g.setLineDash([1, 18]);
+  g.beginPath(); g.moveTo(pts[0][0], pts[0][1]);
+  for (const [x, y] of pts.slice(1)) g.lineTo(x, y);
+  g.stroke();
+  g.restore();
+}
+// the minimap's gold line: the rest of the route from its point nearest the light, else the walking way to the goal
+function miniWay(r: Run): [number, number][] {
+  return playRoute ? routeAhead(playRoute, r.x, r.y, Infinity) : wayPath(r.field, r.x, r.y);
 }
 // Task 28.4: on a short screen (a phone held sideways) the grown top HUD covered enemies coming from the top edge. The
 // play camera's centre moves down there by the top HUD's height, so the runner is drawn that much below the middle of
@@ -1050,7 +1073,7 @@ function canvasAt(px: number, py: number): [number, number] {
   const b = cv.getBoundingClientRect();
   return [(px - b.left) * W / b.width, (py - b.top) * H / b.height];
 }
-// the goal off the screen: the gold arrow at the edge, pointing the way the ground goes from the runner; its name is
+// the goal off the screen: the gold arrow at the edge, pointing along the level's route (goalWay); its name is
 // placed with the other words. Neither sits in a sight at level time t (guide.ts clearOfSight, Task 26.2), nor the arrow
 // on the goal banner however large the HUD (Task 35.6).
 let shownArrow: EdgeArrow | null = null;   // as last drawn in play
@@ -1074,10 +1097,11 @@ function screenCircle(x: number, y: number, rad: number): Circle {
   if (slab) edge.push(onSlab(x, y, rad));
   return [cx, cy, Math.max(...edge.map(([ex, ey]) => Math.hypot(ex - cx, ey - cy)))];
 }
-// the way the ground goes from the runner toward the goal (engine.ts downhill()), as a direction on the screen as drawn;
-// null where the way is empty
+// Task 41.1: the way the gold arrow points, as a direction on the screen as drawn: along the level's route (route.ts
+// guideTarget), or the way the ground goes toward the goal (engine.ts downhill()) for a level without one; null where
+// that way is empty
 function goalWay(r: Run): [number, number] | null {
-  const ahead = downhill(r.field, r.x, r.y);
+  const ahead = playRoute ? guideTarget(playRoute, r.L.goal, r.x, r.y) : downhill(r.field, r.x, r.y);
   if (!ahead) return null;
   const from = onScreen(r.x, r.y), to = onScreen(ahead[0], ahead[1]);
   return [to[0] - from[0], to[1] - from[1]];

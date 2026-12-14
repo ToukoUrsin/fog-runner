@@ -2,9 +2,12 @@
 // casual = greedy with heading noise and a reaction delay, sharp = greedy without either, random = a goal-biased walk.
 // The same costs, decision rate and noise as the pipeline; the engine moves the light and decides catches, so a run here
 // is a run at the booth. Differences: one bot from the exact start (the pipeline starts many, jittered by up to 150
-// units), and this file's own random numbers. Node type stripping imports this file: types only, no TypeScript-only syntax.
+// units), and this file's own random numbers. Also the arrow follower (Task 41.1), a fan who only follows the gold arrow.
+// Node type stripping imports this file: types only, no TypeScript-only syntax.
 import { Run, SPEED, FPS, RC, RT } from '../web/src/engine.ts';
 import type { LevelData, Walk } from '../web/src/engine.ts';
+import { guideTarget } from '../web/src/route.ts';
+import type { Route } from '../web/src/route.ts';
 
 export type BotKind = 'casual' | 'sharp' | 'random';
 export const BOTS: BotKind[] = ['casual', 'sharp', 'random'];
@@ -57,6 +60,48 @@ export function botSteer(kind: BotKind, rand: () => number): (run: Run) => Vec {
     if (run.frame % DECIDE === 0) h = decide(kind, run, run.frame, h, rand);
     return h;
   };
+}
+
+// Task 41.1: a fan who only follows the gold arrow: every DECIDE frames, of the 8 arrows the one nearest the way the
+// arrow points (route.ts guideTarget), held until the next decision
+export function arrowSteer(route: Route): (run: Run) => Vec {
+  let h: Vec = [0, 0];
+  return run => {
+    if (run.frame % DECIDE === 0) h = nearestArrow(guideTarget(route, run.L.goal, run.x, run.y), run.x, run.y);
+    return h;
+  };
+}
+function nearestArrow(to: Vec, x: number, y: number): Vec {
+  const k = Math.round(Math.atan2(to[1] - y, to[0] - x) / (Math.PI / 4));
+  return [Math.round(Math.cos(k * Math.PI / 4)), Math.round(Math.sin(k * Math.PI / 4))];
+}
+// the arrow follower on L from `start` (the level's own when not given) until it is reached, caught or out of time
+export function playByArrow(L: LevelData, walk: Walk, route: Route, start: Vec = L.start): Run {
+  const run = new Run({ ...L, start }, walk);
+  const steer = arrowSteer(route);
+  while (!run.outcome) { const [dx, dy] = steer(run); run.step(dx, dy); }
+  return run;
+}
+// up to n floor points within JITTER of the level start, uniform over the disc, that no one sees at the first moment
+// (pipeline/lib.py starts())
+const JITTER = 150;
+export function startsNear(L: LevelData, walk: Walk, rand: () => number, n: number): Vec[] {
+  const look = new Run(L, walk);
+  const out: Vec[] = [];
+  for (let tries = 0; out.length < n && tries < n * 200; tries++) {
+    const r = JITTER * Math.sqrt(rand()), a = rand() * 2 * Math.PI;
+    const x = L.start[0] + r * Math.cos(a), y = L.start[1] + r * Math.sin(a);
+    if (walk.ok(x, y) && !look.seenBy(x, y, 0)) out.push([x, y]);
+  }
+  return out;
+}
+// the share of ARROW_STARTS seeded jittered starts from which the arrow follower reaches L's goal unseen; null with
+// no start to play from
+export const ARROW_STARTS = 50, ARROW_SEED = 41, ARROW_RATE_MIN = 0.8;
+export function arrowRate(L: LevelData, walk: Walk, route: Route, seed = ARROW_SEED): number | null {
+  const starts = startsNear(L, walk, random(seed), ARROW_STARTS);
+  if (!starts.length) return null;
+  return starts.filter(s => playByArrow(L, walk, route, s).outcome?.kind === 'reached').length / starts.length;
 }
 
 function decide(kind: BotKind, run: Run, f: number, h: Vec, rand: () => number): Vec {
