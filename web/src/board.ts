@@ -192,7 +192,7 @@ function draw(now: number) {
   const run = chase.current(now);
   const lay = layout(now);
   cx = boardX(now);
-  setCallAddress(callAddress(new URL(window.location.href), where, code()));
+  setCallAddress(asking() ? null : callAddress(new URL(window.location.href), where, code()));
   markFresh();
   if (fresh && fresh.since === null) fresh.since = now;
   text(g, "TODAY'S BEST", cx, lay.title, lay.titleSize, COL.goal, 800, 'center');
