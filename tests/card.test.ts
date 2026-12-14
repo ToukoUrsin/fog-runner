@@ -1,7 +1,7 @@
 // Task 28.4: the intro card's lines, the league line included, stack in the band's solid part: each the same gap
 // below the one before, none on the band's faded edge over the map, all above where the goal's ring and name are framed.
 import { describe, it, expect } from 'vitest';
-import { stackLines, lineBox, ASCENT, DESCENT } from '../web/src/card';
+import { stackLines, stackScale, lineBox, ASCENT, DESCENT } from '../web/src/card';
 import { FRAME_BOX } from '../web/src/guide';
 
 // the card as main.ts draws it: level, match, task, who (featured level only), league; the band's solid part
@@ -40,5 +40,29 @@ describe('the intro card stacks its lines', () => {
   });
   it('no lines, no baselines', () => {
     expect(stackLines([], 0, 100)).toEqual([]);
+  });
+});
+
+// Task 42.3: level 1's card of the featured level, with "Follow the gold trail." and the booth code, was taller than
+// the band's solid part, so its first line sat on the faded edge
+describe('a card taller than the band shrinks to fit it', () => {
+  const FULL = [36, 44, 40, 36, 34, 26, 26];
+  it('the full level 1 card does not fit at its sizes (the case this fixes)', () => {
+    const bs = boxes(FULL, stackLines(FULL, SOLID[0], SOLID[1], GAP));
+    expect(bs[0][1]).toBeLessThan(SOLID[0]);
+  });
+  it('scaled, every line is inside the solid band, the same gap apart', () => {
+    const k = stackScale(FULL, SOLID[0], SOLID[1], GAP);
+    expect(k).toBeLessThan(1);
+    const sizes = FULL.map(s => s * k), bs = boxes(sizes, stackLines(sizes, SOLID[0], SOLID[1], GAP));
+    for (const b of bs) {
+      expect(b[1]).toBeGreaterThanOrEqual(SOLID[0] - 1e-9);
+      expect(b[3]).toBeLessThanOrEqual(SOLID[1] + 1e-9);
+    }
+    bs.slice(1).forEach((b, i) => expect(b[1] - bs[i][3]).toBeCloseTo(GAP, 9));
+  });
+  it('a card that fits keeps its sizes', () => {
+    expect(stackScale(SIZES, SOLID[0], SOLID[1], GAP)).toBe(1);
+    expect(stackScale([], 0, 100)).toBe(1);
   });
 });

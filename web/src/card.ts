@@ -19,6 +19,14 @@ export function stackLines(sizes: number[], top: number, bottom: number, gap = C
   });
 }
 
+// Task 42.3: the one factor (at most 1) that shrinks every line's size so the stack, gaps kept, fits between top and
+// bottom: a card with more lines (level 1's "Follow the gold trail.", the booth code) stays on the band's solid part
+export function stackScale(sizes: number[], top: number, bottom: number, gap = CARD_GAP): number {
+  const text = sizes.reduce((a, s) => a + (ASCENT + DESCENT) * s, 0);
+  const room = bottom - top - gap * Math.max(0, sizes.length - 1);
+  return text > room ? Math.max(0, room) / text : 1;
+}
+
 // a line centred on x, w wide, with its baseline at y: from its capitals to its descenders
 export function lineBox(x: number, y: number, size: number, w: number): Box {
   return [x - w / 2, y - ASCENT * size, x + w / 2, y + DESCENT * size];

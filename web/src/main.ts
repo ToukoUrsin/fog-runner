@@ -2,7 +2,7 @@ import { LevelData, Run, Walk, FPS, RC, MAPN, GOALR, downhill, wayPath, danger, 
 import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, RUNNER_Z, RUNNER_HALO, drawMap, drawWorld, drawBump, drawClose, drawWait, drawPing, drawSlabOverlay, drawGoalArrow, arrowFootprint, arrowBox, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN, drawDotsOver, raisedDots, drawSightMark } from './render';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, tagMin, resultScale, HUD_SMALLEST, MINI_SIZE } from './hud';
 import { Placed, Tag, placeTags } from './labels';
-import { stackLines, lineBox } from './card';
+import { stackLines, stackScale, lineBox } from './card';
 import { Slab, createSlab, PUCK_H } from './slab';
 import { fairTilt, lookAhead, runnerSpan, sightCircles, slabFrame, FAIR_TILT_MIN } from './slabgeo';
 import { sfx, unlock, startDrone, stopDrone } from './audio';
@@ -940,9 +940,11 @@ function introLines(): { s: string; size: number; color: string; weight: number;
     ...(gameCode ? [{ s: `BOOTH CODE ${gameCode}`, size: 26, color: COL.dim, weight: 700 }] : []),
   ];
   const [x0, top, x1, bottom] = introLay.text, x = (x0 + x1) / 2;
-  const laid = introLay.side === 'top'
+  const wrapped = introLay.side === 'top'
     ? lines.map(l => ({ ...l, size: fitSize(g, l.s, x1 - x0, l.size, l.weight) }))
     : lines.flatMap(l => wrapText(g, l.s, x1 - x0, l.size, l.weight).map(s => ({ ...l, s })));
+  const k = stackScale(wrapped.map(l => l.size), top, bottom, INTRO_GAP);
+  const laid = wrapped.map(l => ({ ...l, size: l.size * k }));
   const ys = stackLines(laid.map(l => l.size), top, bottom, INTRO_GAP);
   return laid.map((l, i) => {
     g.font = `${l.weight} ${l.size}px ${FONT.ui}`;
