@@ -8,6 +8,7 @@ import {
   pickLevels, isQuick, isOpener, openerArrival, isFairStart, firstPool, QUICK_ARRIVAL_S, QUICK_ARRIVAL_MAX_S, QUICK_CASUAL,
   OPENERS_MIN, NEAR_GAP, NEAR_CLOSE, FAIR_CASUAL, START_GAP_MIN, isMovingStart, fairArrival, FAIR_ARRIVAL_S,
   FAIR_ARRIVAL_MAX_S, MOVING_MIN, keepsClear, clearGap, ROUTE_GAP_MIN, ROUTE_GAP_FLOOR, CLEAR_MIN, DailyEntry,
+  ARROW_RATE_MIN, isGuided, POOL_MIN,
 } from '../web/src/daily';
 import { startGap, LevelData } from '../web/src/engine';
 
@@ -209,7 +210,8 @@ describe('the first level moves', () => {
     expect(fairArrival([...two, moving('late', 31.5)])).toBe(32);
     expect(firstsOf([...two, moving('late', 31.5), moving('later', 33)])).toEqual(new Set(['m-a', 'm-b', 'late']));
     expect(fairArrival([...two, moving('too-late', 35.5)])).toBe(FAIR_ARRIVAL_MAX_S);
-    expect(firstsOf([...two, moving('too-late', 35.5)])).toEqual(new Set(['m-a', 'm-b']));
+    // Task 42.2: the pool keeps POOL_MIN, so with only two moving even at 35 s the slow fair start joins them
+    expect(firstsOf([...two, moving('too-late', 35.5)])).toEqual(new Set(['m-a', 'm-b', 'too-late']));
   });
 
   it('does not count tier-2 levels towards the three', () => {
@@ -268,6 +270,53 @@ describe('the first level keeps clear of the sights', () => {
   });
 });
 
+// Task 42.2: level 1 is one the gold arrow leads out of: arrow_rate at least ARROW_RATE_MIN (never relaxed); the
+// arrival and route gap limits relax counting only those; the pool keeps POOL_MIN, slow ones joining if need be.
+const rated = (l: DailyEntry, arrow_rate: number | null): DailyEntry => ({ ...l, arrow_rate });
+
+describe('the first level is one the gold arrow leads out of', () => {
+  it('calls a level guided at the limit or beyond, or when it was not measured', () => {
+    expect(isGuided(rated(clearOf('at', 3000), ARROW_RATE_MIN))).toBe(true);
+    expect(isGuided(rated(clearOf('under', 3000), ARROW_RATE_MIN - 0.01))).toBe(false);
+    expect(isGuided(rated(clearOf('no-route', 3000), null))).toBe(false);
+    expect(isGuided(clearOf('unmeasured', 3000))).toBe(true);
+  });
+
+  it('draws level 1 only from the guided fair starts', () => {
+    const ls = [rated(clearOf('g-a', 3000), 1), rated(clearOf('g-b', 3000), ARROW_RATE_MIN), rated(clearOf('g-c', 3000), 0.95),
+      rated(clearOf('lost', 3000), 0.02)];
+    expect(firstPool(ls).map(l => l.id)).toEqual(['g-a', 'g-b', 'g-c']);
+  });
+
+  it('relaxes the arrival limit counting only the guided fair starts', () => {
+    const ls = [rated(moving('g-a', 12), 1), rated(moving('g-b', 20), 1), rated(moving('lost', 10), 0.1), rated(moving('late', 33), 1)];
+    expect(fairArrival(ls)).toBe(33);
+    expect(firstPool(ls).map(l => l.id)).toEqual(['g-a', 'g-b', 'late']);
+  });
+
+  it('relaxes the route gap limit counting only the guided fair starts', () => {
+    const ls = [rated(clearOf('g-a', 2940), 1), rated(clearOf('g-b', 988), 1), rated(clearOf('lost', 3000), 0.1), rated(clearOf('close', 240), 1)];
+    expect(clearGap(ls)).toBe(225);
+    expect(firstPool(ls).map(l => l.id)).toEqual(['g-a', 'g-b', 'close']);
+  });
+
+  it('keeps three: a slow guided fair start joins when fewer move and keep clear, never an unguided one', () => {
+    const ls = [rated(clearOf('g-a', 2940), 1), rated(clearOf('g-b', 988), 1), rated(clearOf('slow', 5868, 44.8), 1), rated(clearOf('lost', 4808), 0.02)];
+    expect(firstPool(ls).map(l => l.id)).toEqual(['g-a', 'g-b', 'slow']);
+    expect(POOL_MIN).toBe(3);
+  });
+
+  it('never relaxes the route gap floor to keep three', () => {
+    const ls = [rated(clearOf('g-a', 2940), 1), rated(clearOf('g-b', 988), 1), rated(clearOf('near', 136), 1), rated(clearOf('slow-near', 136, 44), 1)];
+    expect(firstPool(ls).map(l => l.id)).toEqual(['g-a', 'g-b']);
+  });
+
+  it('keeps every fair start when none is guided', () => {
+    const ls = [rated(clearOf('lost-a', 3000), 0.1), rated(clearOf('lost-b', 3000), null)];
+    expect(firstPool(ls).map(l => l.id)).toEqual(['lost-a', 'lost-b']);
+  });
+});
+
 type Index = { levels: DailyEntry[]; featured: string | null };
 const readIndex = () => JSON.parse(fs.readFileSync(path.join(DATA, 'index.json'), 'utf8')) as Index;
 const readLevel = (id: string) => JSON.parse(fs.readFileSync(path.join(DATA, 'levels', `${id}.json`), 'utf8')) as LevelData;
@@ -297,18 +346,27 @@ describe('the daily pick on the shipped index', () => {
       if (i > 0) expect(first).not.toBe(picks[i - 1][0]);
     });
   });
-  if (hasIndex) it('opens every day on a fair start whose proven route arrives within 30 s (35 s at most), from at least three', () => {
+  // Task 42.2: a slow fair start joins level 1's pool only to keep it at POOL_MIN (on the shipped index
+  // 2764759-g3-2820-thanatos-pit, 45 s, once 2825047-g3-2113-blaber-pit left for its 2% arrow rate)
+  if (hasIndex) it('opens every day on a fair start whose proven route arrives within 30 s (35 s at most), slow ones only to keep three', () => {
     const ix = readIndex();
-    const limit = fairArrival(ix.levels), byId = new Map(ix.levels.map(l => [l.id, l]));
+    const limit = fairArrival(ix.levels), pool = firstPool(ix.levels);
     expect(limit).toBeLessThanOrEqual(FAIR_ARRIVAL_MAX_S);
     expect(ix.levels.filter(l => l.tier === 1 && isMovingStart(l, limit)).length).toBeGreaterThanOrEqual(MOVING_MIN);
-    for (const d of days('2026-12-11', 60)) {
-      const first = byId.get(pickLevels(ix.levels, ix.featured, d)[0])!;
-      expect(isMovingStart(first, limit), first.id).toBe(true);
-    }
+    const slow = pool.filter(l => !isMovingStart(l, limit));
+    if (slow.length) expect(pool.length - slow.length, slow.map(l => l.id).join(', ')).toBeLessThan(POOL_MIN);
+    const firsts = new Set(days('2026-12-11', 60).map(d => pickLevels(ix.levels, ix.featured, d)[0]));
+    expect(firsts).toEqual(new Set(pool.map(l => l.id)));
   });
-  // Task 39.3: on the shipped index 2825044-g4-2404-thanatos-pit, 2825047-g3-2113-blaber-pit and
-  // 2911104-g2-2325-blaber-pit keep 300 units clear; 2796218-g1-3351-thanatos-home (136) is no longer a level 1
+  if (hasIndex) it('opens every day on a level the arrow follower gets out of 80% of the time, from at least three', () => {
+    const ix = readIndex();
+    expect(ix.levels.every(l => l.arrow_rate !== undefined), 'index.json has no arrow_rate field: node scripts/arrow.mjs && cd pipeline && python3 publish.py --index').toBe(true);
+    const pool = firstPool(ix.levels);
+    expect(pool.length).toBeGreaterThanOrEqual(POOL_MIN);
+    for (const l of pool) expect(l.arrow_rate!, l.id).toBeGreaterThanOrEqual(ARROW_RATE_MIN);
+  });
+  // Task 39.3: on the shipped index 2825044-g4-2404-thanatos-pit and 2911104-g2-2325-blaber-pit keep 300 units clear;
+  // 2796218-g1-3351-thanatos-home (136) is no longer a level 1
   if (hasIndex) it('opens every day on a fair start whose route keeps 300 units clear (150 at most relaxed), from at least three', () => {
     const ix = readIndex();
     const gap = clearGap(ix.levels), pool = firstPool(ix.levels);

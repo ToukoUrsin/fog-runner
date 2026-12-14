@@ -8,10 +8,11 @@ export const LEVELS_PER_RUN = 3;
 // casual: the casual bot's win rate; arrival: seconds the proven route takes; route_min_gap_8s: the smallest gap
 // between the proven route and any sight edge in its first 8 s, map units; close_median: the median closest call of
 // the casual bot's wins, map units; start_gap_5s: the smallest gap between the start point, standing still, and any
-// sight edge in the first 5 s, map units (engine.ts startGap) (all from pipeline/publish.py)
+// sight edge in the first 5 s, map units (engine.ts startGap); arrow_rate: the share of jittered starts the arrow
+// follower gets out from (scripts/arrow.mjs; null: no route or no start) (all from pipeline/publish.py)
 export type DailyEntry = {
   id: string; tier: number; casual?: number; arrival?: number; route_min_gap_8s?: number | null; close_median?: number | null;
-  start_gap_5s?: number | null;
+  start_gap_5s?: number | null; arrow_rate?: number | null;
 };
 
 // Task 28: level 1 is fair to a first-timer: the casual bot wins it at least FAIR_CASUAL of the time and a fan who
@@ -22,6 +23,21 @@ export const START_GAP_MIN = 400;
 
 export function isFairStart(l: DailyEntry) {
   return (l.casual ?? 0) >= FAIR_CASUAL && l.start_gap_5s != null && l.start_gap_5s >= START_GAP_MIN;
+}
+
+// Task 42.2: level 1 is also one the gold arrow leads out of: the arrow follower gets out from at least ARROW_RATE_MIN
+// of its jittered starts. Never relaxed: the arrival and route gap limits below relax counting only these levels. A
+// level not measured (an index without arrow_rate) passes; with no rookie fair start passing, every one stays.
+export const ARROW_RATE_MIN = 0.8;
+
+export function isGuided(l: DailyEntry) {
+  return l.arrow_rate === undefined || (l.arrow_rate !== null && l.arrow_rate >= ARROW_RATE_MIN);
+}
+
+// the rookie fair starts the arrow leads out of, else every rookie fair start
+function guidedFair(levels: DailyEntry[]): DailyEntry[] {
+  const fair = levels.filter(l => l.tier === 1 && isFairStart(l)), guided = fair.filter(isGuided);
+  return guided.length ? guided : fair;
 }
 
 // Task 34: level 1 also moves: a fair start whose proven route arrives within FAIR_ARRIVAL_S. While fewer than
@@ -35,11 +51,11 @@ export function isMovingStart(l: DailyEntry, arrival = FAIR_ARRIVAL_S) {
   return isFairStart(l) && l.arrival !== undefined && l.arrival <= arrival;
 }
 
-// the arrival limit for these levels' rookie fair starts
+// the arrival limit for these levels' rookie fair starts (the guided ones while there are any)
 export function fairArrival(levels: DailyEntry[]): number {
-  const rookie = levels.filter(l => l.tier === 1);
+  const fair = guidedFair(levels);
   let a = FAIR_ARRIVAL_S;
-  while (a < FAIR_ARRIVAL_MAX_S && rookie.filter(l => isMovingStart(l, a)).length < MOVING_MIN) a++;
+  while (a < FAIR_ARRIVAL_MAX_S && fair.filter(l => isMovingStart(l, a)).length < MOVING_MIN) a++;
   return a;
 }
 
@@ -55,20 +71,32 @@ export function keepsClear(l: DailyEntry, gap = ROUTE_GAP_MIN) {
   return l.route_min_gap_8s === null || (l.route_min_gap_8s !== undefined && l.route_min_gap_8s >= gap);
 }
 
-// the route gap limit for these levels' rookie fair starts (the moving ones while there are any)
+// the route gap limit for these levels' rookie fair starts (the guided, moving ones while there are any)
 export function clearGap(levels: DailyEntry[]): number {
-  const fairs = fairStarts(levels);
+  return gapFor(fairStarts(levels));
+}
+function gapFor(fairs: DailyEntry[]): number {
   let g = ROUTE_GAP_MIN;
   while (g > ROUTE_GAP_FLOOR && fairs.filter(l => keepsClear(l, g)).length < CLEAR_MIN) g -= ROUTE_GAP_STEP;
   return g;
 }
 
-// the rookie fair starts that move, else every rookie fair start
+// the rookie fair starts (the guided ones while there are any) that move, else all of those
 function fairStarts(levels: DailyEntry[]): DailyEntry[] {
-  const fair = levels.filter(l => l.tier === 1 && isFairStart(l));
+  const fair = guidedFair(levels);
   const limit = fairArrival(levels), moving = fair.filter(l => isMovingStart(l, limit));
   return moving.length ? moving : fair;
 }
+// those of these fair starts that keep clear at their relaxed limit, else all of them
+function clearOnes(fairs: DailyEntry[]): DailyEntry[] {
+  const gap = gapFor(fairs), clear = fairs.filter(l => keepsClear(l, gap));
+  return clear.length ? clear : fairs;
+}
+
+// Task 42.2: level 1's pool keeps at least POOL_MIN levels. When the guided fair starts that move and keep clear are
+// fewer even with both limits relaxed, the arrival limit (the first relaxed) goes: every guided fair start, by the same
+// route gap rule. The arrow rate and the route gap floor never relax.
+export const POOL_MIN = 3;
 
 // without fair starts, level 1 is quick: a proven route this fast and a casual bot this lucky. While fewer than OPENERS_MIN levels
 // are openers, the arrival limit relaxes a second at a time up to QUICK_ARRIVAL_MAX_S (publish.py opener_arrival)
@@ -107,7 +135,8 @@ export function openerArrival(levels: DailyEntry[]): number {
   return a;
 }
 
-// the rookie levels with a fair start that moves (else every fair start), only those whose route keeps clear when any
+// the rookie levels with a fair start the arrow leads out of (Task 42.2; else every fair start) that moves (else all of
+// those), only those whose route keeps clear when any (with the slow ones while fewer than POOL_MIN do, Task 42.2)
 // does; else, for an index without start_gap_5s, the quick ones with a near miss, else the quick ones, else every
 // rookie level; else every level. In a fixed shuffled
 // order, one step a day: the same on every machine, never the same level two days running while the pool has two or
@@ -122,8 +151,10 @@ function firstLevel(levels: DailyEntry[], day: string): string {
 export function firstPool(levels: DailyEntry[]): DailyEntry[] {
   const fairs = fairStarts(levels);
   if (fairs.length) {
-    const gap = clearGap(levels), clear = fairs.filter(l => keepsClear(l, gap));
-    return clear.length ? clear : fairs;
+    const pool = clearOnes(fairs);
+    if (pool.length >= POOL_MIN) return pool;
+    const slower = clearOnes(guidedFair(levels));
+    return slower.length > pool.length ? slower : pool;
   }
   const rookie = levels.filter(l => l.tier === 1);
   const quickLimit = openerArrival(levels);

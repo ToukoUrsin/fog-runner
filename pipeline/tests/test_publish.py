@@ -53,6 +53,21 @@ def test_index_refresh_adds_the_daily_fields_and_keeps_the_rest(tmp_path):
                                     start_gap_5s=None)]
     assert (index['featured'], index['attract']) == ('g5', 'g5')
 
+def test_index_refresh_adds_the_arrow_rate_where_arrow_mjs_measured_it(tmp_path, monkeypatch):
+    (tmp_path / 'levels').mkdir()
+    for lid in ('easy', 'lost', 'new'):
+        (tmp_path / 'levels' / ('%s.json' % lid)).write_text(json.dumps(summary(lid, 0.7)))
+    (tmp_path / 'index.json').write_text(json.dumps(dict(levels=[dict(id=lid, tier=1) for lid in ('easy', 'lost', 'new')])))
+    (tmp_path / 'arrow_rates.json').write_text(json.dumps({'easy': 1.0, 'lost': None, 'gone': 0.5}))
+    monkeypatch.setattr(publish, 'ARROW_RATES', str(tmp_path / 'arrow_rates.json'))
+    publish.refresh_index(str(tmp_path))
+    levels = json.loads((tmp_path / 'index.json').read_text())['levels']
+    assert [(c['id'], c.get('arrow_rate', 'unmeasured')) for c in levels] == [('easy', 1.0), ('lost', None), ('new', 'unmeasured')]
+
+def test_index_refresh_without_arrow_rates_leaves_them_out(tmp_path, monkeypatch):
+    monkeypatch.setattr(publish, 'ARROW_RATES', str(tmp_path / 'none.json'))
+    assert publish.arrow_rates() == {}
+
 def route_level(players, towers=()):
     """A made-up level: the route walks right from (5000, 5000) for 7 s (30 oracle moves of 7 frames)."""
     return dict(start=[5000, 5000], oracle_path=[[1, 0]] * 30, players=players, towers=list(towers))

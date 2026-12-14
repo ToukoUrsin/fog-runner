@@ -23,5 +23,9 @@ python3 levels.py
 rm -rf web_data && python3 publish.py web_data
 python3 rebot.py web_data
 python3 publish.py --chase web_data
+# Task 42.2: the arrow follower's rate on every shipped level (out/arrow_rates.json, Node 22.18+) into the index as
+# arrow_rate: level 1 is drawn only from levels it gets out of 80% of the time (web/src/daily.ts isGuided)
+(cd .. && node scripts/arrow.mjs pipeline/web_data)
+python3 publish.py --index web_data
 du -sh out web_data
 rm -rf ../web/public/data && cp -r web_data ../web/public/data

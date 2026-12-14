@@ -8,6 +8,8 @@ import { Run, SPEED, FPS, RC, RT } from '../web/src/engine.ts';
 import type { LevelData, Walk } from '../web/src/engine.ts';
 import { guide } from '../web/src/route.ts';
 import type { Route, Guide } from '../web/src/route.ts';
+import { ARROW_RATE_MIN } from '../web/src/daily.ts';
+export { ARROW_RATE_MIN };
 
 export type BotKind = 'casual' | 'sharp' | 'random';
 export const BOTS: BotKind[] = ['casual', 'sharp', 'random'];
@@ -99,8 +101,8 @@ export function startsNear(L: LevelData, walk: Walk, rand: () => number, n: numb
   return out;
 }
 // the share of ARROW_STARTS seeded jittered starts from which the arrow follower reaches L's goal unseen; null with
-// no start to play from
-export const ARROW_STARTS = 50, ARROW_SEED = 41, ARROW_RATE_MIN = 0.8;
+// no start to play from (level 1 needs daily.ts ARROW_RATE_MIN)
+export const ARROW_STARTS = 50, ARROW_SEED = 41;
 export function arrowRate(L: LevelData, walk: Walk, route: Route, seed = ARROW_SEED): number | null {
   const starts = startsNear(L, walk, random(seed), ARROW_STARTS);
   if (!starts.length) return null;
