@@ -82,6 +82,7 @@ let boardOffline = false;   // the server did not answer: the last board it gave
 let lastRank = 0;
 const keys = new Set<Dir>();
 let sessions = 0;
+let signed = 0;   // runs signed since the page loaded
 // a fan is there: an arrow, stick or finger moved the light after the level's first MOVE_GRACE_S seconds (the press
 // that starts or skips the intro, and a key still held from it, are not play)
 let touched = false;
@@ -483,6 +484,7 @@ guardBack();
 
 // leaves the initials screen at once, so a second press or the countdown can never sign twice
 async function finish(ini: string) {
+  signed++;
   go('board');
   await submitScore(ini, total());
 }
@@ -1283,7 +1285,7 @@ if (TEST) {
     // featured level's player is ('' elsewhere); stale: arrows held from the level before, not steering; data: the
     // level data folder (sample/ without GRID data); alert and edge: the danger warning and the vignette's red as
     // drawn in play; rawAlert: the warning danger() gives, drawn or not; replay: attract's replay level is in
-    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText(), words, route: shownRoute?.label ?? '', asking, offline: boardOffline, initials: initials.join(''), cursor: initPos, hint: initialsHint(), counting: countFrom !== null, prompt: state === 'intro' && run ? introPrompt() : '', who: state === 'intro' ? introWho() : '', stale: [...stale], data: dataDir, alert: run && state === 'play' ? shownWarning(run).alert : 0, edge: run && state === 'play' ? dangerEdge(run) : 0, rawAlert: run ? warningAt(run).alert : 0, replay: !!attractRun }),
+    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, signed, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText(), words, route: shownRoute?.label ?? '', asking, offline: boardOffline, initials: initials.join(''), cursor: initPos, hint: initialsHint(), counting: countFrom !== null, prompt: state === 'intro' && run ? introPrompt() : '', who: state === 'intro' ? introWho() : '', stale: [...stale], data: dataDir, alert: run && state === 'play' ? shownWarning(run).alert : 0, edge: run && state === 'play' ? dangerEdge(run) : 0, rawAlert: run ? warningAt(run).alert : 0, replay: !!attractRun }),
     // the result panel's box and lines, the gold path, and the start, the green route and the goal ring's left, right,
     // bottom and top points, and the route lines name tags keep off (segs), as drawn (1920x1080 canvas units)
     result: () => resultView && run?.outcome ? {

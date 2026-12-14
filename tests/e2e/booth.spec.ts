@@ -72,14 +72,21 @@ async function playSession(page: Page, i: number) {
 async function initialsHear(page: Page) {
   await page.waitForFunction(() => { const s = (window as any).__fog.state(); return s.state !== 'initials' || s.stateT > 0.55; });
 }
-// one letter up, then next, until the run is signed (three rounds from the first letter; six at most), then the board
+// one letter up, then next, until the run is signed (three rounds from the first letter; six at most). Signed is the
+// game's own count (__fog.state().signed), not TODAY'S BOARD on screen: the board moves on to attract by itself after
+// IDLE_S of game time, four frames at 30x on a loaded machine, often gone before the loop's last wait ends (Task 40.3)
 async function sign(page: Page) {
+  const before: number = (await st(page)).signed;
   await initialsHear(page);
   for (let k = 0; k < 6 && (await st(page)).state === 'initials'; k++) {
     await tap(page, 'ArrowUp'); await page.waitForTimeout(APART_MS);
     await tap(page, 'ArrowRight'); await settle(page); await page.waitForTimeout(APART_MS);
   }
-  await waitState(page, 'board');
+  await page.waitForFunction(n => {
+    const s = (window as any).__fog.state();
+    return s.signed > n || s.state === 'unsigned' || s.state === 'attract';
+  }, before, { timeout: 120000, polling: 100 });
+  expect((await st(page)).signed, 'the run was signed').toBe(before + 1);
 }
 
 test('booth loop: clean reset across sessions, no leaks', async ({ page }, info) => {
@@ -106,10 +113,11 @@ test('booth loop: clean reset across sessions, no leaks', async ({ page }, info)
   await waitState(page, 'attract');
   const h2 = await heap();
   const s = await st(page);
-  const report = { sessions: s.sessions, seconds: Math.round((Date.now() - t0) / 1000), heap_after_2: h1, heap_end: h2, heap_samples: samples, errors };
+  const report = { sessions: s.sessions, signed: s.signed, seconds: Math.round((Date.now() - t0) / 1000), heap_after_2: h1, heap_end: h2, heap_samples: samples, errors };
   console.log('SOAK ' + JSON.stringify(report));
   expect(errors).toEqual([]);
   expect(s.sessions).toBe(SESSIONS);
+  expect(s.signed).toBe(SESSIONS);
   if (SESSIONS >= 10) expect(h2).toBeLessThan(h1 * 1.5 + 2e6);
 });
 
