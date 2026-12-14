@@ -14,7 +14,7 @@ WORKDIR /app
 COPY package.json ./
 COPY server/ server/
 # the server replays runs through the game's own rules (Node type stripping, Node 22.18+)
-COPY web/src/engine.ts web/src/record.ts web/src/daily.ts web/src/rows.ts web/src/pairing.ts web/src/pings.ts web/src/tally.ts web/src/
+COPY web/src/engine.ts web/src/record.ts web/src/daily.ts web/src/rows.ts web/src/pairing.ts web/src/pings.ts web/src/tally.ts web/src/calls.ts web/src/
 COPY --from=build /app/web/dist web/dist
 ENV PORT=8080 WEB_ROOT=/app/web/dist DATA_DIR=/data
 EXPOSE 8080
