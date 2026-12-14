@@ -37,12 +37,24 @@ export function liveCode(m: unknown): string | null {
   const b = m && typeof m === 'object' ? (m as { b?: unknown }).b : null;
   return isBoothCode(b) ? b : null;
 }
-// the code /board shows: the one the server gave the game in the chase, else the booth server's own (a chase with no
-// code yet, '' before any live message, falls back to the booth's)
-export function boardCode(chase: string | null, where: Where | null): string | null {
+// the code /board shows: the one the server gave the game in the chase, else the code the board was given, else the
+// booth server's own (a chase with no code yet, '' before any live message, falls back to them)
+export function boardCode(chase: string | null, where: Where | null, asked: string | null = null): string | null {
   if (isBoothCode(chase)) return chase;
+  return wantedCode(asked, where);
+}
+// Task 41.4: /board and its QR code belong to one game. The code a board was given (/board?b=CODE, or typed off the
+// game's intro card), else the booth server's own (asked at localhost: the booth laptop's server has one code)
+export function wantedCode(asked: string | null, where: Where | null): string | null {
+  if (isBoothCode(asked)) return asked;
   const own = where?.code;
   return isBoothCode(own) ? own : null;
+}
+// whether /board shows a live message: from the game window in its own browser (src) when it has one, else from the
+// game the server put the wanted code on; with neither it shows no chase (and asks for the code)
+export function showsLive(m: unknown, src: string | null, code: string | null): boolean {
+  if (src) return !!m && typeof m === 'object' && (m as { src?: unknown }).src === src;
+  return code !== null && liveCode(m) === code;
 }
 // the split of the level the chase shows (a split left from another run or level is not shown)
 export const splitFor = (s: Split | null, run: { id: string; level: number }) => (s && s.id === run.id && s.level === run.level ? s : null);

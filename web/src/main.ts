@@ -21,6 +21,7 @@ import { introCam, frameAll, introPoints, followCam, blendCam, playSpan, edgeArr
 import { INTRO_S, INTRO_DEAF_S, WALK_OFF_S, INITIALS_DEAF_S, RESULT_DEAF_S, RESULT_WAIT_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
 import { LIVE_CHANNEL, LIVE_URL, LiveRun, LiveSender, Post, ServerRelay, allOf, liveRun } from './live';
 import { asSplit, calledLine, splitFor } from './line';
+import { isBoothCode } from './pairing';
 import { PING_UNITS, PING_WORD, asPingView, keepPings, pingPulse, pingedLine, type HeldPing } from './pings';
 import type { BotKind } from '../../scripts/bots.ts';
 
@@ -517,6 +518,7 @@ function frame(now: number) {
   liveOut.tick(now, liveNow);
   askLine(now);
   askPings(now);
+  askCode(now);
   requestAnimationFrame(frame);
 }
 function spin(ms: number) { const end = performance.now() + ms; while (performance.now() < end); }
@@ -573,6 +575,20 @@ function askPings(now: number) {
     })
     .catch(() => {})
     .finally(() => { pingsAsking = false; });
+}
+// Task 41.4: while an intro shows, the game asks once a second for the booth code its server gave it, and the intro
+// card prints it, so a /board opened away from this game window can be told which game to show (null: no server, or
+// its booth follows another game)
+let gameCode: string | null = null;
+let codeAskedAt = -Infinity;
+let codeAsking = false;
+function askCode(now: number) {
+  if (state !== 'intro' || codeAsking || now - codeAskedAt < CALLS_ASK_MS) return;
+  codeAskedAt = now; codeAsking = true;
+  askGame(CALLS_URL)
+    .then(c => { gameCode = isBoothCode(c?.b) ? c.b : null; })
+    .catch(() => { gameCode = null; })
+    .finally(() => { codeAsking = false; });
 }
 function drawPings() {
   const now = performance.now(), size = Math.max(36, PING_UNITS * H / cam.span);
@@ -917,6 +933,7 @@ function introLines(): { s: string; size: number; color: string; weight: number;
     ...(trailShown() ? [{ s: 'Follow the gold trail.', size: 36, color: COL.gold, weight: 800 }] : []),
     ...(who ? [{ s: who, size: 34, color: COL.gold, weight: 600 }] : []),
     ...(L.event ? [{ s: L.event.replace(' - ', ' · '), size: 26, color: COL.dim, weight: 600 }] : []),
+    ...(gameCode ? [{ s: `BOOTH CODE ${gameCode}`, size: 26, color: COL.dim, weight: 700 }] : []),
   ];
   const [x0, top, x1, bottom] = introLay.text, x = (x0 + x1) / 2;
   const laid = introLay.side === 'top'
@@ -1366,6 +1383,8 @@ if (TEST) {
     run: () => run,
     // the name this window's live chase messages carry (live.ts LiveSender): a test's /board follows only this game
     liveSrc: () => liveOut.src,
+    // the booth code the intro card prints (Task 41.4; null: none known)
+    code: () => gameCode,
     // the line's pings ringing in play now (Task 39.1), in map units
     pings: () => keepPings(heldPings, [], performance.now()).map(p => [p.x, p.y]),
     // the screen direction the gold goal arrow points (also while the goal is on screen and the arrow is not drawn)

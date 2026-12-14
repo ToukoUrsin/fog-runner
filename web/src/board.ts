@@ -9,6 +9,9 @@
 // down below them. Task 39.2: the QR code opens /call?b=CODE for the booth code of the game in the chase (the booth
 // server's own code, or the one the hosted server gave that game), printed small under it; the split shown is that code's.
 // Task 39.1: the line's pings of that code (event "pings") ring on the chase while its level plays.
+// Task 41.4: the board and its QR code belong to one game: the game window in this browser once it sends (its live src),
+// else the game holding the code the board was given (/board?b=CODE, typed, or the booth server's own at localhost).
+// With neither, while the server is live, the board shows no chase and asks for the code on the game's intro card.
 import { W, H, COL, FONT, text, panel, type Box } from './render';
 import { Entry, CHANNEL, localBoard, resendLost } from './scores';
 import { cacheForOffline } from './offline';
@@ -17,7 +20,8 @@ import { freshRow } from './rows';
 import { drawLive, loadLiveMap, liveMapReady, liveBox, liveVerdict, LIVE_BOARD_X } from './livemap';
 import { qrCode, QR_QUIET, type QR } from './qr';
 import type { Split } from './calls';
-import { asSplit, boardCode, boardLine, callAddress, isLoopbackHost, liveCode, shortAddress, splitFor, type Where } from './line';
+import { asSplit, boardCode, boardLine, callAddress, isLoopbackHost, liveCode, shortAddress, showsLive, splitFor, wantedCode, type Where } from './line';
+import { CODE_LENGTH, CODE_LETTERS, boothCodeFrom } from './pairing';
 import { asPingView, keepPings, type HeldPing } from './pings';
 
 type Source = 'server' | 'local';
@@ -60,6 +64,12 @@ let callUrl: string | null = null;
 let callQr: QR | null = null;
 // the line's pings (Task 39.1) of the booth code they came under
 let pings: { code: string; held: HeldPing[] } = { code: '', held: [] };
+// the one game shown (Task 41.4): the game window in this browser (or a test's __board.follow), else the code given;
+// typed: the code's letters so far while the board asks; stale: the last code given is on no game now
+let gameSrc: string | null = null;
+let asked = boothCodeFrom(new URLSearchParams(window.location.search).get('b'));
+let typed = '';
+let stale = false;
 
 const key = (e: Entry) => `${e.initials} ${e.score} ${e.at ?? ''}`;
 
@@ -108,7 +118,10 @@ function chasePings(run: LiveRun, now: number): HeldPing[] {
   return keepPings(pings.held, [], now);
 }
 // the booth code of the game in the chase (null: none known yet)
-const code = () => boardCode(chaseCode.src === chase.source() ? chaseCode.code : null, where);
+const code = () => boardCode(chaseCode.src === chase.source() ? chaseCode.code : null, where, asked);
+const wanted = () => wantedCode(asked, where);
+// the board asks for a code while the server (which hands out codes) is live and it knows no game to show
+const asking = () => live && !gameSrc && !wanted();
 const codeSplit = () => splits.get(code() ?? '') ?? null;
 // the booth server's network address and code (api/where), asked at localhost; elsewhere /call is on this page's site
 async function findWhere() {
@@ -129,19 +142,45 @@ function listenLocal() {
   window.setInterval(showLocal, LOCAL_POLL_MS);
 }
 let chase = new LiveView();
-// test builds: the one game this board takes (__board.follow), as the Playwright workers' games share one server
-let following: string | null = null;
 function listenLive() {
   if (typeof BroadcastChannel === 'undefined') return;
-  new BroadcastChannel(LIVE_CHANNEL).onmessage = e => hearLive(e.data);
+  new BroadcastChannel(LIVE_CHANNEL).onmessage = e => hearLocal(e.data);
+}
+// a game window in this browser: the board is its board from its first message
+function hearLocal(m: unknown) {
+  const src = (m as { src?: unknown } | null)?.src;
+  if (typeof src === 'string' && src) gameSrc = src;
+  hearLive(m);
 }
 function hearLive(m: unknown) {
-  if (following !== null && (m as { src?: unknown } | null)?.src !== following) return;
+  if (!showsLive(m, gameSrc, wanted())) return;
   chase.take(m, performance.now());
   const b = liveCode(m);
   if (b && (m as { src: string }).src === chase.source()) chaseCode = { src: chase.source(), code: b };
   const r = chase.current(performance.now());
   if (r) loadLiveMap(r.data);
+}
+// a code typed on the board's keyboard while it asks (letters, Backspace); four letters take it
+function typeCode(e: KeyboardEvent) {
+  if (!asking()) return;
+  const k = e.key.toUpperCase();
+  if (e.key === 'Backspace') typed = typed.slice(0, -1);
+  else if (k.length === 1 && CODE_LETTERS.includes(k)) typed += k;
+  else return;
+  if (typed.length < CODE_LENGTH) return;
+  takeCode(typed);
+  typed = '';
+}
+// the address keeps the code, so a reload shows the same game
+function takeCode(c: string) {
+  asked = c; stale = false;
+  window.history.replaceState(null, '', `?b=${c}`);
+  checkCode(c);
+}
+// a code no game holds now (mistyped, or from before a restart) is dropped and the board asks again
+async function checkCode(c: string) {
+  const r = await fetch(`api/calls?b=${c}`, { cache: 'no-store' }).catch(() => null);
+  if (r?.status === 404 && asked === c) { asked = null; stale = true; }
 }
 
 // ---------- drawing ----------
@@ -162,7 +201,8 @@ function draw(now: number) {
   panel(g, cx - 500, lay.rowY - 62, 1000, SHOWN * lay.rowH + 34, 0.6);
   if (!rows.length) text(g, 'No runs yet today', cx, lay.rowY + 4 * lay.rowH, 60, COL.dim, 700, 'center');
   rows.forEach((e, i) => drawRow(e, i, now, lay));
-  if (lay.foot) text(g, rows.length ? `Beat today's best: ${rows[0].score}` : 'Be the first on the board', cx, 1036, 60, COL.gold, 800, 'center');
+  if (asking()) drawAsk();
+  else if (lay.foot) text(g, rows.length ? `Beat today's best: ${rows[0].score}` : 'Be the first on the board', cx, 1036, 60, COL.gold, 800, 'center');
   if (run) drawLive(g, run, chasePings(run, now), now);
   if (run && callQr && lay === UNDER_LINE) drawLine(run, callQr);
   requestAnimationFrame(draw);
@@ -188,6 +228,12 @@ function drawLine(run: LiveRun, q: QR) {
   text(g, shortAddress(callUrl ?? ''), tx, LINE.y + 146, 38, COL.text, 600, 'left', FONT.mono);
   const s = splitFor(codeSplit(), run);
   text(g, boardLine(s), tx, LINE.y + 222, 34, s?.outcome ? COL.goal : COL.text, 700);
+}
+// under the board, in place of its last line: what to type, and the letters typed so far
+function drawAsk() {
+  const say = stale ? 'That code is on no game now. Type the code on the game\'s intro card' : "Type the booth code on the game's intro card";
+  text(g, say, cx, 1000, 40, COL.gold, 800, 'center');
+  text(g, typed.padEnd(CODE_LENGTH, '_').split('').join(' '), cx, 1060, 52, COL.text, 700, 'center', FONT.mono);
 }
 // dark modules on white with the quiet zone, in whole canvas units a module
 function drawQr(q: QR, x: number, y: number, size: number) {
@@ -236,7 +282,9 @@ if (import.meta.env.VITE_TEST === '1') {
       return r && { id: r.id, phase: r.phase, level: r.level, clock: r.clock, t: r.t, runner: r.runner, enemies: r.enemies.length, verdict: liveVerdict(r)[0], map: liveMapReady() };
     },
     heard: () => chase.heard,
-    follow: (src: string) => { following = src; chase = new LiveView(); },
+    follow: (src: string) => { gameSrc = src; chase = new LiveView(); },
+    // Task 41.4: whether the board asks for a code, and the code it was given (null: none)
+    asking: () => asking(), asked: () => asked,
     boxes: () => ({ board: boardBox(performance.now()), chase: liveBox(), line: lineShown(performance.now()) ? lineBox() : null }),
     // the line's panel (Task 36): shown or not, the /call address in its QR code, the words under the address, and the
     // booth code under the QR code (Task 39.2)
@@ -254,6 +302,8 @@ if (import.meta.env.VITE_TEST === '1') {
   cacheForOffline();
 }
 window.addEventListener('resize', fit); fit();
+window.addEventListener('keydown', typeCode);
+if (asked) checkCode(asked);
 showLocal();
 listenLocal();
 listenLive();

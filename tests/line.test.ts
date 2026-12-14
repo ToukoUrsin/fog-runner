@@ -1,7 +1,7 @@
 // Task 36: what /board and the result screen say about the line's calls, and the /call address in /board's QR code.
 // Task 39.2: the address carries the booth code of the game in the chase.
 import { describe, it, expect } from 'vitest';
-import { asSplit, boardCode, boardLine, callAddress, calledLine, isLoopbackHost, liveCode, shortAddress, splitFor, splitLine } from '../web/src/line';
+import { asSplit, boardCode, boardLine, callAddress, calledLine, isLoopbackHost, liveCode, shortAddress, showsLive, splitFor, splitLine, wantedCode } from '../web/src/line';
 import type { Split } from '../web/src/calls';
 import { qrCode } from '../web/src/qr';
 
@@ -113,5 +113,33 @@ describe('the booth code the board shows (Task 39.2)', () => {
     expect(boardCode('', where)).toBe('WXYZ');
     expect(boardCode('', null)).toBeNull();
     expect(callAddress(new URL('http://127.0.0.1:8080/board'), where, boardCode('', where))).toBe('http://192.168.1.20:8090/call?b=WXYZ');
+  });
+});
+
+// Task 41.4: /board and its QR code belong to one game
+describe('the one game a board shows (Task 41.4)', () => {
+  const where = { host: '192.168.1.20', port: 8080, code: 'ABCD' };
+  it('wants the code it was given, else the booth server\'s own, else none', () => {
+    expect(wantedCode('WXYZ', where)).toBe('WXYZ');
+    expect(wantedCode(null, where)).toBe('ABCD');
+    expect(wantedCode('WXIO', null)).toBeNull();
+    expect(wantedCode(null, { ...where, code: null })).toBeNull();
+    expect(wantedCode(null, null)).toBeNull();
+  });
+  it("shows the chase's code first, then the code given", () => {
+    expect(boardCode('HJKL', where, 'WXYZ')).toBe('HJKL');
+    expect(boardCode(null, where, 'WXYZ')).toBe('WXYZ');
+    expect(boardCode(null, null, 'WXYZ')).toBe('WXYZ');
+  });
+  it('takes only the game window in its own browser when it has one', () => {
+    expect(showsLive({ src: 'mine', run: null }, 'mine', 'WXYZ')).toBe(true);
+    expect(showsLive({ src: 'other', b: 'WXYZ', run: null }, 'mine', 'WXYZ')).toBe(false);
+  });
+  it('else only the game the server put the wanted code on, and nothing with no code', () => {
+    expect(showsLive({ src: 'g1', b: 'WXYZ', run: null }, null, 'WXYZ')).toBe(true);
+    expect(showsLive({ src: 'g2', b: 'HJKL', run: null }, null, 'WXYZ')).toBe(false);
+    expect(showsLive({ src: 'g3', run: null }, null, 'WXYZ')).toBe(false);
+    expect(showsLive({ src: 'g1', b: 'WXYZ', run: null }, null, null)).toBe(false);
+    expect(showsLive(null, null, 'WXYZ')).toBe(false);
   });
 });

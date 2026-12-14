@@ -365,4 +365,37 @@ test.describe('the hosted server pairs each game with its own code', () => {
       await Promise.all([...a.contexts, ...b.contexts, phoneContext].map(c => c.close()));
     }
   });
+
+  // Task 41.4: a /board opened away from the game window shows no stranger's chase: it asks for the code the game's
+  // intro card prints (a stale /board?b= is dropped), and once typed shows that game's chase and code
+  test('a /board in another browser asks for the code on the intro card, then shows that game only', async ({ browser }) => {
+    const errors: string[] = [];
+    const a = await visitor(browser, errors);
+    const elsewhere = await boothContext(browser, hosted.url, { width: 1920, height: 1080 });
+    try {
+      const board = await elsewhere.newPage();
+      board.on('pageerror', e => errors.push(String(e)));
+      await board.route('**/api/where', route => route.fulfill({ json: { host: '127.0.0.1', port: hosted.port, code: null } }));
+      await board.goto('/board?b=QQQQ');
+      await board.waitForFunction(() => (window as any).__board?.live() === true, null, { timeout: 10000 });
+      await board.waitForFunction(() => (window as any).__board.asking() === true, null, { timeout: 5000, polling: 50 });
+      await board.waitForTimeout(1000);
+      expect(await board.evaluate(() => (window as any).__board.chase())).toBeNull();
+      expect((await line(board)).url).toBeNull();
+
+      const game = a.contexts[0].pages()[0];
+      await game.waitForFunction(() => (window as any).__fog.code() !== null, null, { timeout: 5000, polling: 100 });
+      const code: string = await game.evaluate(() => (window as any).__fog.code());
+      expect(code).toBe((await line(a.board)).code);
+      await board.keyboard.type(code.toLowerCase());
+      await board.waitForFunction(() => (window as any).__board.chase()?.phase === 'intro', null, { timeout: 5000, polling: 50 });
+      expect(await board.evaluate(() => (window as any).__board.asking())).toBe(false);
+      expect(new URL(board.url()).search).toBe(`?b=${code}`);
+      await board.waitForFunction(c => (window as any).__board.line().code === c, code, { timeout: 5000, polling: 50 });
+      expect((await line(board)).url).toBe(`${hosted.url}/call?b=${code}`);
+      expect(errors).toEqual([]);
+    } finally {
+      await Promise.all([...a.contexts, elsewhere].map(c => c.close()));
+    }
+  });
 });
