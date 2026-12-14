@@ -722,8 +722,12 @@ function layoutResult(r: Run, route: Route | null): ResultView {
     for (const part of wrapText(g, s, textW, size * k, weight)) { y += Math.round(size * k * 1.3); lines.push({ s: part, x, y, size: size * k, color, weight }); }
     y += Math.round(10 * k);
   };
-  const head = verdict(r), really = reallyLine(r.L), points = pointsLine(r);
-  const teach = lessonIn(r, route, PANEL_WORDS - [head, really, points, ...promptLines().map(p => p.s)].reduce((n, s) => n + countWords(s), 0));
+  const head = verdict(r), really = reallyLine(r.L);
+  const left = PANEL_WORDS - [head, really, ...promptLines().map(p => p.s)].reduce((n, s) => n + countWords(s), 0);
+  // the lesson is the takeaway (Task 27.1): the points line gives up the route's share before the lesson goes
+  const forms = pointsLines(r);
+  const points = forms.find(p => lessonIn(r, route, left - countWords(p))) ?? forms[0];
+  const teach = lessonIn(r, route, left - countWords(points));
   add(head, VERDICT_SIZE, r.outcome!.kind === 'reached' ? COL.goal : COL.gold, 800);
   if (teach) add(teach, LESSON_SIZE, COL.text, 800);
   add(really, SMALL_SIZE, COL.dim, 600);
@@ -738,13 +742,13 @@ function verdict(r: Run) {
   if (o.kind === 'reached') return madeItLine(r.L);
   return o.kind === 'caught' ? `SEEN BY ${o.by.toUpperCase()}` : "TIME'S UP";
 }
-// the level's score with what it paid for: short of the goal, the share of the route gained (never the time survived,
-// Task 41.2); and the close calls (each one is in the score)
-function pointsLine(r: Run) {
-  if (!r.moved) return '+0 POINTS: the light never moved';
-  const n = r.nearMisses.length, calls = `${n ? n : 'no'} close call${n === 1 ? '' : 's'}`;
-  if (r.outcome!.kind === 'reached') return `+${r.score()} POINTS · ${calls}`;
-  return `+${r.score()} POINTS · ${Math.round(r.progress() * 100)}% of the route · ${calls}`;
+// the level's score with what it paid for, longest first: short of the goal, the share of the route gained (never the
+// time survived, Task 41.2); and the close calls (each one is in the score)
+function pointsLines(r: Run): string[] {
+  if (!r.moved) return ['+0 POINTS: the light never moved'];
+  const n = r.nearMisses.length, pts = `+${r.score()} POINTS`, calls = `${n ? n : 'no'} close call${n === 1 ? '' : 's'}`;
+  if (r.outcome!.kind === 'reached') return [`${pts} · ${calls}`];
+  return [`${pts} · ${Math.round(r.progress() * 100)}% of the route · ${calls}`, `${pts} · ${calls}`];
 }
 
 // the fan's path up to where the light stopped, and the real pro's up to where he stood at that moment
