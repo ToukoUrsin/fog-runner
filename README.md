@@ -73,7 +73,7 @@ The line pings the danger: while a level plays, `/call` shows the whole live map
 
 ## For the events team: /staff
 
-`/staff` is a plain page for the events team with today's counts. It has no login and no script, it reloads itself every minute, and nothing in the game, `/board` or `/call` links to it. It shows:
+`/staff` is a plain page for the events team with today's counts. It needs the booth key, `/staff?k=KEY`: `STAFF_KEY` if it is set, otherwise a new key made at each start and printed in the server log beside the booth code (`fly logs` on the hosted server; set it with `fly secrets set STAFF_KEY=...` to keep one key across restarts). Without the key, or with a wrong one, `/staff`, `/api/staff` and `/api/staff.csv` answer 403 and show no counts. The page has no script, it reloads itself every minute, and nothing in the game, `/board` or `/call` links to it. It shows:
 
 - runs today, and the share of runs whose level 1, 2 and 3 runner got out;
 - the median run length (from the run's first live message to its last);
@@ -81,7 +81,7 @@ The line pings the danger: while a level plays, `/call` shows the whole live map
 - the line now (phones heard in the last 5 minutes) and the day's peak line, with its hour;
 - a table with one row per hour.
 
-"Download today's CSV" (`/api/staff.csv`, also as JSON at `/api/staff`) gives one row per UTC hour, then one row for the whole day, with these columns: `day, hour_utc, runs, level_N_out, level_N_out_pct, median_run_s, phones_joined, calls, pings, peak_line`.
+"Download today's CSV" (`/api/staff.csv?k=KEY`, also as JSON at `/api/staff?k=KEY`) gives one row per UTC hour, then one row for the whole day, with these columns: `day, hour_utc, runs, level_N_out, level_N_out_pct, median_run_s, phones_joined, calls, pings, peak_line`.
 
 The day is the board's day (the UTC date). The server counts runs from the live messages the game already sends. A phone joins the line the first time it opens `/call`, calls or pings. The counts are saved as `tally-<day>.json` next to the day's board in `DATA_DIR` (`./booth-data` at the booth): with each signed run, every 5 minutes when they change, and when the server stops. Nothing saved or shown names a fan or a phone; phone ids stay in memory, only to count each phone once. `web/src/tally.ts` holds the rules (`tests/tally.test.ts`), and `tests/server.test.ts` checks the page, the CSV and a restart.
 

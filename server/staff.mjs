@@ -1,6 +1,7 @@
 // /staff (Task 39.4): the events team's page, drawn by the server from tally.ts's Summary. A plain page with no script,
 // no login and no link from the game; it reloads itself every minute. The day's CSV is at api/staff.csv (never cached
-// by the game's service worker, which leaves /api/ alone).
+// by the game's service worker, which leaves /api/ alone). Both need the booth key (Task 41.4: ?k=KEY), which the page
+// puts in its CSV link and keeps out of the Referer header.
 import { sharePct } from '../web/src/tally.ts';
 
 const RELOAD_S = 60;
@@ -26,8 +27,9 @@ function dayList(s) {
   return `<dl>${items.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
 }
 
-export function staffPage(s) {
+export function staffPage(s, key) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="${RELOAD_S}">
 <title>Fog Runner staff ${s.day}</title><style>
 body{font:20px/1.4 system-ui,sans-serif;margin:2em;background:#10141c;color:#e8edf5}
@@ -38,6 +40,6 @@ a{color:#7fd1ff}</style></head><body>
 ${dayList(s)}
 <h2>Per hour</h2>
 ${hourTable(s)}
-<p><a href="api/staff.csv" download="fog-runner-${s.day}.csv">Download today's CSV</a></p>
+<p><a href="api/staff.csv?k=${encodeURIComponent(key)}" download="fog-runner-${s.day}.csv">Download today's CSV</a></p>
 </body></html>`;
 }

@@ -29,6 +29,7 @@ type Server = {
   url: string;
   port: number;
   alive: () => boolean;
+  log: string;   // the start line it printed
   setClock: (iso: string) => Promise<void>;
   stop: () => Promise<void>;
 };
@@ -89,15 +90,15 @@ const SITE = makeSite(true);
 // pairing: PAIRING and BOOTH_CODE for the server (Task 39.2); none is a booth server with a code of its own
 async function startServer(dataDir: string, now = NOON, webRoot = SITE.webRoot, pairing: NodeJS.ProcessEnv = {}): Promise<Server> {
   const env: NodeJS.ProcessEnv = { ...process.env, PORT: '0', DATA_DIR: dataDir, WEB_ROOT: webRoot, FAKE_NOW: now };
-  for (const k of ['FLY_APP_NAME', 'PAIRING', 'BOOTH_CODE']) delete env[k];
+  for (const k of ['FLY_APP_NAME', 'PAIRING', 'BOOTH_CODE', 'STAFF_KEY']) delete env[k];
   Object.assign(env, pairing);
   const child: ChildProcess = fork(SERVER, [], { env, execArgv: ['--require', CLOCK], silent: true });
+  let out = '';
   const port = await new Promise<number>((resolve, reject) => {
-    let out = '';
     let err = '';
     child.stdout!.on('data', (d: Buffer) => {
       out += d.toString();
-      const m = /fog-runner on (\d+)/.exec(out);
+      const m = /fog-runner on (\d+).*\n/.exec(out);
       if (m) resolve(Number(m[1]));
     });
     child.stderr!.on('data', (d: Buffer) => { err += d.toString(); });
@@ -108,6 +109,7 @@ async function startServer(dataDir: string, now = NOON, webRoot = SITE.webRoot, 
     url: `http://127.0.0.1:${port}`,
     port,
     alive,
+    log: out,
     setClock: iso => new Promise<void>(resolve => {
       child.once('message', () => resolve());
       child.send({ now: iso });
@@ -1242,10 +1244,13 @@ describe('the line pings the danger (/api/pings)', () => {
 
 // Task 39.4: /staff for the events team. The server counts today's runs from the game's live messages, and the line's
 // phones, calls and pings, and keeps the counts (no phone ids) as tally-<day>.json next to the day's board.
+// Task 41.4: all three need the booth key, ?k=STAFF_KEY.
 describe('the staff counts (/staff)', () => {
   let s: Server;
   const dataDir = tempDir('staff');
-  beforeAll(async () => { s = await startServer(dataDir, `${DAY}T10:00:00.000Z`, SITE.webRoot, BOOTH); });
+  const KEYED = { ...BOOTH, STAFF_KEY: 'booth key/1' };
+  const K = `k=${encodeURIComponent(KEYED.STAFF_KEY)}`;
+  beforeAll(async () => { s = await startServer(dataDir, `${DAY}T10:00:00.000Z`, SITE.webRoot, KEYED); });
   afterAll(() => s.stop());
 
   const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
@@ -1261,7 +1266,7 @@ describe('the staff counts (/staff)', () => {
   }
   const look = (phone: string) => fetch(s.url + `/api/calls?b=TEST&phone=${phone}`);
   const send = (url: string, body: object) => fetch(s.url + url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ b: 'TEST', ...body }) });
-  const staff = async () => (await fetch(s.url + '/api/staff')).json();
+  const staff = async () => (await fetch(s.url + `/api/staff?${K}`)).json();
 
   // run 1 at 10:00, 90 s: level 1's runner got out, caught on level 2; one call, one ping. Run 2 at 11:00, 30 s.
   beforeAll(async () => {
@@ -1288,7 +1293,7 @@ describe('the staff counts (/staff)', () => {
   });
 
   it("downloads the day's CSV: a row per hour, then the day", async () => {
-    const r = await fetch(s.url + '/api/staff.csv');
+    const r = await fetch(s.url + `/api/staff.csv?${K}`);
     expect(r.status).toBe(200);
     expect(r.headers.get('content-type')).toMatch(/^text\/csv/);
     expect(r.headers.get('content-disposition')).toBe(`attachment; filename="fog-runner-${DAY}.csv"`);
@@ -1299,12 +1304,23 @@ describe('the staff counts (/staff)', () => {
   });
 
   it('shows the plain page, with no phone id or booth code on it', async () => {
-    const r = await fetch(s.url + '/staff');
+    const r = await fetch(s.url + `/staff?${K}`);
     expect(r.status).toBe(200);
     expect(r.headers.get('content-type')).toMatch(/^text\/html/);
     const html = await r.text();
-    for (const words of ['Runs today', '50% (1)', 'Median run', '1:00', 'Peak line', '2 (at 10:00)', '11:00', 'href="api/staff.csv"']) expect(html).toContain(words);
+    for (const words of ['Runs today', '50% (1)', 'Median run', '1:00', 'Peak line', '2 (at 10:00)', '11:00', `href="api/staff.csv?${K}"`]) expect(html).toContain(words);
     expect(html).not.toMatch(/phone0|TEST/);
+  });
+
+  it('shows nothing without the booth key, or with a wrong one, and says where the key is', async () => {
+    for (const p of ['/staff', '/api/staff', '/api/staff.csv']) {
+      for (const q of ['', '?k=', '?k=booth%20key', '?k=BOOTH%20KEY%2F1', `?${K}x`, '?key=booth%20key%2F1']) {
+        const r = await fetch(s.url + p + q);
+        expect(r.status, p + q).toBe(403);
+        expect(await r.text(), p + q).not.toMatch(/Runs today|runs|hour_utc/);
+      }
+    }
+    expect(await (await fetch(s.url + '/staff')).text()).toMatch(/\/staff\?k=KEY.*server log/);
   });
 
   it('is linked nowhere in the game, the board or the phone page', () => {
@@ -1317,13 +1333,26 @@ describe('the staff counts (/staff)', () => {
     await s.stop();
     const file = path.join(dataDir, `tally-${DAY}.json`);
     expect(fs.readFileSync(file, 'utf8')).not.toMatch(/phone0|TEST/);
-    s = await startServer(dataDir, `${DAY}T11:10:00.000Z`, SITE.webRoot, BOOTH);
+    s = await startServer(dataDir, `${DAY}T11:10:00.000Z`, SITE.webRoot, KEYED);
     expect(await staff()).toMatchObject({ runs: 2, out: [1, 0, 0], phones: 2, calls: 1, pings: 1, peak: 2, lineNow: 0 });
   });
 
   it('starts a new day with nothing counted', async () => {
     await s.setClock(`${NEXT_DAY}T08:00:00.000Z`);
     expect(await staff()).toMatchObject({ day: NEXT_DAY, runs: 0, phones: 0, calls: 0, pings: 0, peak: 0, peakHour: null, medianS: null });
+  });
+
+  it('with no STAFF_KEY makes a key of its own at each start and prints it in the log', async () => {
+    const keyOf = (t: Server) => /staff \/staff\?k=(\S+)/.exec(t.log)?.[1] ?? '';
+    const a = await startServer(tempDir('staff-key'), NOON, SITE.webRoot, BOOTH);
+    const b = await startServer(tempDir('staff-key'), NOON, SITE.webRoot, BOOTH);
+    try {
+      expect(keyOf(a)).toMatch(/^[\w-]{12,}$/);
+      expect(keyOf(a)).not.toBe(keyOf(b));
+      expect((await fetch(a.url + `/staff?k=${keyOf(a)}`)).status).toBe(200);
+      expect((await fetch(a.url + `/api/staff?k=${keyOf(b)}`)).status).toBe(403);
+    } finally { await a.stop(); await b.stop(); }
+    expect(s.log).toContain(`staff /staff?${K}`);
   });
 });
 

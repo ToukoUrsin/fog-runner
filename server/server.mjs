@@ -464,6 +464,19 @@ function tallyPhone(phone, did) {
   tallyChanged = true;
 }
 const staffSummary = () => summary(tallyNow(), lineNow(heard, Date.now()));
+// Task 41.4: the counts need the booth key, /staff?k=KEY: STAFF_KEY, else one made at start and printed in the log
+const STAFF_KEY = process.env.STAFF_KEY?.trim() || crypto.randomBytes(9).toString('base64url');
+const digest = s => crypto.createHash('sha256').update(s).digest();
+const isStaffKey = k => k !== null && crypto.timingSafeEqual(digest(k), digest(STAFF_KEY));
+const NO_KEY = 'Staff key needed: open /staff?k=KEY with the key printed in the server log at start (or set as STAFF_KEY).';
+const STAFF_PATHS = new Set(['/staff', '/api/staff', '/api/staff.csv']);
+function routeStaff(pathname, q, res) {
+  const page = pathname === '/staff';
+  if (!isStaffKey(q.get('k'))) return page ? send(res, 403, NO_KEY, 'text/plain; charset=utf-8') : send(res, 403, { error: 'staff key' });
+  if (page) return send(res, 200, staffPage(staffSummary(), STAFF_KEY), 'text/html; charset=utf-8');
+  if (pathname === '/api/staff') return send(res, 200, staffSummary());
+  getStaffCsv(res);
+}
 function getStaffCsv(res) {
   const t = tallyNow();
   res.writeHead(200, {
@@ -564,9 +577,7 @@ function route(req, res) {
     if (req.method === 'POST') return postPing(req, res);
     return send(res, 405, { error: 'method' });
   }
-  if (pathname === '/staff') return send(res, 200, staffPage(staffSummary()), 'text/html; charset=utf-8');
-  if (pathname === '/api/staff') return send(res, 200, staffSummary());
-  if (pathname === '/api/staff.csv') return getStaffCsv(res);
+  if (STAFF_PATHS.has(pathname)) return routeStaff(pathname, searchParams, res);
   if (pathname === '/api/scores') {
     if (req.method === 'GET') return send(res, 200, searchParams.has('have') ? { ...boardNow(), have: heldRuns(searchParams.get('have')) } : boardNow());
     if (req.method === 'POST') return postScore(req, res);
@@ -584,4 +595,4 @@ const server = http.createServer((req, res) => {
   try { route(req, res); } catch { if (res.headersSent) res.destroy(); else send(res, 400, { error: 'bad request' }); }
 });
 server.listen(PORT, HOST, () => console.log('fog-runner on', server.address().port, 'root', ROOT, 'data', DATA || '(memory)',
-  'booth code', BOOTH_CODE ?? '(one a game)'));
+  'booth code', BOOTH_CODE ?? '(one a game)', 'staff', `/staff?k=${encodeURIComponent(STAFF_KEY)}`));
