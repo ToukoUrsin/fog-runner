@@ -37,10 +37,12 @@ export function liveCode(m: unknown): string | null {
   const b = m && typeof m === 'object' ? (m as { b?: unknown }).b : null;
   return isBoothCode(b) ? b : null;
 }
-// the code /board shows: the one the server gave the game in the chase, else the booth server's own
+// the code /board shows: the one the server gave the game in the chase, else the booth server's own (a chase with no
+// code yet, '' before any live message, falls back to the booth's)
 export function boardCode(chase: string | null, where: Where | null): string | null {
+  if (isBoothCode(chase)) return chase;
   const own = where?.code;
-  return chase ?? (isBoothCode(own) ? own : null);
+  return isBoothCode(own) ? own : null;
 }
 // the split of the level the chase shows (a split left from another run or level is not shown)
 export const splitFor = (s: Split | null, run: { id: string; level: number }) => (s && s.id === run.id && s.level === run.level ? s : null);

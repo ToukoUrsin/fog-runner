@@ -108,4 +108,10 @@ describe('the booth code the board shows (Task 39.2)', () => {
     expect(boardCode(null, { ...where, code: 'abcd' })).toBeNull();
     expect(boardCode(null, null)).toBeNull();
   });
+  it("is the booth server's own while the chase has no code yet ('' before any live message)", () => {
+    const where = { host: '192.168.1.20', port: 8090, code: 'WXYZ' };
+    expect(boardCode('', where)).toBe('WXYZ');
+    expect(boardCode('', null)).toBeNull();
+    expect(callAddress(new URL('http://127.0.0.1:8080/board'), where, boardCode('', where))).toBe('http://192.168.1.20:8090/call?b=WXYZ');
+  });
 });
