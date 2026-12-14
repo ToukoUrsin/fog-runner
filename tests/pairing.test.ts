@@ -1,7 +1,7 @@
 // Task 39.2: booth codes (web/src/pairing.ts), and what /call shows with no code or a stale one (web/src/calls.ts).
 import { describe, it, expect } from 'vitest';
 import { CODE_LETTERS, boothCodeFrom, isBoothCode, newBoothCode } from '../web/src/pairing';
-import { phoneScreen, type PhoneState, type Split } from '../web/src/calls';
+import { CALL_GRACE_S, TOO_LATE, callsOpenAt, phoneScreen, type PhoneState, type Split } from '../web/src/calls';
 
 describe('booth codes', () => {
   it('are four letters, never I or O', () => {
@@ -45,5 +45,28 @@ describe('the phone with no code, or one the server no longer has', () => {
   it('with a code, calls as before and hides the code box', () => {
     expect(phoneScreen({ line: split, yours: null, yourRight: 0 }, state('ok'))).toMatchObject({ ask: true, askCode: false, tone: 'open' });
     expect(phoneScreen({ line: null }, state('ok'))).toMatchObject({ head: 'NEXT CHASE', askCode: false });
+  });
+  it('says too late when the server turned the call away, closed otherwise', () => {
+    const closed = { line: { ...split, open: false }, yours: null, yourRight: 0 };
+    expect(phoneScreen(closed, { ...state('ok'), late: true })).toMatchObject({ note: TOO_LATE, ask: false, tone: 'wait' });
+    expect(TOO_LATE).toMatch(/^Too late for this level/);
+    expect(phoneScreen(closed, state('ok')).note).toMatch(/^Calls are closed/);
+  });
+});
+
+// Task 41.4: the line gets time: calls open with the intro card and stay open until 3 s into play
+describe('when a level takes calls', () => {
+  it('takes them through the intro and the first 3 s of play', () => {
+    expect(CALL_GRACE_S).toBe(3);
+    expect(callsOpenAt({ phase: 'intro', t: 0 })).toBe(true);
+    expect(callsOpenAt({ phase: 'play', t: 0 })).toBe(true);
+    expect(callsOpenAt({ phase: 'play', t: 2.9 })).toBe(true);
+  });
+  it('closes them at 3 s, on a result, on a level with an outcome, and on a play message with no time', () => {
+    expect(callsOpenAt({ phase: 'play', t: 3 })).toBe(false);
+    expect(callsOpenAt({ phase: 'play', t: 1, outcome: 'caught' })).toBe(false);
+    expect(callsOpenAt({ phase: 'result', t: 1 })).toBe(false);
+    expect(callsOpenAt({ phase: 'play' })).toBe(false);
+    expect(callsOpenAt({ phase: 'play', t: -1 })).toBe(false);
   });
 });

@@ -1045,6 +1045,56 @@ describe('the line calls each level (/api/calls)', () => {
   });
 });
 
+// Task 41.4: the line gets time. A level's calls open with its intro card and stay open until 3 s into play (the live
+// message's t), so a fan who starts level 1 at once does not shut the line out; a run seen first in play opens one too.
+describe('the line gets time (/api/calls)', () => {
+  let s: Server;
+  beforeAll(async () => { s = await startServer(tempDir('grace'), NOON, SITE.webRoot, BOOTH); });
+  afterAll(() => s.stop());
+
+  let seq = 0;
+  const at = (level: number, phase: string, t: number, outcome: string | null = null) => ({
+    id: IDS[level], level, levels: 3, phase, data: 'data/', goalName: 'the goal', runner: [1000, 1000], trail: [], enemies: [], t, outcome,
+  });
+  async function live(run: unknown) {
+    const r = await fetch(s.url + '/api/live', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ src: 'booth', seq: ++seq, run }) });
+    expect(r.status).toBe(204);
+    await new Promise(res => setTimeout(res, 70));
+  }
+  const split = async () => (await (await fetch(s.url + '/api/calls?b=TEST')).json()).line;
+  async function call(phone: string) {
+    const { run, level } = await split();
+    const r = await fetch(s.url + '/api/calls', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ b: 'TEST', phone, run, level, call: 'made' }),
+    });
+    return { status: r.status, body: await r.json() };
+  }
+
+  it('keeps the calls open into the first 3 s of play, then closes them for good', async () => {
+    await live(at(0, 'intro', 0));
+    await live(at(0, 'play', 0.2));
+    expect(await split()).toMatchObject({ run: 1, level: 0, open: true });
+    expect((await call('phone0001')).status).toBe(200);
+    await live(at(0, 'play', 2.9));
+    expect((await call('phone0002')).status).toBe(200);
+    await live(at(0, 'play', 3.1));
+    expect(await split()).toMatchObject({ open: false, made: 2 });
+    expect(await call('phone0003')).toEqual({ status: 409, body: { error: 'closed' } });
+  });
+
+  it('closes them at once when the level ends inside the 3 s', async () => {
+    await live(at(1, 'intro', 0));
+    await live(at(1, 'play', 1.5, 'caught'));
+    expect(await split()).toMatchObject({ level: 1, open: false });
+  });
+
+  it('opens them for a run first heard in play, and starts a new run on level 1 even with its intro missed', async () => {
+    await live(at(2, 'result', 30, 'caught'));
+    await live(at(0, 'play', 0.5));
+    expect(await split()).toMatchObject({ run: 2, level: 0, open: true, made: 0 });
+  });
+});
+
 // Task 39.1: the line pings the danger. While a level plays, a phone taps the live map; the game and /board ring the spot.
 // One ping per phone every 4 s, at most 3 on screen, only while a level plays; nothing stored.
 describe('the line pings the danger (/api/pings)', () => {

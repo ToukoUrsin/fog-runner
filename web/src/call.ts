@@ -27,6 +27,7 @@ let view: PhoneView = { line: null };
 let online = true;
 let sending = false;
 let full = '';                      // "<run> <level>" the server turned this phone away from (500 calls already)
+let late = '';                      // "<run> <level>" whose calls had closed when this phone's call came (Task 41.4)
 let intro = { key: '', line: '' };  // the level whose intro line is loaded, and the line
 
 function phoneId() {
@@ -109,14 +110,14 @@ function heard(s: Split, a: { yours?: unknown; error?: unknown }) {
   if (a.error === 'code') forget();
   else if (a.yours === 'made' || a.yours === 'caught') view = { ...view, yours: a.yours };
   else if (a.error === 'full') full = levelKey(s);
-  else if (a.error === 'closed') view = { ...view, line: { ...now, open: false } };
+  else if (a.error === 'closed') { late = levelKey(s); view = { ...view, line: { ...now, open: false } }; }
 }
 
 const el = (id: string) => document.getElementById(id) as HTMLElement;
 const buttons = [el('made'), el('caught')] as HTMLButtonElement[];
 function draw() {
-  const isFull = !!view.line && full === levelKey(view.line);
-  const s = phoneScreen(view, { intro: intro.line, online, full: isFull, code: codeState });
+  const key = view.line ? levelKey(view.line) : null;
+  const s = phoneScreen(view, { intro: intro.line, online, full: full === key, code: codeState, late: late === key });
   el('head').textContent = s.head;
   el('line').textContent = s.line;
   el('note').textContent = s.note;

@@ -220,16 +220,18 @@ test.describe('the line calls a real chase', () => {
       await expect(phone.locator('#ask')).toBeHidden();
       await board.waitForFunction(() => (window as any).__board.line().words === 'Line says: 1 MADE IT · 0 CAUGHT', null, { timeout: 5000, polling: 50 });
 
-      // the countdown ends: calls close (another phone is turned away)
+      // Task 41.4: calls stay open 3 s into play, then close (another phone is turned away); at 30x those 3 s pass at once
       await game.evaluate(() => (window as any).__fog.manual(false));
       await waitState(game, 'play', 10000);
+      await game.evaluate(() => (window as any).__fog.setSpeed(30));
+      await game.waitForFunction(() => { const r = (window as any).__fog.run(); return !!r && (r.t >= 3.2 || !!r.outcome); }, null, { timeout: 10000, polling: 50 });
+      await phone.waitForFunction(() => (window as any).__call.view().line?.open === false, null, { timeout: 5000, polling: 50 });
       const run = (await callView(phone)).line.run;
       const late = await phone.request.post('/api/calls', { data: { b: 'WXYZ', phone: 'latephone0001', run, level: 0, call: 'caught' } });
       expect(late.status()).toBe(409);
       expect((await late.json()).error).toBe('closed');
 
       // played to its result at 30x, then the result screen held at the wall clock while it is read
-      await game.evaluate(() => (window as any).__fog.setSpeed(30));
       await game.keyboard.down('ArrowRight');
       await waitState(game, 'result');
       await game.evaluate(() => (window as any).__fog.setSpeed(1));

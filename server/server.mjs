@@ -13,6 +13,7 @@ import { replay, isInput } from '../web/src/record.ts';
 import { LEVELS_PER_RUN, pickLevels, today } from '../web/src/daily.ts';
 import { topRuns } from '../web/src/rows.ts';
 import { boothCodeFrom, isBoothCode, newBoothCode } from '../web/src/pairing.ts';
+import { callsOpenAt } from '../web/src/calls.ts';
 import { PING_MS, PING_EVERY_MS, MAX_PINGS, isMapSpot } from '../web/src/pings.ts';
 import { asTally, count, lineNow, newHeard, newTally, phoneHeard, runHeard, runnerOut, startRun, summary, tallyCsv } from '../web/src/tally.ts';
 import { reachableHost } from './lan.mjs';
@@ -241,8 +242,9 @@ function forgetGame(b) {
 // ---------- the line's calls (Task 36.2): phones call each level MADE IT or CAUGHT; the current run only, in memory ----------
 // A booth's calls follow one game at a time, from the live messages it already posts: another game is taken up when the
 // followed one has said no run is playing or has gone quiet. A level-0 intro after anything else starts a new run and
-// clears every call; a level's intro opens its calls, the end of its countdown (play) closes them, its result settles
-// them (a timed-out fan did not make it, so CAUGHT called it right).
+// clears every call; a level's intro opens its calls, they close CALL_GRACE_S into play (calls.ts callsOpenAt, Task
+// 41.4: on level 1 a fan's first press starts play at once), its result settles them (a timed-out fan did not make it,
+// so CAUGHT called it right). Level 0 after another level starts a new run even when its intro message was missed.
 // followed.place: "<level> <phase>", '' when no run is playing; line: { n, levels, right: phone -> right calls this run,
 // level: { n, id, data, goal, open, calls: phone -> call, outcome } }
 const placeOf = r => (r ? `${r.level} ${r.phase}` : '');
@@ -268,7 +270,7 @@ function follow(b, m, now) {
   pushSplit(b);
 }
 function lineHears(b, r, was, now) {
-  if (was === null || (placeOf(r) === '0 intro' && was !== '0 intro')) {
+  if (was === null || !b.line || (r.level === 0 && !was.startsWith('0 '))) {
     b.line = { n: ++b.runs, levels: r.levels, right: new Map(), level: null };
     b.tallied = startRun(tallyNow(), now);
   }
@@ -276,12 +278,12 @@ function lineHears(b, r, was, now) {
   const line = b.line;
   if (line.level?.n !== r.level) line.level = levelCalls(r);
   const L = line.level;
-  if (r.phase !== 'intro') L.open = false;
+  if (!callsOpenAt(r)) L.open = false;
   if (r.phase === 'result' && r.outcome && !L.outcome) settle(line, r.outcome === 'reached' ? 'made' : 'caught');
 }
 const levelCalls = r => ({
   n: r.level, id: r.id, data: r.data, goal: typeof r.goalName === 'string' ? r.goalName.slice(0, 60) : '',
-  open: r.phase === 'intro', calls: new Map(), outcome: null, pinged: 0,
+  open: callsOpenAt(r), calls: new Map(), outcome: null, pinged: 0,
 });
 function settle(line, outcome) {
   const L = line.level;
