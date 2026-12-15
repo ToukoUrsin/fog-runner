@@ -543,3 +543,9 @@ Error: expect(received).toBe(expected) // Object.is equality
 ---
 Task 46.3 (a tap or hold across the end of a level never skips the result) changed how a press leaves the result screen, and the tests' helpers (toSecondIntro and the like) no longer get past it; Task 46.1's closer camera may have made the offscreen bot run much slower. Decide per test whether the code or the test is wrong against Tasks 28.1, 46.3 and 34 in docs/junie-tasks.md; fix it; keep each test's meaning. Make offscreen.spec.ts finish each day within 120 s (the bot run can be stepped faster or without drawing every frame).
 Also: scripts/arrow.mjs still prints "level 1's pool: 2 levels" after Task 47.5; the rule keeps at least 3. Fix it in daily.ts (relaxing as it already does) and its test.
+
+## Task 49: three tests after Task 48
+
+1. tests/e2e/offscreen.spec.ts:56 ("the casual bot's catches on today ... day +3 were on screen or marked for 1 s"): every day times out at 600 s in the page.evaluate loop after playDay (line 26). This was asked in Task 48 and not done. Since Task 46.1's closer camera the per-frame work in that loop is too slow. Make the check run the casual bot headless in the page without drawing each frame (step the engine and compute what would be on screen from the camera's view box, which the renderer exposes), so each day finishes in under 60 s, and keep what it checks.
+2. tests/e2e/booth.spec.ts:1582 "touch > the stick knob never covers the runner": "the stick is drawn" got null (Task 46.1 changed the play camera and maybe how the touch stick is exposed or drawn); fix code or test.
+3. tests/daily.test.ts "the first level has a fair start > calls a start fair only at both limits or beyond": expected ['fair-a','fair-b','fair-c','fair-pro'], got ['fair-a'] after Task 48 relaxed the casual rate in steps; decide whether isFairStart or the test is wrong and fix it.
