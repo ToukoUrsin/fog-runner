@@ -90,7 +90,9 @@ describe('the rewind', () => {
   it('a second catch ends the level', () => {
     const r = new Run(level(), OPEN, 1);
     holdUntilSeen(r, 1, 0);
-    holdUntilSeen(r, 1, 0);
+    expect(r.rewound).not.toBeNull();
+    expect(r.rewinds).toBe(0);
+    while (!r.outcome) r.step(1, 0);
     expect(r.outcome?.kind).toBe('caught');
     expect(r.outcome!.t).toBeCloseTo(r.rewound!.t, 9);
   });
