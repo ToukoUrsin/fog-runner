@@ -486,21 +486,22 @@ export function drawGhost(g: CanvasRenderingContext2D, sx: number, sy: number, t
   g.beginPath(); g.arc(sx, sy, RUNNER_R * (1.3 + 0.2 * k), 0, Math.PI * 2); g.stroke();
   g.restore();
 }
-// "WAIT" over the ghost at (sx, sy) on screen while it stands where the route waits, pulsing as drawWait's; its box,
-// for the words over the map to keep off
-const ghostWaitY = (sy: number) => sy - RUNNER_R * 1.6 - 18;
-export function ghostWaitBox(g: CanvasRenderingContext2D, sx: number, sy: number): Box {
+// a word over the ghost at (sx, sy) on screen, pulsing as drawWait's: "WAIT" while it stands where the route waits,
+// "THIS WAY" while it waits for a light that fell behind (Task 52.1); its box, for the words over the map to keep off
+export const GHOST_WAIT = 'WAIT', GHOST_THIS_WAY = 'THIS WAY';
+const ghostWordY = (sy: number) => sy - RUNNER_R * 1.6 - 18;
+export function ghostWordBox(g: CanvasRenderingContext2D, sx: number, sy: number, word: string): Box {
   g.font = `800 ${WAIT_FONT}px ${FONT.ui}`;
-  const w = g.measureText('WAIT').width, y = ghostWaitY(sy);
+  const w = g.measureText(word).width, y = ghostWordY(sy);
   return [sx - w / 2 - 4, y - WAIT_FONT, sx + w / 2 + 4, y + 8];
 }
-export function drawGhostWait(g: CanvasRenderingContext2D, sx: number, sy: number, t: number) {
-  const k = 0.5 + 0.5 * Math.sin(t * WAIT_HZ * 2 * Math.PI), y = ghostWaitY(sy);
+export function drawGhostWord(g: CanvasRenderingContext2D, sx: number, sy: number, t: number, word: string) {
+  const k = 0.5 + 0.5 * Math.sin(t * WAIT_HZ * 2 * Math.PI), y = ghostWordY(sy);
   g.globalAlpha = 0.55 + 0.45 * k;
   g.font = `800 ${WAIT_FONT}px ${FONT.ui}`; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
   g.lineJoin = 'round'; g.lineWidth = 8; g.strokeStyle = 'rgba(3,6,12,0.9)';
-  g.strokeText('WAIT', sx, y);
-  g.fillStyle = COL.gold; g.fillText('WAIT', sx, y);
+  g.strokeText(word, sx, y);
+  g.fillStyle = COL.gold; g.fillText(word, sx, y);
   g.globalAlpha = 1;
 }
 

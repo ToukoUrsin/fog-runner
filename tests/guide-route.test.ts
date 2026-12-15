@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Walk, LevelData, SPEED, FPS } from '../web/src/engine';
 import { Route, replayRoute, routeAhead, guideTarget, guide, routeAt, routeNext, ghostAt, ghostWaits, ghostNearGoal, GUIDE_AHEAD_S, GUIDE_GOAL, GUIDE_FAR, WAIT_NEAR, TRAIL_S, GHOST_LEAD_S, GHOST_WAIT_EARLY_S, GHOST_TUNE, GHOST_GOAL } from '../web/src/route';
+import { ghostKeeper, fanBehind, fanLag, ghostWaitPoint, GHOST_BEHIND_S, GHOST_BACK_S } from '../web/src/route';
 import { firstPool, firstRule, couldOpen, DailyEntry, MOVING_MIN } from '../web/src/daily';
 import { arrowRate, ghostRate, ARROW_RATE_MIN, GHOST_RATE_MIN, GHOST_REWIND_MIN } from '../scripts/bots';
 import { rewindsFor } from '../web/src/record';
@@ -160,8 +161,50 @@ describe('the gold ghost (Task 50.1)', () => {
   it('lets the goal marker show only while the ghost is within GHOST_GOAL of the goal', () => {
     expect(GHOST_GOAL).toBe(600);
     const [x, y] = ghostAt(TIMED, 0);
-    expect(ghostNearGoal(TIMED, [x, y + GHOST_GOAL - 1], 0)).toBe(true);
-    expect(ghostNearGoal(TIMED, [x, y + GHOST_GOAL + 1], 0)).toBe(false);
+    expect(ghostNearGoal([x, y + GHOST_GOAL - 1], [x, y])).toBe(true);
+    expect(ghostNearGoal([x, y + GHOST_GOAL + 1], [x, y])).toBe(false);
+  });
+});
+
+describe('the gold ghost waits for a light that fell behind (Task 52.1)', () => {
+  // the light where the route is at s seconds
+  const at = (s: number) => routeAt(TIMED, Math.round(s * FPS));
+  const onClock = (f: number) => ({ at: ghostAt(TIMED, f), wait: ghostWaits(TIMED, f), thisWay: false });
+  it('is where the route is at the clock plus its lead while the light keeps up', () => {
+    expect(ghostKeeper(TIMED)(FPS, ...at(1))).toEqual(onClock(FPS));
+  });
+  it('shows WAIT where the route waits, keyed to the clock', () => {
+    const f = Math.round(2.5 * FPS) - Math.round(GHOST_LEAD_S * FPS);
+    expect(ghostKeeper(TIMED)(f, ...at(f / FPS))).toEqual({ at: WAIT_AT, wait: true, thisWay: false });
+  });
+  it('measures how far behind the route the light is, in seconds', () => {
+    expect(fanLag(TIMED, 0, 0, 2 * FPS)).toBe(2);
+    expect(fanLag(TIMED, ...at(1), FPS)).toBe(0);
+  });
+  it(`waits once the light is more than ${GHOST_BEHIND_S} s behind, until it is back within ${GHOST_BACK_S} s`, () => {
+    expect([GHOST_BEHIND_S, GHOST_BACK_S]).toEqual([1.5, 0.5]);
+    expect(fanBehind(GHOST_BEHIND_S + 0.1, false)).toBe(true);
+    expect(fanBehind(GHOST_BEHIND_S - 0.1, false)).toBe(false);
+    expect(fanBehind(GHOST_BACK_S + 0.1, true)).toBe(true);
+    expect(fanBehind(GHOST_BACK_S - 0.1, true)).toBe(false);
+  });
+  it('waits on the route just ahead of the light, pulsing THIS WAY, and stays there while the light does', () => {
+    const keep = ghostKeeper(TIMED), [x] = ghostWaitPoint(TIMED, 0, 0);
+    expect(keep(2 * FPS, 0, 0)).toEqual({ at: [x, 0], wait: false, thisWay: true });
+    expect(x).toBeGreaterThan(GHOST_LEAD_S * SPEED - 1);
+    expect(x).toBeLessThan(GHOST_LEAD_S * SPEED + PER + 1);
+    expect(keep(2 * FPS + 10, 0, 0).at).toEqual([x, 0]);
+  });
+  it('keeps waiting for a light 1 s behind, and is back on the clock once it is 0.4 s behind', () => {
+    const keep = ghostKeeper(TIMED);
+    keep(2 * FPS, 0, 0);
+    expect(keep(2 * FPS, ...at(1)).thisWay, 'asked again at the same frame: the same answer').toBe(true);
+    expect(keep(2 * FPS + 1, ...at(1 + 1 / FPS)).thisWay).toBe(true);
+    const f = 2 * FPS + 2;
+    expect(keep(f, ...at(f / FPS - 0.4))).toEqual(onClock(f));
+  });
+  it('does not wait for a light 1.4 s behind that never was further', () => {
+    expect(ghostKeeper(TIMED)(Math.round(1.4 * FPS), 0, 0)).toEqual(onClock(Math.round(1.4 * FPS)));
   });
 });
 

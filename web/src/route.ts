@@ -83,10 +83,10 @@ export function routeWaits(route: Route): boolean {
   return stands.slice(0, stands.lastIndexOf(false)).includes(true);
 }
 // Task 50.1: level 1's gold ghost walks the route in its own time, a lead ahead of where the route is at the level
-// clock's frame f, whatever the light does; it stands where the route stands and shows WAIT while the route waits
-// there and moves on later (not once it has arrived). Task 51.2: the lead and how early WAIT shows before the ghost
-// stops are ghostTune.ts's (GHOST_TUNE; scripts/ghosttune.mjs passes others to measure them). The goal's off-screen
-// marker shows only while the ghost is within GHOST_GOAL of the goal.
+// clock's frame f (Task 52.1: unless the light fell behind, ghostKeeper); it stands where the route stands and shows
+// WAIT while the route waits there and moves on later (not once it has arrived). Task 51.2: the lead and how early
+// WAIT shows before the ghost stops are ghostTune.ts's (GHOST_TUNE; scripts/ghosttune.mjs passes others to measure
+// them). The goal's off-screen marker shows only while the ghost is within GHOST_GOAL of the goal.
 export type GhostTune = { lead: number; early: number };
 export const GHOST_TUNE: GhostTune = { lead: GHOST_LEAD_S, early: GHOST_WAIT_EARLY_S };
 export const GHOST_GOAL = 600;
@@ -103,9 +103,55 @@ function movesAfter(route: Route, f: number): boolean {
   for (let i = f + 1; i < route.pts.length - 1; i++) if (!standsAt(route, i)) return true;
   return false;
 }
-export function ghostNearGoal(route: Route, goal: Pt, f: number): boolean {
-  const [x, y] = ghostAt(route, f);
+// the ghost at (x, y) is within GHOST_GOAL of the goal
+export function ghostNearGoal(goal: Pt, [x, y]: Pt): boolean {
   return Math.hypot(goal[0] - x, goal[1] - y) <= GHOST_GOAL;
+}
+
+// Task 52.1: the ghost stays keyed to the level clock (ghostAt, ghostWaits) while the light keeps up. A light more than
+// GHOST_BEHIND_S behind the route's time (fanLag) has the ghost wait for it, pulsing THIS WAY, until it is back within
+// GHOST_BACK_S; then the ghost is where the route is at the clock plus the lead again. While it waits it stands the
+// lead's walk on from the route point nearest the light (ghostWaitPoint), so it moves only as the light does.
+export const GHOST_BEHIND_S = 1.5, GHOST_BACK_S = 0.5;
+export type Ghost = { at: Pt; wait: boolean; thisWay: boolean };
+// what the ghost shows at the clock's frame f for the light at (x, y), with whether it waited for the light last frame;
+// asked again at the same frame, the same answer
+export type GhostKeeper = (f: number, x: number, y: number) => Ghost;
+export function ghostKeeper(route: Route, tune = GHOST_TUNE): GhostKeeper {
+  let behind = false, last = NaN, shown: Ghost | null = null;
+  return (f, x, y) => {
+    if (shown && f === last) return shown;
+    behind = fanBehind(fanLag(route, x, y, f, tune), behind);
+    last = f;
+    shown = ghostShown(route, f, x, y, behind, tune);
+    return shown;
+  };
+}
+// the light, `lag` seconds behind the route's time, is behind: beyond GHOST_BEHIND_S, or beyond GHOST_BACK_S once it was
+export const fanBehind = (lag: number, was: boolean) => lag > (was ? GHOST_BACK_S : GHOST_BEHIND_S);
+export function ghostShown(route: Route, f: number, x: number, y: number, behind: boolean, tune = GHOST_TUNE): Ghost {
+  if (behind) return { at: ghostWaitPoint(route, x, y, tune), wait: false, thisWay: true };
+  return { at: ghostAt(route, f, tune), wait: ghostWaits(route, f, tune), thisWay: false };
+}
+// seconds the light at (x, y) is behind the route's time at frame f: f less the route's frame nearest the light, up to
+// where the ghost is (the last of equally near ones, so a light where the route stood is as late as the route left it)
+export function fanLag(route: Route, x: number, y: number, f: number, tune = GHOST_TUNE): number {
+  return (f - lastNearest(route.pts, x, y, frameIndex(route, ghostFrame(f, tune)))) / FPS;
+}
+function lastNearest(pts: Pt[], x: number, y: number, upTo: number): number {
+  let best = 0, bestD = Infinity;
+  for (let i = 0; i <= upTo; i++) {
+    const d = (pts[i][0] - x) ** 2 + (pts[i][1] - y) ** 2;
+    if (d <= bestD) { bestD = d; best = i; }
+  }
+  return best;
+}
+// where the ghost waits for a light at (x, y): the lead's walk at SPEED on from the route point nearest it (the
+// route's own waits do not count). Exactly on that point it would stand on a light back on the route, which could then
+// never catch up.
+export function ghostWaitPoint(route: Route, x: number, y: number, tune = GHOST_TUNE): Pt {
+  const ahead = routeAhead(route, x, y, tune.lead);
+  return ahead[ahead.length - 1];
 }
 // the route for the next `s` seconds from frame f, from the light while it keeps the route's time, else Task 41's
 // walking distance on from the route point nearest the light

@@ -1,5 +1,5 @@
 import { LevelData, Run, Walk, FPS, RC, MAPN, GOALR, downhill, wayPath, danger, alertLevel, closingSights, Closing } from './engine';
-import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, RUNNER_Z, RUNNER_HALO, drawMap, drawWorld, drawBump, drawClose, drawWait, drawGhost, drawGhostWait, ghostWaitBox, drawPing, drawSlabOverlay, drawGoalArrow, arrowFootprint, arrowBox, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN, drawDotsOver, raisedDots, drawSightMark } from './render';
+import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, RUNNER_Z, RUNNER_HALO, drawMap, drawWorld, drawBump, drawClose, drawWait, drawGhost, drawGhostWord, ghostWordBox, GHOST_WAIT, GHOST_THIS_WAY, drawPing, drawSlabOverlay, drawGoalArrow, arrowFootprint, arrowBox, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN, drawDotsOver, raisedDots, drawSightMark } from './render';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, miniScale, tagMin, resultScale, HUD_SMALLEST, MINI_SIZE } from './hud';
 import { Placed, Tag, placeTags } from './labels';
 import { stackLines, stackScale, lineBox } from './card';
@@ -12,7 +12,7 @@ import { touchDirs, touchEnd, stickKnob, keepClear } from './touch';
 import { LEVELS_PER_RUN, pickLevels as pickDaily, today, DailyEntry } from './daily';
 import { Recorder, rewindsFor } from './record';
 import { Bump, nextBump } from './bump';
-import { Route, replayRoute, guide, Guide, routeNext, TRAIL_S, ghostAt, ghostWaits, ghostNearGoal } from './route';
+import { Route, replayRoute, guide, Guide, routeNext, TRAIL_S, ghostKeeper, GhostKeeper, ghostNearGoal } from './route';
 import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, mergeSigned, rankOf } from './scores';
 import { cacheForOffline } from './offline';
 import { keepRun, dropRun, keptRun, replayed } from './resume';
@@ -253,6 +253,7 @@ function keepSession() { if (session) keepRun(sessionStorage, { day: today(), id
 function startLevel() {
   run = new Run(session!.levels[session!.i], walk, rewindsFor(session!.i));
   playRoute = replayRoute(run.L, walk);
+  ghostKeep = playRoute ? ghostKeeper(playRoute) : null;
   recorder = new Recorder();
   touched = false;
   moved = false;
@@ -292,7 +293,7 @@ function go(s: State) {
   if (s !== 'result') slab?.setPaths(null);
   if (s === 'play') { startDrone(); sfx.start(); }
   if (s === 'result') { stopDrone(); }
-  if (s === 'attract') { session = null; run = null; shownRoute = null; playRoute = null; resultView = null; keys.clear(); stopDrone(); fetchBoard(); }
+  if (s === 'attract') { session = null; run = null; shownRoute = null; playRoute = null; ghostKeep = null; resultView = null; keys.clear(); stopDrone(); fetchBoard(); }
   if (s === 'attract' || s === 'board' || s === 'unsigned') dropRun(sessionStorage);   // signed or let go: a reload starts fresh
   if (s === 'initials') { initials = ['A', 'A', 'A']; initPos = 0; initChanged = false; }
 }
@@ -666,6 +667,7 @@ function update(dt: number) {
       if ((dx || dy) && run.t >= MOVE_GRACE_S) touched = true;
       const near = run.nearMisses.length, [x0, y0] = [run.x, run.y];
       run.step(dx, dy);
+      if (trailShown()) ghostKeep!(run.frame, run.x, run.y);
       if (run.x !== x0 || run.y !== y0) moved = true;
       recorder.push(dx, dy);
       if (run.nearMisses.length > near) { closeAt = run.t; sfx.close(); }
@@ -1079,7 +1081,8 @@ function drawPlay() {
   const warning = shownWarning(r);
   const ghost = ghostNow(r);
   shownGhost = ghost;
-  const avoid = ghost?.wait ? [...hud, ghostWaitBox(g, ...ghost.at)] : hud;
+  const word = ghost && ghostWord(ghost);
+  const avoid = word ? [...hud, ghostWordBox(g, ...ghost!.at, word)] : hud;
   if (slab) {
     drawSlab(slabCam(), slabTilt, 0, r, t, true, [r.x, r.y], t);
     drawTrail(r);
@@ -1097,7 +1100,7 @@ function drawPlay() {
   if (closeAt >= 0) drawClose(g, ...runnerOnScreen(r), t - closeAt);
   drawPings(r);
   if (guideNow(r)?.wait) drawWait(g, ...runnerOnScreen(r), t);
-  if (ghost?.wait) drawGhostWait(g, ...ghost.at, t);
+  if (word) drawGhostWord(g, ...ghost!.at, t, word);
   if (arrow) drawGoalArrow(g, arrow, arrowColor());
   shownSights = sightsShown(r, t);
   for (const s of shownSights) if (s.mark) drawSightMark(g, s.mark, hudK);
@@ -1138,15 +1141,19 @@ function drawTrail(r: Run) {
   g.stroke();
   g.restore();
 }
-// Task 50.1: level 1's gold ghost now (route.ts ghostAt, ghostWaits): where it is on the screen as drawn (at the
-// light's height on the slab) and whether it shows WAIT; null on the other levels
-type GhostView = { at: [number, number]; wait: boolean };
+// Task 50.1: level 1's gold ghost now (Task 52.1: route.ts ghostKeeper, fed every engine frame in update, so it
+// waits for a light that fell behind): where it is on the screen as drawn (at the light's height on the slab), whether
+// it shows WAIT, and whether THIS WAY; null on the other levels
+type GhostView = { at: [number, number]; wait: boolean; thisWay: boolean };
+let ghostKeep: GhostKeeper | null = null;
 let shownGhost: GhostView | null = null;   // as last drawn in play
 function ghostNow(r: Run): GhostView | null {
   if (!trailShown()) return null;
-  const [x, y] = ghostAt(playRoute!, r.frame);
-  return { at: slab ? onSlab(x, y, PUCK_H) : toScreen(cam, x, y), wait: ghostWaits(playRoute!, r.frame) };
+  const { at: [x, y], wait, thisWay } = ghostKeep!(r.frame, r.x, r.y);
+  return { at: slab ? onSlab(x, y, PUCK_H) : toScreen(cam, x, y), wait, thisWay };
 }
+const ghostWord = (v: GhostView) => (v.thisWay ? GHOST_THIS_WAY : v.wait ? GHOST_WAIT : '');
+const ghostNearsGoal = (r: Run) => ghostNearGoal(r.L.goal, ghostKeep!(r.frame, r.x, r.y).at);
 // the minimap's gold line: the rest of the route (as the trail follows it), else the walking way to the goal
 function miniWay(r: Run): [number, number][] {
   return playRoute ? routeNext(playRoute, r.x, r.y, r.frame, Infinity) : wayPath(r.field, r.x, r.y);
@@ -1219,7 +1226,7 @@ let shownArrow: EdgeArrow | null = null;   // as last drawn in play
 const arrowColor = () => (trailShown() ? COL.text : COL.gold);
 function goalArrow(r: Run, t: number): EdgeArrow | null {
   if (guideNow(r)?.wait) return null;
-  if (trailShown() && !ghostNearGoal(playRoute!, r.L.goal, r.frame)) return null;
+  if (trailShown() && !ghostNearsGoal(r)) return null;
   const [gx, gy] = r.L.goal;
   const box = arrowRunBox(bannerBox()[1]);
   const a = edgeArrow(onScreen(gx, gy), box, trailShown() ? null : goalWay(r));
@@ -1546,7 +1553,7 @@ if (TEST) {
     rewind: () => ({ note: rewindNote(), rewound: run?.rewound ?? null }),
     // Task 50.1: level 1's gold ghost as last drawn in play (screen point, WAIT shown) and whether it is within
     // GHOST_GOAL of the goal (the goal marker may show); null on the other levels
-    ghost: () => (state === 'play' && run && shownGhost ? { ...shownGhost, nearGoal: ghostNearGoal(playRoute!, run.L.goal, run.frame) } : null),
+    ghost: () => (state === 'play' && run && shownGhost ? { ...shownGhost, nearGoal: ghostNearsGoal(run) } : null),
     // the intro card as last drawn (1920x1080 canvas units): the runner, the goal ring's points (at the height the
     // slab draws them), the goal's name, and the card's dark band and prompt
     intro: () => (run && state === 'intro' ? {
