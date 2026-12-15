@@ -450,3 +450,26 @@ Keep sight radii, speed and scoring as they are; keep every other test passing.
 4. Phone landscape 844x390: the minimap covers the left quarter of the play field (an enemy dome sat under it) and the goal label ("NORTH PIT") hides under the match HUD box. Shrink the minimap on short screens and keep labels off HUD boxes; extend the existing overlap test.
 5. Level 3 opens with an enemy (Quid) standing on the goal ring; the intro card should say why it is still winnable ("He moves off in a few seconds. Wait for the trail.") when an enemy's sight covers the goal at the start and the proven route waits.
 Keep sight radii and speed as they are; keep every other test passing.
+
+## Task 44: two tests after Task 43
+
+1. tests/lesson.test.ts "the intro line for a goal under a sight at the start > a route that only stands at its end does not count as waiting":
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/lesson.test.ts > the intro line for a goal under a sight at the start > a route that only stands at its end does not count as waiting
+AssertionError: expected 'Quid sees the goal now. He moves off …' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ Quid sees the goal now. He moves off in a few seconds. Wait for the gold arrow.
+
+ ❯ tests/lesson.test.ts:103:79
+    101|   });
+    102|   it('a route that only stands at its end does not count as waiting', …
+    103|     expect(waitLine(onGoal, route([...walks, ...walks.slice(-1)], 2), …
+       |                                                                               ^
+    104|   });
+    105|   it('a dead enemy over the goal does not count', () => {
+Decide whether waitLine (Task 43.5) or the test is wrong against Task 43 item 5 and fix it.
+2. tests/e2e/booth.spec.ts:517 "result screen name tags off the route lines at 1920x1080 > the tags of today's three levels keep off the gold, white and green lines": share of name tags clear of every route line 0.65, needs >= 0.8. Likely Task 43.4b (the goal's name steps around its ring) or the new level-1 pool and trail; find why tags now land on route lines and fix the label placement (not the threshold).
