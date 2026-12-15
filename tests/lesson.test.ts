@@ -92,7 +92,7 @@ describe('the intro line for a goal under a sight at the start', () => {
 
   it('says who sees the goal and to wait, when the route waits', () => {
     expect(waitLine(onGoal, waits, false)).toBe('Quid sees the goal now. He moves off in a few seconds. Wait for the gold arrow.');
-    expect(waitLine(onGoal, waits, true)).toBe('Quid sees the goal now. He moves off in a few seconds. Wait for the trail.');
+    expect(waitLine(onGoal, waits, true)).toBe('Quid sees the goal now. He moves off in a few seconds. Wait for the ghost.');
   });
   it('says nothing when the route does not wait, there is no route, or no sight covers the goal', () => {
     expect(waitLine(onGoal, moves, false)).toBe('');

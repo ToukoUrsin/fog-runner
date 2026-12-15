@@ -1,5 +1,5 @@
 import { LevelData, Run, Walk, FPS, RC, MAPN, GOALR, downhill, wayPath, danger, alertLevel, closingSights, Closing } from './engine';
-import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, RUNNER_Z, RUNNER_HALO, drawMap, drawWorld, drawBump, drawClose, drawWait, drawPing, drawSlabOverlay, drawGoalArrow, arrowFootprint, arrowBox, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN, drawDotsOver, raisedDots, drawSightMark } from './render';
+import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, RUNNER_Z, RUNNER_HALO, drawMap, drawWorld, drawBump, drawClose, drawWait, drawGhost, drawGhostWait, ghostWaitBox, drawPing, drawSlabOverlay, drawGoalArrow, arrowFootprint, arrowBox, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN, drawDotsOver, raisedDots, drawSightMark } from './render';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, miniScale, tagMin, resultScale, HUD_SMALLEST, MINI_SIZE } from './hud';
 import { Placed, Tag, placeTags } from './labels';
 import { stackLines, stackScale, lineBox } from './card';
@@ -12,7 +12,7 @@ import { touchDirs, touchEnd, stickKnob, keepClear } from './touch';
 import { LEVELS_PER_RUN, pickLevels as pickDaily, today, DailyEntry } from './daily';
 import { Recorder } from './record';
 import { Bump, nextBump } from './bump';
-import { Route, replayRoute, guide, Guide, routeNext, TRAIL_S } from './route';
+import { Route, replayRoute, guide, Guide, routeNext, TRAIL_S, ghostAt, ghostWaits, ghostNearGoal } from './route';
 import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, mergeSigned, rankOf } from './scores';
 import { cacheForOffline } from './offline';
 import { keepRun, dropRun, keptRun, replayed } from './resume';
@@ -74,7 +74,8 @@ let acc = 0;
 let initials = ['A', 'A', 'A']; let initPos = 0; let initChanged = false;
 // the unseen route the level search found, drawn green on the result screen (see routeToShow)
 let shownRoute: { route: Route; label: string } | null = null;
-// the same route for the level now playing: the gold arrow follows it, level 1 draws its trail (Task 41.1)
+// the same route for the level now playing: the gold arrow follows it, level 1 draws its trail (Task 41.1) and its
+// gold ghost instead of the arrow (Task 50.1)
 let playRoute: Route | null = null;
 let bump: Bump | null = null;   // the last time a wall stopped the light (see bump.ts)
 let closeAt = -1;   // the level time the last near miss was counted (engine.ts), -1 if none: "CLOSE!" shows from then
@@ -987,7 +988,7 @@ function introLines(): { s: string; size: number; color: string; weight: number;
 }
 // Task 46.2: a fast first win. Level 1's card is one line, then the booth code when a line can call (the phones need
 // it). The featured level keeps its rescue card even when a test plays it first (a fan's session has it third).
-const FIRST_LINE = 'Follow the gold trail. Get out unseen.';
+const FIRST_LINE = 'Follow the gold ghost. Get out unseen.';   // Task 50.1
 const firstCard = () => session!.i === 0 && run!.L.id !== featured;
 const boothCodeLine = () => (gameCode ? [{ s: `BOOTH CODE ${gameCode}`, size: 26, color: COL.dim, weight: 700 }] : []);
 function firstCardLines() {
@@ -1003,7 +1004,7 @@ function cardLines() {
     { s: `LEVEL ${session!.i + 1} / ${LEVELS_PER_RUN} · ${tier}`, size: 36, color: COL.goal, weight: 800 },
     { s: `${L.teams} · Game ${L.game} · ${L.date}`, size: 44, color: COL.text, weight: 800 },
     { s: task, size: 40, color: COL.text, weight: 600 },
-    ...(trailShown() ? [{ s: 'Follow the gold trail.', size: 36, color: COL.gold, weight: 800 }] : []),
+    ...(trailShown() ? [{ s: 'Follow the gold ghost.', size: 36, color: COL.gold, weight: 800 }] : []),
     ...(wait ? [{ s: wait, size: 34, color: COL.gold, weight: 700 }] : []),
     ...(who ? [{ s: who, size: 34, color: COL.gold, weight: 600 }] : []),
     ...(L.event ? [{ s: L.event.replace(' - ', ' · '), size: 26, color: COL.dim, weight: 600 }] : []),
@@ -1058,22 +1059,28 @@ function drawPlay() {
   const arrow = goalArrow(r, t);
   shownArrow = arrow;
   const warning = shownWarning(r);
+  const ghost = ghostNow(r);
+  shownGhost = ghost;
+  const avoid = ghost?.wait ? [...hud, ghostWaitBox(g, ...ghost.at)] : hud;
   if (slab) {
     drawSlab(slabCam(), slabTilt, 0, r, t, true, [r.x, r.y], t);
     drawTrail(r);
-    drawSlabOverlay(g, onSlab, H / cam.span, r, t, PUCK_H, hud, [r.x, r.y], t, arrow, warning, [], [], markedNow());
+    if (ghost) drawGhost(g, ...ghost.at, t);
+    drawSlabOverlay(g, onSlab, H / cam.span, r, t, PUCK_H, avoid, [r.x, r.y], t, arrow, warning, [], [], markedNow());
     drawBump(g, cam, bump, t, onSlab);
   } else {
     drawMap(g, cam);
     drawTrail(r);
-    drawWorld(g, cam, r, t, { runner: [r.x, r.y], avoid: hud, arrow, warning, marked: markedNow() });
+    if (ghost) drawGhost(g, ...ghost.at, t);
+    drawWorld(g, cam, r, t, { runner: [r.x, r.y], avoid, arrow, warning, marked: markedNow() });
     drawBump(g, cam, bump, t);
   }
   vignette(g, dangerEdge(r), vignetteStrength(r.t));
   if (closeAt >= 0) drawClose(g, ...runnerOnScreen(r), t - closeAt);
   drawPings(r);
   if (guideNow(r)?.wait) drawWait(g, ...runnerOnScreen(r), t);
-  if (arrow) drawGoalArrow(g, arrow);
+  if (ghost?.wait) drawGhostWait(g, ...ghost.at, t);
+  if (arrow) drawGoalArrow(g, arrow, arrowColor());
   shownSights = sightsShown(r, t);
   for (const s of shownSights) if (s.mark) drawSightMark(g, s.mark, hudK);
   hudAt(0, 0, () => hudLevel(L, clockAt(L, r.t)));
@@ -1086,22 +1093,31 @@ function drawPlay() {
 }
 const runnerOnScreen = (r: Run): [number, number] => (slab ? onSlab(r.x, r.y, PUCK_H) : toScreen(cam, r.x, r.y));
 // Task 42.1: what the gold arrow shows now: where the route is a second on, or WAIT (route.ts guide); null for a
-// level without a route
+// level without a route, and on level 1, which has the gold ghost instead (Task 50.1)
 function guideNow(r: Run): Guide | null {
-  return playRoute ? guide(playRoute, r.L.goal, r.x, r.y, r.frame) : null;
+  return playRoute && !trailShown() ? guide(playRoute, r.L.goal, r.x, r.y, r.frame) : null;
 }
-// Task 41.1: on level 1 (the rookie level) the next TRAIL_S of the route as a faint gold dotted trail from the light,
-// under the actors; by the route's time while the light keeps it (Task 42.1)
+// Task 41.1: on level 1 (the rookie level) the next TRAIL_S of the route as a gold dotted trail from the light, under
+// the actors; by the route's time while the light keeps it (Task 42.1); fainter since the ghost leads (Task 50.1)
 const trailShown = () => !!playRoute && session?.i === 0;
 function drawTrail(r: Run) {
   if (!trailShown()) return;
   const pts = [[r.x, r.y] as [number, number], ...routeNext(playRoute!, r.x, r.y, r.frame, TRAIL_S)].map(([x, y]) => onScreen(x, y));
   g.save();
-  g.strokeStyle = COL.gold; g.globalAlpha = 0.5; g.lineWidth = 7; g.lineCap = 'round'; g.setLineDash([1, 18]);
+  g.strokeStyle = COL.gold; g.globalAlpha = 0.3; g.lineWidth = 7; g.lineCap = 'round'; g.setLineDash([1, 18]);
   g.beginPath(); g.moveTo(pts[0][0], pts[0][1]);
   for (const [x, y] of pts.slice(1)) g.lineTo(x, y);
   g.stroke();
   g.restore();
+}
+// Task 50.1: level 1's gold ghost now (route.ts ghostAt, ghostWaits): where it is on the screen as drawn (at the
+// light's height on the slab) and whether it shows WAIT; null on the other levels
+type GhostView = { at: [number, number]; wait: boolean };
+let shownGhost: GhostView | null = null;   // as last drawn in play
+function ghostNow(r: Run): GhostView | null {
+  if (!trailShown()) return null;
+  const [x, y] = ghostAt(playRoute!, r.frame);
+  return { at: slab ? onSlab(x, y, PUCK_H) : toScreen(cam, x, y), wait: ghostWaits(playRoute!, r.frame) };
 }
 // the minimap's gold line: the rest of the route (as the trail follows it), else the walking way to the goal
 function miniWay(r: Run): [number, number][] {
@@ -1169,13 +1185,16 @@ function canvasAt(px: number, py: number): [number, number] {
 }
 // the goal off the screen: the gold arrow at the edge, pointing along the level's route (goalWay); its name is
 // placed with the other words. Neither sits in a sight at level time t (guide.ts clearOfSight, Task 26.2), nor the arrow
-// on the goal banner however large the HUD (Task 35.6). No arrow while the guide shows WAIT (Task 42.1).
+// on the goal banner however large the HUD (Task 35.6). No arrow while the guide shows WAIT (Task 42.1). Task 50.1: on
+// level 1 no gold pointer: a white marker straight at the goal, only while the ghost is within GHOST_GOAL of it.
 let shownArrow: EdgeArrow | null = null;   // as last drawn in play
+const arrowColor = () => (trailShown() ? COL.text : COL.gold);
 function goalArrow(r: Run, t: number): EdgeArrow | null {
   if (guideNow(r)?.wait) return null;
+  if (trailShown() && !ghostNearGoal(playRoute!, r.L.goal, r.frame)) return null;
   const [gx, gy] = r.L.goal;
   const box = arrowRunBox(bannerBox()[1]);
-  const a = edgeArrow(onScreen(gx, gy), box, goalWay(r));
+  const a = edgeArrow(onScreen(gx, gy), box, trailShown() ? null : goalWay(r));
   if (!a) return null;
   const name = goalLabel(r.L);
   return clearOfSight(a, screenSights(r, t), b => arrowFootprint(g, name, b), box);
@@ -1462,8 +1481,15 @@ if (TEST) {
     ring: (x: number, y: number) => { slab?.probeRing([x, y]); draw(); slab?.probeRing(null); },
     // the daily levels of a day (YYYY-MM-DD, UTC), today's by default
     levels: (day?: string) => pickLevels(day),
-    // start a session whose first level is this one (the day's others after it), as a fan pressing on the attract loop
-    playFirst: (id: string) => newSession([id, ...pickLevels().filter(x => x !== id)].slice(0, LEVELS_PER_RUN)),
+    // start a session whose first level is this one (the day's others after it), as a fan pressing on the attract loop;
+    // second: as level 2 instead, after another of the day's levels finished standing still, its countdown started as
+    // level 1's is (Task 50.1: level 1 has the gold ghost, the later levels the gold arrow)
+    playFirst: async (id: string, second = false) => {
+      const others = pickLevels().filter(x => x !== id);
+      const ids = second ? [others[0], id, ...others.slice(1)] : [id, ...others];
+      await newSession(ids.slice(0, LEVELS_PER_RUN), second ? [''] : []);
+      if (second) countFrom = 0;
+    },
     run: () => run,
     // the name this window's live chase messages carry (live.ts LiveSender): a test's /board follows only this game
     liveSrc: () => liveOut.src,
@@ -1488,6 +1514,9 @@ if (TEST) {
     goalWay: () => (run ? goalWay(run) : null),
     // Task 42.1: the guide shows WAIT on the light now (the route waits there)
     guideWait: () => !!(run && guideNow(run)?.wait),
+    // Task 50.1: level 1's gold ghost as last drawn in play (screen point, WAIT shown) and whether it is within
+    // GHOST_GOAL of the goal (the goal marker may show); null on the other levels
+    ghost: () => (state === 'play' && run && shownGhost ? { ...shownGhost, nearGoal: ghostNearGoal(playRoute!, run.L.goal, run.frame) } : null),
     // the intro card as last drawn (1920x1080 canvas units): the runner, the goal ring's points (at the height the
     // slab draws them), the goal's name, and the card's dark band and prompt
     intro: () => (run && state === 'intro' ? {

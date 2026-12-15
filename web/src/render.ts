@@ -468,6 +468,36 @@ export function drawWait(g: CanvasRenderingContext2D, sx: number, sy: number, t:
   g.globalAlpha = 1; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
 }
 
+// Task 50.1: level 1's gold ghost at (sx, sy) on screen, the runner's size: a faint gold core in a dashed gold ring
+// breathing GHOST_HZ times a second (t: the level clock), so it never reads as the light itself
+const GHOST_HZ = 1;
+export function drawGhost(g: CanvasRenderingContext2D, sx: number, sy: number, t: number) {
+  const k = 0.5 + 0.5 * Math.sin(t * GHOST_HZ * 2 * Math.PI);
+  g.save();
+  g.globalAlpha = 0.35; g.fillStyle = COL.gold;
+  g.beginPath(); g.arc(sx, sy, RUNNER_R, 0, Math.PI * 2); g.fill();
+  g.globalAlpha = 0.7 + 0.3 * k; g.lineWidth = 5; g.strokeStyle = COL.gold; g.setLineDash([10, 8]);
+  g.beginPath(); g.arc(sx, sy, RUNNER_R * (1.3 + 0.2 * k), 0, Math.PI * 2); g.stroke();
+  g.restore();
+}
+// "WAIT" over the ghost at (sx, sy) on screen while it stands where the route waits, pulsing as drawWait's; its box,
+// for the words over the map to keep off
+const ghostWaitY = (sy: number) => sy - RUNNER_R * 1.6 - 18;
+export function ghostWaitBox(g: CanvasRenderingContext2D, sx: number, sy: number): Box {
+  g.font = `800 ${WAIT_FONT}px ${FONT.ui}`;
+  const w = g.measureText('WAIT').width, y = ghostWaitY(sy);
+  return [sx - w / 2 - 4, y - WAIT_FONT, sx + w / 2 + 4, y + 8];
+}
+export function drawGhostWait(g: CanvasRenderingContext2D, sx: number, sy: number, t: number) {
+  const k = 0.5 + 0.5 * Math.sin(t * WAIT_HZ * 2 * Math.PI), y = ghostWaitY(sy);
+  g.globalAlpha = 0.55 + 0.45 * k;
+  g.font = `800 ${WAIT_FONT}px ${FONT.ui}`; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+  g.lineJoin = 'round'; g.lineWidth = 8; g.strokeStyle = 'rgba(3,6,12,0.9)';
+  g.strokeText('WAIT', sx, y);
+  g.fillStyle = COL.gold; g.fillText('WAIT', sx, y);
+  g.globalAlpha = 1;
+}
+
 // the line's ping (Task 39.1): a gold ring at (sx, sy) on screen pulsing out to `size` px, a still inner ring and the
 // word above it, outlined dark to read on any ground; pulse: pings.ts pingPulse at the ping's age. Task 46.3: only
 // outlines, and nothing inside keepOff (the runner's light: x, y, radius on screen), so a ping never hides the runner.
@@ -520,8 +550,8 @@ export function vignette(g: CanvasRenderingContext2D, danger: number, strength =
   g.fillStyle = gr; g.fillRect(0, 0, W, H);
 }
 
-// the goal off the screen: a gold arrow at (x, y) pointing along angle, and its name just inside it where drawLabels
-// found room for it this frame
+// the goal off the screen: an arrow at (x, y) pointing along angle, and its name just inside it where drawLabels
+// found room for it this frame, both in `color` (gold; level 1's marker is white, Task 50.1)
 const ARROW_LEN = 46, ARROW_W = 30, ARROW_LABEL = 30;
 export const arrowBox = (a: EdgeArrow): Box => [a.x - ARROW_LEN / 2 - 6, a.y - ARROW_LEN / 2 - 6, a.x + ARROW_LEN / 2 + 6, a.y + ARROW_LEN / 2 + 6];
 // what the arrow at a and its name (as drawLabels places it) cover on the screen
@@ -530,7 +560,7 @@ export function arrowFootprint(g: CanvasRenderingContext2D, name: string, a: Edg
   const p = placeArrowLabel(name, a.x, a.y, a.angle, ARROW_LEN / 2 + 14, g.measureText(name).width, ARROW_LABEL, [], screen);
   return p ? [arrowBox(a), p.box] : [arrowBox(a)];
 }
-export function drawGoalArrow(g: CanvasRenderingContext2D, { x, y, angle }: EdgeArrow) {
+export function drawGoalArrow(g: CanvasRenderingContext2D, { x, y, angle }: EdgeArrow, color = COL.gold) {
   const ux = Math.cos(angle), uy = Math.sin(angle);
   g.beginPath();
   g.moveTo(x + ux * ARROW_LEN / 2, y + uy * ARROW_LEN / 2);
@@ -539,7 +569,7 @@ export function drawGoalArrow(g: CanvasRenderingContext2D, { x, y, angle }: Edge
   g.lineTo(x - ux * ARROW_LEN / 2 + uy * ARROW_W / 2, y - uy * ARROW_LEN / 2 - ux * ARROW_W / 2);
   g.closePath();
   g.lineJoin = 'round'; g.lineWidth = 6; g.strokeStyle = 'rgba(3,6,12,0.85)'; g.stroke();
-  g.fillStyle = COL.gold; g.fill();
+  g.fillStyle = color; g.fill();
   if (!arrowWord) return;
   g.font = `800 ${ARROW_LABEL}px ${FONT.ui}`;
   g.textAlign = 'left'; g.textBaseline = 'alphabetic';

@@ -454,7 +454,7 @@ test.describe("level 1's intro is one line", () => {
   test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
   test.use({ viewport: { width: 1920, height: 1080 } });
 
-  test('the card says only "Follow the gold trail. Get out unseen."', async ({ page }) => {
+  test('the card says only "Follow the gold ghost. Get out unseen."', async ({ page }) => {
     await page.goto('/');
     await waitState(page, 'attract', 30000);
     const days = Array.from({ length: 8 }, (_, k) => new Date(Date.now() + k * 86400000).toISOString().slice(0, 10));
@@ -463,8 +463,34 @@ test.describe("level 1's intro is one line", () => {
       await page.evaluate(x => (window as any).__fog.playFirst(x), id);
       await page.waitForFunction(x => { const f = (window as any).__fog; return f.state().state === 'intro' && f.run()?.L.id === x; }, id, { timeout: 30000, polling: 100 });
       const lines: string[] = await page.evaluate(() => (window as any).__fog.intro().lines.map((l: { s: string }) => l.s));
-      expect(lines.filter(s => !s.startsWith('BOOTH CODE')), id).toEqual(['Follow the gold trail. Get out unseen.']);
+      expect(lines.filter(s => !s.startsWith('BOOTH CODE')), id).toEqual(['Follow the gold ghost. Get out unseen.']);
     }
+  });
+
+  // Task 50.1: in play the gold ghost is drawn every frame, and no goal marker shows while it is far from the goal
+  test("today's level 1 draws the gold ghost and no goal marker until the ghost nears the goal", async ({ page }) => {
+    test.setTimeout(120000);
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    const id: string = await page.evaluate(() => (window as any).__fog.levels()[0]);
+    await page.evaluate(async id => { const f = (window as any).__fog; f.manual(true); await f.playFirst(id); }, id);
+    await waitState(page, 'intro');
+    const seen = await page.evaluate(() => {
+      const f = (window as any).__fog;
+      f.press('ArrowUp'); f.release('ArrowUp');
+      const out = { frames: 0, noGhost: 0, markerFar: 0 };
+      for (let state = f.tick(1, 30); state === 'intro' || state === 'play'; state = f.tick(1, 30)) {
+        if (state !== 'play') continue;
+        const ghost = f.ghost();
+        out.frames++;
+        if (!ghost) out.noGhost++;
+        else if (!ghost.nearGoal && f.labels().arrow) out.markerFar++;
+      }
+      return out;
+    });
+    expect(seen.frames, `${id}: frames in play`).toBeGreaterThan(0);
+    expect(seen.noGhost, `${id}: frames without the ghost`).toBe(0);
+    expect(seen.markerFar, `${id}: frames with a goal marker while the ghost is far`).toBe(0);
   });
 });
 
@@ -1724,13 +1750,15 @@ for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
       }, days);
       expect(ids.length).toBeGreaterThanOrEqual(3);
       let samples = 0, arrows = 0;
-      for (const id of ids) {
-        await page.evaluate(async id => {
+      for (const [k, id] of ids.entries()) {
+        // Task 50.1: every other level as level 2, which has the gold arrow (level 1 has the gold ghost and no arrow
+        // while the ghost is far from the goal)
+        await page.evaluate(async ([id, second]) => {
           const f = (window as any).__fog;
           f.manual(true);
-          await f.playFirst(id);
+          await f.playFirst(id, second);
           f.tick(0);   // draw the intro's first frame: labels() reads the last drawn one, and the frozen clock drew none
-        }, id);
+        }, [id, k % 2 === 1] as const);
         const frames = await page.evaluate(() => {
           const f = (window as any).__fog, out: any[] = [];
           let playS = 0;
