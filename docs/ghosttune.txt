@@ -1,37 +1,36 @@
-the ghost follower from 50 jittered starts, no rewind; * could be level 1 (3 levels)
+the ghost follower from 50 jittered starts, no rewind; * could be level 1 (24 levels)
 level                                     tier     0.6s/W 0.6s/W-0.4     0.9s/W 0.9s/W-0.4     1.2s/W 1.2s/W-0.4
   2764759-g1-3227-vulcan-home                3        80%        80%        70%        70%        66%        66%
-  2764759-g3-2820-thanatos-pit               1        86%        98%        86%        88%        54%        84%
-  2796171-g2-2345-loki-pit                   1        22%        22%        16%        16%         0%         0%
-  2796178-g1-2659-loki-pit                   2        50%        50%        48%        48%        46%        46%
-  2796178-g3-2941-zven-pit                   3         0%         0%         0%         0%         0%         0%
-  2796184-g2-2240-thanatos-pit               3         8%         8%         8%         6%         8%        24%
-  2796222-g1-3406-vulcan-pit                 2        24%        24%        20%        20%        16%        16%
-  2825034-g2-735-blaber-pit                  2         0%         0%         0%         0%         0%         0%
+* 2764759-g3-2820-thanatos-pit               1        86%        98%        86%        88%        54%        84%
+* 2796171-g2-2345-loki-pit                   1        22%        22%        16%        16%         0%         0%
+* 2796178-g1-2659-loki-pit                   2        50%        50%        48%        48%        46%        46%
+* 2796178-g3-2941-zven-pit                   3         0%         0%         0%         0%         0%         0%
+* 2796184-g2-2240-thanatos-pit               3         8%         8%         8%         6%         8%        24%
+* 2796222-g1-3406-vulcan-pit                 2        24%        24%        20%        20%        16%        16%
+* 2825034-g2-735-blaber-pit                  2         0%         0%         0%         0%         0%         0%
 * 2825044-g4-2404-thanatos-pit               1        16%        24%        24%        24%         0%        26%
   2825047-g1-2150-zven-pit                   2        90%        88%        92%        90%        92%        86%
-  2825047-g2-2618-zven-pit                   3        90%        90%        84%        84%         0%         0%
-  2825047-g3-2113-blaber-pit                 1        68%        68%        66%        66%        50%        50%
-  2825047-g4-2515-blaber-pit                 1        40%        40%        40%        40%        38%        38%
-  2842357-g2-2807-vulcan-home                3        78%        78%        86%        86%         0%         0%
-  2911104-g1-2337-blaber-pit                 2        98%        98%        98%        98%        98%        98%
-  2911104-g1-2350-thanatos-pit               2        48%        48%        54%        54%        52%        52%
+* 2825047-g2-2618-zven-pit                   3        90%        90%        84%        84%         0%         0%
+* 2825047-g3-2113-blaber-pit                 1        68%        68%        66%        66%        50%        50%
+* 2825047-g4-2515-blaber-pit                 1        40%        40%        40%        40%        38%        38%
+* 2842357-g2-2807-vulcan-home                3        78%        78%        86%        86%         0%         0%
+* 2911104-g1-2337-blaber-pit                 2        98%        98%        98%        98%        98%        98%
+* 2911104-g1-2350-thanatos-pit               2        48%        48%        54%        54%        52%        52%
 * 2911104-g2-2325-blaber-pit                 1        14%        14%        10%        10%        14%        14%
-  2953533-g2-2652-thanatos-pit               2         0%         0%         0%         0%         0%         0%
-  2953533-g4-1316-thanatos-pit               2        22%        28%        32%        50%         0%         0%
-  2953533-g4-2904-thanatos-pit               2        80%        76%        76%        70%        74%        80%
+* 2953533-g2-2652-thanatos-pit               2         0%         0%         0%         0%         0%         0%
+* 2953533-g4-1316-thanatos-pit               2        22%        28%        32%        50%         0%         0%
+* 2953533-g4-2904-thanatos-pit               2        80%        76%        76%        70%        74%        80%
   2958257-g2-3326-apa-home                   1        22%        22%        24%        24%        24%        24%
-  2958259-g3-2341-thanatos-pit               2        26%         4%         6%        22%         0%        12%
-  3000374-g2-2331-loki-pit                   2         8%         8%         8%         8%         8%         8%
-  3000374-g2-2539-tactical-home              3        80%        80%        78%        78%        78%        78%
+* 2958259-g3-2341-thanatos-pit               2        26%         4%         6%        22%         0%        12%
+* 3000374-g2-2331-loki-pit                   2         8%         8%         8%         8%         8%         8%
+* 3000374-g2-2539-tactical-home              3        80%        80%        78%        78%        78%        78%
 * 3000378-g2-3235-tactical-pit               1         6%         6%        14%        14%         8%         8%
   3000378-g3-3654-blaber-home                1        70%        70%        64%        64%        70%        70%
-  2825047-g5-2841-loki-pit                   3        32%        32%        34%        34%        36%        36%
-  2796218-g1-3351-thanatos-home              1        80%        80%        74%        74%        74%        74%
+* 2825047-g5-2841-loki-pit                   3        32%        32%        34%        34%        36%        36%
+* 2796218-g1-3351-thanatos-home              1        80%        80%        74%        74%        74%        74%
   2825047-g5-2831-loki-pit                undefined        68%        68%        64%        64%        62%        62%
-lowest over *                                          6%         6%        10%        10%         0%         8%
-* at 80% or more                                        0          0          0          0          0          0
-3rd best over *                                        6%         6%        10%        10%         0%         8%
-best: lead 0.9 s, WAIT 0 s early: lowest 10%, 0 levels at 80%
-fewer than 3 levels reach 80%: level 1 falls back to Task 48's rookie rule, never under the rookies' best 3 (daily.ts firstRule)
-set web/src/ghostTune.ts to GHOST_LEAD_S = 0.9, GHOST_WAIT_EARLY_S = 0
+lowest over *                                          0%         0%         0%         0%         0%         0%
+* at 80% or more                                        6          5          4          4          1          3
+3rd best over *                                       86%        90%        86%        86%        74%        80%
+best: lead 0.6 s, WAIT 0 s early: lowest 0%, 6 levels at 80%
+set web/src/ghostTune.ts to GHOST_LEAD_S = 0.6, GHOST_WAIT_EARLY_S = 0
