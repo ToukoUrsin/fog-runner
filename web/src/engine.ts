@@ -192,7 +192,9 @@ const dot = (u: Vec, v: Vec) => u[0] * v[0] + u[1] * v[1];
 // axis parts instead, out along the open axis; an arrow into a dead end up to 4 cells wide backs out of it the same way
 // and only turns ahead again once out. With no way around, a step ahead that does not lead on is still taken;
 // else, for an arrow up, down, left or right pushed head on into a wall longer than that, a step along the wall toward
-// the side whose walking distance to the goal falls (alongWall(); field: goalField() of the level; none without one);
+// the side whose walking distance to the goal falls (alongWall(); field: goalField() of the level; none without one),
+// or, when it falls on neither side or would turn the light back, toward the end of the block's flat top nearer the
+// goal (flatTop(), Task 41.3: a fan holding an arrow into a long block slides off it instead of freezing);
 // else the axis parts of the turn toward the clearly more open side (a head-on push climbs along the wall by the open
 // side, or stays). One step a frame at most, same speed, never onto a blocked cell.
 export function slide(walk: Walk, x: number, y: number, dx: number, dy: number, was: Vec = NONE, field: Field | null = null): Slid {
@@ -216,7 +218,7 @@ export function slide(walk: Walk, x: number, y: number, dx: number, dy: number, 
   if (w && across) return [across[0], across[1], w.d];
   if (straight) return [straight.p[0], straight.p[1], NONE];
   if (ahead) return [ahead.p[0], ahead.p[1], was];
-  const d = field ? alongWall(walk, field, x, y, h, was) : null;
+  const d = field ? wallSlide(walk, field, x, y, h, was) : null;
   if (d) return [x + d[0] * ST, y + d[1] * ST, d];
   const p = firstOpen(walk, x, y, turnParts(t));
   return p ? [p[0], p[1], was] : [x, y, was];
@@ -232,6 +234,56 @@ function alongWall(walk: Walk, field: Field, x: number, y: number, h: Vec, was: 
   if (Math.min(dl, dr) >= here) return null;
   const d = dr < dl || (dr === dl && dot(r, was) > 0) ? r : l;
   return walk.ok(x + d[0] * ST, y + d[1] * ST) ? d : null;
+}
+// alongWall()'s step, unless it undoes the step across of last frame: then that step across again while it still leads
+// on to a top's end or to floor nearer the goal than here (stillDown(): a slide along a top goes on to its end, or
+// stops where the floor along it is nearest the goal, never back and forth), else flatTop()'s, else alongWall()'s
+function wallSlide(walk: Walk, field: Field, x: number, y: number, h: Vec, was: Vec): Vec | null {
+  const a = alongWall(walk, field, x, y, h, was);
+  if (a && dot(a, was) >= 0) return a;
+  if (dot(was, h) === 0 && (was[0] || was[1]) && stillDown(walk, field, x, y, h, was)) return was;
+  return flatTop(walk, field, x, y, h, was) ?? a;
+}
+function stillDown(walk: Walk, field: Field, x: number, y: number, h: Vec, d: Vec): boolean {
+  return toFlatEnd(walk, field, x, y, h, d) < Infinity || lowestAlong(walk, field, x, y, d) < fieldAt(field, x, y);
+}
+// an arrow up, down, left or right pressed into the flat top of a block: the step across toward the end of the top whose
+// way to the goal is shorter (toFlatEnd()); with no end within reach either way (a top as long as the map's edge), toward
+// the side whose floor along the top gets nearest the goal (lowestAlong()), if it gets nearer than the light's own cell;
+// a tie keeps last frame's side, else left. Null for a diagonal, with neither, or when that step is blocked: a wall
+// whose ends are corners, pushed away from the goal, still stops the light.
+// The end nearer the goal by walking stands for the end nearer the level's route: the route is replayed through
+// slide(), so slide() cannot use it.
+const FLAT_REACH = Math.ceil(50 * WC / ST);    // steps looked along the top each way (50 walk cells)
+const FLAT_DEPTH = 2 * Math.ceil(WC / ST);     // steps of open floor along the arrow that make an end (not a notch)
+function flatTop(walk: Walk, field: Field, x: number, y: number, h: Vec, was: Vec): Vec | null {
+  if (h[0] && h[1]) return null;
+  const l: Vec = [-h[1], h[0]], r: Vec = [h[1], -h[0]];
+  let cl = toFlatEnd(walk, field, x, y, h, l), cr = toFlatEnd(walk, field, x, y, h, r);
+  if (cl === Infinity && cr === Infinity) {
+    cl = lowestAlong(walk, field, x, y, l); cr = lowestAlong(walk, field, x, y, r);
+    if (Math.min(cl, cr) >= fieldAt(field, x, y)) return null;
+  }
+  const d = cr < cl || (cr === cl && dot(r, was) > 0) ? r : l;
+  return walk.ok(x + d[0] * ST, y + d[1] * ST) ? d : null;
+}
+// the way to the goal by the top's end along d: the first point along d (over open floor, at most FLAT_REACH steps)
+// from where the floor goes on FLAT_DEPTH steps along h; the walk there (in walking-distance units) plus the walking
+// distance to the goal from there; Infinity if a wall across comes first or no end is within reach
+function toFlatEnd(walk: Walk, field: Field, x: number, y: number, h: Vec, d: Vec): number {
+  for (let k = 1; k <= FLAT_REACH; k++) {
+    const px = x + d[0] * ST * k, py = y + d[1] * ST * k;
+    if (!walk.ok(px, py)) return Infinity;
+    if (openFloorUpTo(walk, px, py, h, FLAT_DEPTH) === FLAT_DEPTH) return k * ST * ORTHO / WC + fieldAt(field, px, py);
+  }
+  return Infinity;
+}
+// the lowest walking distance to the goal over the open floor along d from (x, y), at most FLAT_REACH steps; Infinity
+// if the first step is blocked
+function lowestAlong(walk: Walk, field: Field, x: number, y: number, d: Vec): number {
+  let low = Infinity;
+  for (let k = 1; k <= FLAT_REACH && walk.ok(x + d[0] * ST * k, y + d[1] * ST * k); k++) low = Math.min(low, fieldAt(field, x + d[0] * ST * k, y + d[1] * ST * k));
+  return low;
 }
 // the first of the unit directions whose step lands on open floor: the direction and where it lands
 function firstStep(walk: Walk, x: number, y: number, tries: Vec[]): Step | null {

@@ -1,8 +1,9 @@
 """The wall rule the bots move by (lib.move) on tiny made-up rooms: a single arrow slides along a 45-degree wall,
 walks around plus shapes and blobs up to 4 cells across, slides out of a concave pocket, a flat or long wall hit head
 on still stops the light without a goal field, and with the level's goal_field (Task 18) a long wall hit head on slides
-toward the goal; the positions match the browser engine exactly (tests/engine.test.ts checks the same numbers and
-cases against web/src/engine.ts)."""
+toward the goal, and one pressed into the long flat top of a block slides toward the top's end nearer the goal (Task
+43.1); the positions match the browser engine exactly (tests/engine.test.ts checks the same numbers and cases against
+web/src/engine.ts)."""
 import math
 import numpy as np
 import pytest
@@ -190,6 +191,23 @@ def test_long_wall_at_equal_ways_keeps_last_frames_side():
 def test_a_flat_wall_pushed_away_from_the_goal_still_stops_the_light():
     t = trail_to(room(lambda i, j: i < 61), (5000, 3000), (1, 0), 200, (2500, 3000))
     assert t[-1] == pytest.approx([6092.5, 3000])
+
+# Task 43.1: a block x 4000..6100 rising from the room's south wall to a flat top at y = 5000, the goal north of it, so
+# the walking distance along the top is lowest straight above the light and neither side of a head-on push falls
+FLAT_TOP = blob(40, 60, 20, 49)
+
+def test_down_into_a_flat_top_slides_to_the_end_nearer_the_goal():
+    t = trail_to(FLAT_TOP, (4700, 5300), (0, -1), 240, (4500, 7000))
+    assert t[30] == pytest.approx([4654, 5001], abs=1e-9)
+    assert t[60] == pytest.approx([4309, 5001], abs=1e-9)                     # west, the nearer end
+    assert t[90] == pytest.approx([3998.5, 4966.5], abs=1e-9)                 # round it, and on down
+    assert t[240] == pytest.approx([3998.5, 3241.5], abs=1e-9)
+
+def test_down_into_the_middle_of_a_flat_top_goes_left_of_the_arrow():
+    t = trail_to(FLAT_TOP, (5050, 5300), (0, -1), 240, (5050, 7000))           # both ends equally far: a tie
+    assert t[60] == pytest.approx([5441, 5001], abs=1e-9)                     # left of Down is east
+    assert t[120] == pytest.approx([6104.631727983645, 4969.868272016355], abs=1e-9)
+    assert t[240] == pytest.approx([6104.631727983645, 3589.868272016355], abs=1e-9)
 
 def test_goal_field_values_match_the_browser_engine():
     lib.set_walk(room())

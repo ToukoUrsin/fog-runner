@@ -26,6 +26,24 @@ describe('walls never hold a fan still on the shipped levels', () => {
   }
 });
 
+// Task 43.1, the judges' case: "Holding ArrowDown into a flat-topped block on level 2 left the runner frozen for about
+// 7 s". Level 2 of 2026-12-14's daily set; holding each arrow for 2 s at every floor point within 300 units of a wall
+// on its map found one flat top where Down froze the light: the block whose top runs along y = 800 south of the goal,
+// x 9300..9600 standing on the lowest walking distance to the goal along it (Down from (9425, 825) moved 23 units).
+const JUDGED = '2796222-g1-3406-vulcan-pit';
+describe('the judges\' flat-topped block on level 2 of 2026-12-14', () => {
+  const file = path.join(DATA, 'levels', JUDGED + '.json');
+  if (!hasData || !fs.existsSync(file)) it.skip(`needs walk.bin and ${JUDGED}.json in web/public/data (pipeline/run_data.sh)`, () => {});
+  else it(`Down held anywhere on its top moves ${STALL_MIN} units in 2 s, unless pressed into a corner`, () => {
+    const data = readData(DATA), field = goalField(data.walk, data.levels.get(JUDGED)!.goal), down: Vec = [0, -1];
+    expect(heldMove(data.walk, field, 9425, 825, down)).toBeGreaterThanOrEqual(STALL_MIN);
+    for (let x = 9025; x < 10000; x += 50) for (let y = 825; y <= 1075; y += 50) {
+      if (!data.walk.ok(x, y) || cornered(data.walk, x, y, down)) continue;
+      expect(heldMove(data.walk, field, x, y, down), `from (${x}, ${y})`).toBeGreaterThanOrEqual(STALL_MIN);
+    }
+  }, 120_000);
+});
+
 // a room of walk cells x, y 2000..8000 (cell i, j = 20..79), cut by `open`
 function room(open: (i: number, j: number) => boolean = () => true): Walk {
   const m = new Uint8Array(NWC * NWC);

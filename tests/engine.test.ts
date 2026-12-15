@@ -271,6 +271,28 @@ describe('a long wall slides toward the goal', () => {
   });
 });
 
+// Task 43.1: an arrow pressed into the long flat top of a block, where the walking distance to the goal falls on neither
+// side, slides toward the top's end nearer the goal instead of freezing (pipeline/tests/test_move.py checks the same
+// rooms and positions through lib.move)
+describe('a flat top slides toward its end nearer the goal', () => {
+  const flatTop = () => room((i, j) => !(i >= 40 && i <= 60 && j <= 49));   // x 4000..6100, from the south wall up to y 5000
+
+  it('Down off centre: west, the nearer end, round it and on down, at the positions lib.move gives', () => {
+    const r = new Run(level([4700, 5300], [4500, 7000], 60), flatTop());
+    hold(r, 0, -1, 30); expect([r.x, r.y]).toEqual([4654, 5001]);
+    hold(r, 0, -1, 30); expect([r.x, r.y]).toEqual([4309, 5001]);
+    hold(r, 0, -1, 30); expect(r.x).toBeCloseTo(3998.5, 9); expect(r.y).toBeCloseTo(4966.5, 9);
+    hold(r, 0, -1, 150); expect(r.x).toBeCloseTo(3998.5, 9); expect(r.y).toBeCloseTo(3241.5, 9);
+  });
+
+  it('Down in the middle, both ends equally far: left of the arrow (east)', () => {
+    const r = new Run(level([5050, 5300], [5050, 7000], 60), flatTop());
+    hold(r, 0, -1, 60); expect([r.x, r.y]).toEqual([5441, 5001]);
+    hold(r, 0, -1, 60); expect(r.x).toBeCloseTo(6104.631727983645, 9); expect(r.y).toBeCloseTo(4969.868272016355, 9);
+    hold(r, 0, -1, 120); expect(r.x).toBeCloseTo(6104.631727983645, 9); expect(r.y).toBeCloseTo(3589.868272016355, 9);
+  });
+});
+
 // Task 21: a diagonal held into a small block slides along it the way a single arrow does, by the axis part that gains
 // more along the diagonal (pipeline/lib.py parts_by_gain is the same rule)
 describe('diagonals slide', () => {

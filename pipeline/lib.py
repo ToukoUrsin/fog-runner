@@ -130,7 +130,8 @@ def slide_one(x, y, h, was, st, F=None):
     with no corner to dodge): a diagonal not going around that heads into a concave corner dodges it (pocket_dodge());
     else the straight step, then the turns and axis parts ahead (leaving out any that undo last frame's step across), each
     only if it leads on while going around; else walk around (around()); else a step ahead that does not lead on; else
-    a step along a long wall toward the goal (along_wall()); else the axis parts of the more open turn; else stay.
+    a step along a long wall toward the goal or a block's flat top's end (wall_slide()); else the axis parts of the more
+    open turn; else stay.
     Returns x, y and the step across."""
     going = was[0] != 0 or was[1] != 0; backing = dot(was, h) < 0
     on = [h] if backing else [h, was]                       # backing out, the floor behind does not count
@@ -156,7 +157,7 @@ def slide_one(x, y, h, was, st, F=None):
         return straight[1][0], straight[1][1], (0.0, 0.0)
     if ahead:
         return ahead[1][0], ahead[1][1], was
-    d = along_wall(x, y, h, was, F, st) if F is not None else None
+    d = wall_slide(x, y, h, was, F, st) if F is not None else None
     if d:
         return x + d[0] * st, y + d[1] * st, d
     p = first_step(x, y, turn_parts(near, open_side), st)
@@ -177,6 +178,65 @@ def along_wall(x, y, h, was, F, st):
         return None
     d = r if dr < dl or (dr == dl and dot(r, was) > 0) else l
     return d if ok(x + d[0] * st, y + d[1] * st) else None
+
+def wall_slide(x, y, h, was, F, st):
+    """engine.ts wallSlide(): along_wall()'s step, unless it undoes last frame's step across: then that step across
+    again while it is open and still leads on to a top's end or to floor nearer the goal than here (still_down()), else
+    flat_top()'s, else along_wall()'s after all."""
+    a = along_wall(x, y, h, was, F, st)
+    if a and dot(a, was) >= 0:
+        return a
+    if dot(was, h) == 0 and (was[0] or was[1]) and still_down(x, y, h, was, F, st):
+        return was
+    return flat_top(x, y, h, was, F, st) or a
+
+def still_down(x, y, h, d, F, st):
+    """engine.ts stillDown(): along d a top's end is within reach, or the floor gets nearer the goal than here."""
+    return to_flat_end(x, y, h, d, F, st) < math.inf or lowest_along(x, y, d, F, st) < field_at(F, x, y)
+
+def flat_top(x, y, h, was, F, st):
+    """engine.ts flatTop() (Task 41.3): an axis heading pressed into a block's flat top steps across toward the end of
+    the top whose way to the goal is shorter (to_flat_end()); with no end within reach either way, toward the side whose
+    floor along the top gets nearest the goal (lowest_along()), if it gets nearer than the light's own cell; a tie keeps
+    last frame's side, else left. None for a diagonal, with neither, or when that step is blocked."""
+    if h[0] and h[1]:
+        return None
+    l = (-h[1], h[0]); r = (h[1], -h[0])
+    cl, cr = to_flat_end(x, y, h, l, F, st), to_flat_end(x, y, h, r, F, st)
+    if cl == math.inf and cr == math.inf:
+        cl, cr = lowest_along(x, y, l, F, st), lowest_along(x, y, r, F, st)
+        if min(cl, cr) >= field_at(F, x, y):
+            return None
+    d = r if cr < cl or (cr == cl and dot(r, was) > 0) else l
+    return d if ok(x + d[0] * st, y + d[1] * st) else None
+
+def flat_reach(st):
+    """Steps looked along a top each way (50 walk cells), as engine.ts FLAT_REACH."""
+    return math.ceil(50 * WC / st)
+
+def to_flat_end(x, y, h, d, F, st):
+    """engine.ts toFlatEnd(): the first point along d (over open floor, within flat_reach()) from where the floor goes on
+    two walk cells' worth of steps along h; the walk there in walking-distance units plus the walking distance to the
+    goal from there; inf if a wall across comes first or no end is within reach."""
+    depth = 2 * math.ceil(WC / st)
+    for k in range(1, flat_reach(st) + 1):
+        px, py = x + d[0] * st * k, y + d[1] * st * k
+        if not ok(px, py):
+            return math.inf
+        if open_floor(px, py, h, st, depth) == depth:
+            return k * st * ORTHO / WC + field_at(F, px, py)
+    return math.inf
+
+def lowest_along(x, y, d, F, st):
+    """engine.ts lowestAlong(): the lowest walking distance to the goal over the open floor along d, within
+    flat_reach(); inf if the first step is blocked."""
+    low = math.inf
+    for k in range(1, flat_reach(st) + 1):
+        px, py = x + d[0] * st * k, y + d[1] * st * k
+        if not ok(px, py):
+            break
+        low = min(low, field_at(F, px, py))
+    return low
 
 def first_step(x, y, tries, st):
     """The first of the unit directions whose step lands on open floor, as (direction, (x, y)); None if none."""
