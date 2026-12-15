@@ -1,6 +1,6 @@
 import { LevelData, Run, Walk, FPS, RC, MAPN, GOALR, downhill, wayPath, danger, alertLevel, closingSights, Closing } from './engine';
 import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, RUNNER_Z, RUNNER_HALO, drawMap, drawWorld, drawBump, drawClose, drawWait, drawPing, drawSlabOverlay, drawGoalArrow, arrowFootprint, arrowBox, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN, drawDotsOver, raisedDots, drawSightMark } from './render';
-import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, tagMin, resultScale, HUD_SMALLEST, MINI_SIZE } from './hud';
+import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, miniScale, tagMin, resultScale, HUD_SMALLEST, MINI_SIZE } from './hud';
 import { Placed, Tag, placeTags } from './labels';
 import { stackLines, stackScale, lineBox } from './card';
 import { Slab, createSlab, PUCK_H } from './slab';
@@ -967,27 +967,28 @@ const SCORE_LINE: Box = [W - 600, 1020, W - 30, 1062];
 let hudK = 1;          // the play HUD's scale, from the canvas's height on screen (fit)
 let hudLegend = true;  // the minimap's legend is drawn (fit)
 let hudMini = true;    // the minimap is drawn (fit)
+let miniK = 1;         // the minimap's scale, at most hudK (fit)
 const goalLift = () => (hudK > 1 ? (H - SCORE_LINE[1]) * hudK + 8 : 0);
 const GOAL_BANNER: Box = [W / 2 - 380, 1014, W / 2 + 380, 1064];   // "Reach the ... unseen" at hudK 1
 function playHud(): Box[] {
-  const parts: { box: Box; at: [number, number]; lift?: number }[] = [
+  const parts: { box: Box; at: [number, number]; lift?: number; k?: number }[] = [
     { box: LEVEL_PANEL, at: [0, 0] },
     { box: [W - 330, 26, W - 28, 184], at: [W, 0] },
     { box: GOAL_BANNER, at: [W / 2, H], lift: goalLift() },
     { box: SCORE_LINE, at: [W, H] },
   ];
-  if (hudMini) parts.push({ box: minimapBox(MINI.x, MINI.y, MINI.size, hudLegend), at: [0, H] });
-  return parts.map(p => hudBox(p.box, p.at, p.lift));
+  if (hudMini) parts.push({ box: minimapBox(MINI.x, MINI.y, MINI.size, hudLegend), at: [0, H], k: miniK });
+  return parts.map(p => hudBox(p.box, p.at, p.lift, p.k));
 }
-// a HUD part's box as drawn: scaled by hudK toward its anchor, lifted `lift` canvas units
-function hudBox(box: Box, [ax, ay]: [number, number], lift = 0): Box {
-  const [x0, y0, x1, y1] = scaleBox(box, ax, ay, hudK);
+// a HUD part's box as drawn: scaled by k (hudK unless given) toward its anchor, lifted `lift` canvas units
+function hudBox(box: Box, [ax, ay]: [number, number], lift = 0, k = hudK): Box {
+  const [x0, y0, x1, y1] = scaleBox(box, ax, ay, k);
   return [x0, y0 - lift, x1, y1 - lift];
 }
 const bannerBox = () => hudBox(GOAL_BANNER, [W / 2, H], goalLift());
-// draw one HUD part scaled by hudK toward its corner or edge (ax, ay), lifted `lift` canvas units
-function hudAt(ax: number, ay: number, drawPart: () => void, lift = 0) {
-  g.save(); g.translate(ax, ay - lift); g.scale(hudK, hudK); g.translate(-ax, -ay);
+// draw one HUD part scaled by k (hudK unless given) toward its corner or edge (ax, ay), lifted `lift` canvas units
+function hudAt(ax: number, ay: number, drawPart: () => void, lift = 0, k = hudK) {
+  g.save(); g.translate(ax, ay - lift); g.scale(k, k); g.translate(-ax, -ay);
   drawPart();
   g.restore();
 }
@@ -1020,7 +1021,7 @@ function drawPlay() {
   hudAt(W, 0, () => hudTime(L.dur - r.t, L.dur));
   hudAt(W / 2, H, () => text(g, `Reach the ${goalLabel(L)} unseen`, W / 2, 1052, 34, COL.goal, 800, 'center'), goalLift());
   hudAt(W, H, () => text(g, `LEVEL ${session!.i + 1}/${LEVELS_PER_RUN}   SCORE ${total()}`, W - 40, 1052, 26, COL.dim, 700, 'right', FONT.mono));
-  if (hudMini) hudAt(0, H, () => minimap(g, r, t, r.x, r.y, MINI.x, MINI.y, MINI.size, hudLegend, miniWay(r)));
+  if (hudMini) hudAt(0, H, () => minimap(g, r, t, r.x, r.y, MINI.x, MINI.y, MINI.size, hudLegend, miniWay(r)), 0, miniK);
   drawDotsOver(g, hud);
   if (finger) drawStick(stickView(finger));
 }
@@ -1328,7 +1329,8 @@ function fit() {
   hudK = hudScale(H * sc);
   resultK = resultScale(H * sc, SMALL_SIZE);
   hudLegend = legendShown(H * sc);
-  hudMini = minimapShown(H * sc, MINI.size, hudK);
+  miniK = miniScale(H * sc, MINI.size, hudK);
+  hudMini = minimapShown(H * sc, MINI.size, miniK);
   setEdgeMargin(edgeMargin(W * sc, W));
   setTagMin(tagMin(H * sc, TAG_MIN));
 }
@@ -1435,7 +1437,7 @@ if (TEST) {
     // the play HUD's smallest text in CSS px, and the minimap's size in CSS px (0 when hidden)
     hudSizes: () => {
       const css = cv.getBoundingClientRect().height / H;
-      return { text: HUD_SMALLEST * hudK * css, minimap: hudMini ? MINI.size * hudK * css : 0, legend: hudMini && hudLegend };
+      return { text: HUD_SMALLEST * hudK * css, minimap: hudMini ? MINI.size * miniK * css : 0, legend: hudMini && hudLegend };
     },
     // start the service worker as the public build does after loading (the other tests run without it)
     offline: () => keepForOffline(),

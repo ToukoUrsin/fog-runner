@@ -1541,7 +1541,9 @@ test.describe('phone landscape', () => {
     expect(errors).toEqual([]);
   });
 
-  test('no HUD text under 12 CSS px; the minimap has no legend and is at least 110 CSS px', async ({ page }) => {
+  // Task 43.4: grown with the HUD the minimap covered the left quarter of the play field (an enemy's dome sat under
+  // it); it is now no larger than 110 CSS px needs, under a fifth of the canvas's width
+  test('no HUD text under 12 CSS px; the minimap has no legend, is at least 110 CSS px and under a fifth of the width', async ({ page }) => {
     await page.goto('/');
     await waitState(page, 'attract', 30000);
     expect((await st(page)).words, 'the attract screen says TAP TO PLAY').toBe('touch');
@@ -1549,6 +1551,10 @@ test.describe('phone landscape', () => {
     expect(sizes.text).toBeGreaterThanOrEqual(12 - 0.01);
     expect(sizes.legend).toBe(false);
     expect(sizes.minimap === 0 || sizes.minimap >= 110 - 0.5, `minimap ${sizes.minimap} CSS px`).toBe(true);
+    const cssW = (await page.locator('#c').boundingBox())!.width;
+    expect(sizes.minimap, `minimap ${sizes.minimap} CSS px on a canvas ${cssW} CSS px wide`).toBeLessThan(cssW / 5);
+    const { hud } = await page.evaluate(() => (window as any).__fog.labels());
+    expect(hud[hud.length - 1][2], 'the minimap box as drawn ends before a fifth of the canvas').toBeLessThan(1920 / 5);
   });
 });
 

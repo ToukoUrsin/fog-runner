@@ -33,6 +33,13 @@ export function tagMin(cssH: number, atFull: number) {
 export function legendShown(cssH: number) { return cssH >= SHORT_CSS_H; }
 // the minimap (size canvas units across at full size, scaled by k) is drawn only when it is at least MINI_MIN_CSS
 export function minimapShown(cssH: number, size: number, k: number) { return size * k * cssH / CANVAS_H >= MINI_MIN_CSS - 0.5; }
+// the minimap's scale (size canvas units across at full size; hudK: the HUD's scale). Task 43.4: grown with the HUD
+// on a phone held sideways it covered the left quarter of the play field, so on a short screen (no legend, no text in
+// it) it is only as large as MINI_MIN_CSS needs, never smaller than at full size nor larger than the HUD
+export function miniScale(cssH: number, size: number, hudK: number) {
+  if (legendShown(cssH)) return hudK;
+  return Math.min(hudK, Math.max(1, MINI_MIN_CSS * CANVAS_H / (cssH * size)));
+}
 // a box scaled by k toward its anchor (the screen corner or edge it sits on)
 export function scaleBox(b: Box, ax: number, ay: number, k: number): Box {
   return [ax + (b[0] - ax) * k, ay + (b[1] - ay) * k, ax + (b[2] - ax) * k, ay + (b[3] - ay) * k];
