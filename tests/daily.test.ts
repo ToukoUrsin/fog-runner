@@ -159,7 +159,7 @@ describe('the first level has a fair start', () => {
   const dates = days('2026-12-11', 60);
 
   it('calls a start fair only at both limits or beyond', () => {
-    expect(levels.filter(isFairStart).map(l => l.id)).toEqual(['fair-a', 'fair-b', 'fair-c', 'fair-pro']);
+    expect(levels.filter(l => isFairStart(l)).map(l => l.id)).toEqual(['fair-a', 'fair-b', 'fair-c', 'fair-pro']);
   });
 
   it('draws level 1 only from the fair rookie levels, every one of them, never the same two days running', () => {
