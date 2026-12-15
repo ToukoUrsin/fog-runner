@@ -2,11 +2,12 @@
 // casual = greedy with heading noise and a reaction delay, sharp = greedy without either, random = a goal-biased walk.
 // The same costs, decision rate and noise as the pipeline; the engine moves the light and decides catches, so a run here
 // is a run at the booth. Differences: one bot from the exact start (the pipeline starts many, jittered by up to 150
-// units), and this file's own random numbers. Also the arrow follower (Task 41.1), a fan who only follows the gold arrow.
+// units), and this file's own random numbers. Also the arrow follower (Task 41.1), a fan who only follows the gold arrow,
+// and the ghost follower (Task 50), a fan who only follows level 1's gold ghost.
 // Node type stripping imports this file: types only, no TypeScript-only syntax.
 import { Run, SPEED, FPS, RC, RT } from '../web/src/engine.ts';
 import type { LevelData, Walk } from '../web/src/engine.ts';
-import { guide } from '../web/src/route.ts';
+import { guide, ghostAt, WAIT_NEAR } from '../web/src/route.ts';
 import type { Route, Guide } from '../web/src/route.ts';
 import { ARROW_RATE_MIN } from '../web/src/daily.ts';
 export { ARROW_RATE_MIN };
@@ -82,10 +83,7 @@ function nearestArrow(to: Vec, x: number, y: number): Vec {
 }
 // the arrow follower on L from `start` (the level's own when not given) until it is reached, caught or out of time
 export function playByArrow(L: LevelData, walk: Walk, route: Route, start: Vec = L.start): Run {
-  const run = new Run({ ...L, start }, walk);
-  const steer = arrowSteer(route);
-  while (!run.outcome) { const [dx, dy] = steer(run); run.step(dx, dy); }
-  return run;
+  return playBy(L, walk, arrowSteer(route), start);
 }
 // up to n floor points within JITTER of the level start, uniform over the disc, that no one sees at the first moment
 // (pipeline/lib.py starts())
@@ -104,9 +102,36 @@ export function startsNear(L: LevelData, walk: Walk, rand: () => number, n: numb
 // no start to play from (level 1 needs daily.ts ARROW_RATE_MIN)
 export const ARROW_STARTS = 50, ARROW_SEED = 41;
 export function arrowRate(L: LevelData, walk: Walk, route: Route, seed = ARROW_SEED): number | null {
+  return rateFrom(L, walk, seed, s => playBy(L, walk, arrowSteer(route), s));
+}
+function rateFrom(L: LevelData, walk: Walk, seed: number, play: (start: Vec) => Run): number | null {
   const starts = startsNear(L, walk, random(seed), ARROW_STARTS);
   if (!starts.length) return null;
-  return starts.filter(s => playByArrow(L, walk, route, s).outcome?.kind === 'reached').length / starts.length;
+  return starts.filter(s => play(s).outcome?.kind === 'reached').length / starts.length;
+}
+function playBy(L: LevelData, walk: Walk, steer: (run: Run) => Vec, start: Vec): Run {
+  const run = new Run({ ...L, start }, walk);
+  while (!run.outcome) { const [dx, dy] = steer(run); run.step(dx, dy); }
+  return run;
+}
+
+// Task 50: a fan who only follows level 1's gold ghost (route.ts ghostAt): every DECIDE frames, of the 8 arrows the
+// one nearest the way to the ghost where it was GHOST_REACT_S ago (a person's reaction), held until the next decision;
+// no arrow within WAIT_NEAR of it (they stand on it, as they do while it shows WAIT). Without the rewind (Task 50.2)
+// at least GHOST_RATE_MIN of the jittered starts must get out of every level in level 1's pool.
+export const GHOST_REACT_S = 0.3, GHOST_RATE_MIN = 0.8;
+export function ghostSteer(route: Route): (run: Run) => Vec {
+  let h: Vec = [0, 0];
+  return run => {
+    if (run.frame % DECIDE === 0) h = towardGhost(ghostAt(route, run.frame - Math.round(GHOST_REACT_S * FPS)), run.x, run.y);
+    return h;
+  };
+}
+function towardGhost(ghost: Vec, x: number, y: number): Vec {
+  return Math.hypot(ghost[0] - x, ghost[1] - y) <= WAIT_NEAR ? [0, 0] : nearestArrow(ghost, x, y);
+}
+export function ghostRate(L: LevelData, walk: Walk, route: Route, seed = ARROW_SEED): number | null {
+  return rateFrom(L, walk, seed, s => playBy(L, walk, ghostSteer(route), s));
 }
 
 function decide(kind: BotKind, run: Run, f: number, h: Vec, rand: () => number): Vec {

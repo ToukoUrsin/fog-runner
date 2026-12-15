@@ -1,13 +1,15 @@
 // Task 41.1: the gold arrow follows the route that exists (route.ts guideTarget, routeAhead), and a fan who only
 // follows it (scripts/bots.ts arrowRate) gets out of level 1 from at least ARROW_RATE_MIN of ARROW_STARTS jittered starts.
 // Task 42.1: the guide keeps the route's time (route.ts guide, routeNext) and shows WAIT where the route waits.
+// Task 50.1: level 1's gold ghost walks the route GHOST_LEAD_S ahead of its time and waits where it waits; a fan who
+// only follows it (scripts/bots.ts ghostRate) gets out of level 1 from at least GHOST_RATE_MIN of the starts.
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Walk, LevelData, SPEED, FPS } from '../web/src/engine';
-import { Route, replayRoute, routeAhead, guideTarget, guide, routeAt, routeNext, GUIDE_AHEAD_S, GUIDE_GOAL, GUIDE_FAR, WAIT_NEAR, TRAIL_S } from '../web/src/route';
+import { Route, replayRoute, routeAhead, guideTarget, guide, routeAt, routeNext, ghostAt, ghostWaits, ghostNearGoal, GUIDE_AHEAD_S, GUIDE_GOAL, GUIDE_FAR, WAIT_NEAR, TRAIL_S, GHOST_LEAD_S, GHOST_GOAL } from '../web/src/route';
 import { firstPool, DailyEntry } from '../web/src/daily';
-import { arrowRate, ARROW_RATE_MIN } from '../scripts/bots';
+import { arrowRate, ghostRate, ARROW_RATE_MIN, GHOST_RATE_MIN } from '../scripts/bots';
 
 // a hand-made route: east along y = 0 in steps of 10, then north along x = 1000, then a wait at its end
 const STEP = 10;
@@ -112,10 +114,36 @@ describe('routeNext (the level-1 trail, Task 42.1)', () => {
   });
 });
 
+describe('the gold ghost (Task 50.1)', () => {
+  const LEAD = Math.round(GHOST_LEAD_S * FPS);
+  it('walks the route GHOST_LEAD_S ahead of the level clock, wherever the light is', () => {
+    expect(GHOST_LEAD_S).toBe(0.6);
+    expect(ghostAt(TIMED, 0)).toEqual(routeAt(TIMED, LEAD));
+    expect(ghostAt(TIMED, FPS)).toEqual(routeAt(TIMED, FPS + LEAD));
+  });
+  it('stands where the route waits and shows WAIT there, until the route moves on', () => {
+    const f = 2.5 * FPS - LEAD;
+    expect(ghostAt(TIMED, f)).toEqual(WAIT_AT);
+    expect(ghostWaits(TIMED, f)).toBe(true);
+    expect(ghostWaits(TIMED, 4 * FPS + 1 - LEAD)).toBe(false);
+  });
+  it('does not show WAIT while it walks, nor once it has arrived', () => {
+    expect(ghostWaits(TIMED, 0)).toBe(false);
+    expect(ghostAt(TIMED, 1e6)).toEqual(TIMED.pts.at(-1));
+    expect(ghostWaits(TIMED, 1e6)).toBe(false);
+  });
+  it('lets the goal marker show only while the ghost is within GHOST_GOAL of the goal', () => {
+    expect(GHOST_GOAL).toBe(600);
+    const [x, y] = ghostAt(TIMED, 0);
+    expect(ghostNearGoal(TIMED, [x, y + GHOST_GOAL - 1], 0)).toBe(true);
+    expect(ghostNearGoal(TIMED, [x, y + GHOST_GOAL + 1], 0)).toBe(false);
+  });
+});
+
 const DATA = path.join(__dirname, '..', 'web', 'public', 'data');
 const hasData = fs.existsSync(path.join(DATA, 'index.json')) && fs.existsSync(path.join(DATA, 'walk.bin'));
 
-describe("the arrow follower gets out of level 1's pool", () => {
+describe("the arrow and ghost followers get out of level 1's pool", () => {
   if (!hasData) it.skip('needs the GRID-derived level data in web/public/data (pipeline/run_data.sh)', () => {});
   const index = hasData ? JSON.parse(fs.readFileSync(path.join(DATA, 'index.json'), 'utf8')) : null;
   const ids: string[] = index ? firstPool(index.levels as DailyEntry[]).map(l => l.id) : [];
@@ -126,6 +154,10 @@ describe("the arrow follower gets out of level 1's pool", () => {
       const route = replayRoute(L, walk!);
       expect(route, 'the level ships with a route that reaches the goal').not.toBeNull();
       expect(arrowRate(L, walk!, route!)).toBeGreaterThanOrEqual(ARROW_RATE_MIN);
+    }, 300_000);
+    it(`${id}: the ghost follower gets out from at least ${GHOST_RATE_MIN * 100}% of jittered starts, without the rewind`, () => {
+      const L: LevelData = JSON.parse(fs.readFileSync(path.join(DATA, 'levels', id + '.json'), 'utf8'));
+      expect(ghostRate(L, walk!, replayRoute(L, walk!)!)).toBeGreaterThanOrEqual(GHOST_RATE_MIN);
     }, 300_000);
   }
 });

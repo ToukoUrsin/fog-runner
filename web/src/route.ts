@@ -80,6 +80,28 @@ export function routeWaits(route: Route): boolean {
   const stands = route.pts.map((_, f) => standsAt(route, f));
   return stands.slice(0, stands.lastIndexOf(false)).includes(true);
 }
+// Task 50.1: level 1's gold ghost walks the route in its own time, GHOST_LEAD_S ahead of where the route is at the
+// level clock's frame f, whatever the light does; it stands where the route stands and shows WAIT while the route
+// waits there and moves on later (not once it has arrived). The goal's off-screen marker shows only while the ghost is
+// within GHOST_GOAL of the goal.
+export const GHOST_LEAD_S = 0.6;
+export const GHOST_GOAL = 600;
+const ghostFrame = (f: number) => f + Math.round(GHOST_LEAD_S * FPS);
+export function ghostAt(route: Route, f: number): Pt {
+  return routeAt(route, ghostFrame(f));
+}
+export function ghostWaits(route: Route, f: number): boolean {
+  const at = frameIndex(route, ghostFrame(f));
+  return standsAt(route, at) && movesAfter(route, at);
+}
+function movesAfter(route: Route, f: number): boolean {
+  for (let i = f + 1; i < route.pts.length - 1; i++) if (!standsAt(route, i)) return true;
+  return false;
+}
+export function ghostNearGoal(route: Route, goal: Pt, f: number): boolean {
+  const [x, y] = ghostAt(route, f);
+  return Math.hypot(goal[0] - x, goal[1] - y) <= GHOST_GOAL;
+}
 // the route for the next `s` seconds from frame f, from the light while it keeps the route's time, else Task 41's
 // walking distance on from the route point nearest the light
 export function routeNext(route: Route, x: number, y: number, f: number, s: number): Pt[] {
