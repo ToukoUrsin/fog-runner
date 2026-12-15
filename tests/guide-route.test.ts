@@ -275,13 +275,14 @@ describe('the ghost follower walks to the ghost and on along the route (Task 53.
     }
     return out;
   }
-  // on the straight it stays its reaction behind; cutting the corner, the route point nearest it is on the east leg a
-  // little longer than its own walk (under 0.1 s more), so the ghost never has to wait for it (GHOST_BEHIND_S)
+  // on the straight it stays its reaction behind, the ghost seen 0.6 s of route (207 units) ahead of it; cutting the
+  // corner, the route point nearest it stays on the east leg a little longer than its own walk (about 0.09 s more),
+  // so it stays within GHOST_BACK_S and the ghost never has to wait for it (GHOST_BEHIND_S)
   it(`${GHOST_REACT_S} s late, keeps the route's time where nothing stops it, and never stands while the ghost walks`, () => {
     const run = follow(BENT, 0, BENT.pts.length, [0, 0]);
     const walking = run.slice(REACT, BENT.pts.length - LEAD - REACT);
     expect(walking.filter(s => s.held[0] === 0 && s.held[1] === 0).map(s => s.frame)).toEqual([]);
-    for (const s of run.slice(REACT)) expect(fanLag(BENT, s.x, s.y, s.frame), `frame ${s.frame}`).toBeLessThanOrEqual(GHOST_REACT_S + 0.15);
+    for (const s of run.slice(REACT)) expect(fanLag(BENT, s.x, s.y, s.frame), `frame ${s.frame}`).toBeLessThanOrEqual(GHOST_BACK_S);
     expect(fanLag(BENT, run[2 * FPS - REACT].x, run[2 * FPS - REACT].y, 2 * FPS - REACT)).toBeCloseTo(GHOST_REACT_S, 6);
   });
   it('left 2 s behind, walks on along the route to the ghost that says THIS WAY, without stopping', () => {
