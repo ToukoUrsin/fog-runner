@@ -74,6 +74,10 @@ function standsAt(route: Route, f: number): boolean {
   const [ax, ay] = routeAt(route, f), [bx, by] = routeAt(route, f + 1);
   return ax === bx && ay === by;
 }
+// the route stands still on some frame before its end (it waits for a sight to pass)
+export function routeWaits(route: Route): boolean {
+  return route.pts.some((_, f) => f < route.pts.length - 1 && standsAt(route, f));
+}
 // the route for the next `s` seconds from frame f, from the light while it keeps the route's time, else Task 41's
 // walking distance on from the route point nearest the light
 export function routeNext(route: Route, x: number, y: number, f: number, s: number): Pt[] {

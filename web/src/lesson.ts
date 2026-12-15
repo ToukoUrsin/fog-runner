@@ -1,8 +1,8 @@
 // One line on the result screen that teaches the skill the game is about, map awareness: what caught you and where
 // the route went instead, or how close the closest call came. Computed from the level data with real names and
 // game clocks. Pure (no DOM).
-import { LevelData, Run, Outcome, FPS, RC, RT, MAPN } from './engine';
-import { Route } from './route';
+import { LevelData, Run, Outcome, FPS, RC, RT, MAPN, danger } from './engine';
+import { Route, routeWaits } from './route';
 
 type Caught = Extract<Outcome, { kind: 'caught' }>;
 interface Call { margin: number; who: string; t: number }
@@ -27,6 +27,14 @@ export function taskLine(L: LevelData, goal: string): string {
 }
 export function madeItLine(L: LevelData): string {
   return fanDeath(L) ? `You got ${L.fan} out.` : 'YOU MADE IT';
+}
+// Task 43.5: why a level that opens with an enemy's sight over the goal is still winnable, for the intro card: "Quid
+// sees the goal now. He moves off in a few seconds. Wait for the gold arrow." (the trail on level 1, trail true); only
+// when the route (route.ts) waits for a sight to pass, '' otherwise. A tower never moves off, so only players count.
+export function waitLine(L: LevelData, route: Route | null, trail: boolean): string {
+  if (!route || !routeWaits(route)) return '';
+  const on = danger(L, 0, L.goal[0], L.goal[1]).find(th => th.kind === 'enemy' && th.gap < 0);
+  return on ? `${on.name} sees the goal now. He moves off in a few seconds. Wait for the ${trail ? 'trail' : 'gold arrow'}.` : '';
 }
 
 // Who the featured level's player is, for a fan who does not know him, from the level file: at most WHO_WORDS words,

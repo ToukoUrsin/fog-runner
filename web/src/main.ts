@@ -15,7 +15,7 @@ import { Bump, nextBump } from './bump';
 import { Route, replayRoute, guide, Guide, routeNext, TRAIL_S } from './route';
 import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, mergeSigned, rankOf } from './scores';
 import { cacheForOffline } from './offline';
-import { lessonIn, countWords, reallyLine, clockAt, whoLine, taskLine, madeItLine } from './lesson';
+import { lessonIn, countWords, reallyLine, clockAt, whoLine, taskLine, madeItLine, waitLine } from './lesson';
 import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
 import { introCam, frameAll, introPoints, followCam, blendCam, playSpan, edgeArrow, arrowRunBox, clearOfSight, Circle, vignetteStrength, warningsOn, introLayout, ontoMap, IntroLayout, TOP_LAYOUT, BAND_FADE, cardAlpha, sightMark, SightMark, sightTarget, widenFor } from './guide';
 import { INTRO_S, INTRO_DEAF_S, WALK_OFF_S, INITIALS_DEAF_S, RESULT_DEAF_S, RESULT_WAIT_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
@@ -930,11 +930,13 @@ function introLines(): { s: string; size: number; color: string; weight: number;
   const tier = ['', 'ROOKIE', 'PRO', 'THE REAL MOMENT'][Math.min(3, session!.i + 1)];
   const task = taskLine(L, goalLabel(L));
   const who = introWho();
+  const wait = waitLine(L, playRoute, trailShown());
   const lines = [
     { s: `LEVEL ${session!.i + 1} / ${LEVELS_PER_RUN} · ${tier}`, size: 36, color: COL.goal, weight: 800 },
     { s: `${L.teams} · Game ${L.game} · ${L.date}`, size: 44, color: COL.text, weight: 800 },
     { s: task, size: 40, color: COL.text, weight: 600 },
     ...(trailShown() ? [{ s: 'Follow the gold trail.', size: 36, color: COL.gold, weight: 800 }] : []),
+    ...(wait ? [{ s: wait, size: 34, color: COL.gold, weight: 700 }] : []),
     ...(who ? [{ s: who, size: 34, color: COL.gold, weight: 600 }] : []),
     ...(L.event ? [{ s: L.event.replace(' - ', ' · '), size: 26, color: COL.dim, weight: 600 }] : []),
     ...(gameCode ? [{ s: `BOOTH CODE ${gameCode}`, size: 26, color: COL.dim, weight: 700 }] : []),

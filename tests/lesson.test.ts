@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { Run, Walk, LevelData, PlayerData, EventData, Outcome, NWC, MAPN, FPS } from '../web/src/engine';
 import { Route, replayRoute } from '../web/src/route';
-import { lesson, lessonIn, countWords, reallyLine, place, compass, clockAt, whoLine, taskLine, madeItLine, nearestFrame, WHO_WORDS, PASS_NEAR } from '../web/src/lesson';
+import { lesson, lessonIn, countWords, reallyLine, place, compass, clockAt, whoLine, taskLine, madeItLine, waitLine, nearestFrame, WHO_WORDS, PASS_NEAR } from '../web/src/lesson';
 import { playLevel, random } from '../scripts/bots';
 
 // walk cells x, y 2000..8000
@@ -79,6 +79,32 @@ describe('lesson after a catch', () => {
     const s = lesson(r, route(Array.from({ length: 60 }, () => [3640, 4900] as [number, number]), 2));
     expect(s).toBe("The route passed this spot at 28:40, 2 s before Quid's sight reached it.");
     expect(words(s, ['Quid'])).toBeLessThanOrEqual(12);
+  });
+});
+
+// Task 43.5: level 3 opened with Quid on the goal ring and the card did not say why it was still winnable
+describe('the intro line for a goal under a sight at the start', () => {
+  const still = (n: number) => Array.from({ length: n }, () => [3000, 5000] as [number, number]);
+  const walks = Array.from({ length: 60 }, (_, k) => [3000 + 35 * k, 5000] as [number, number]);
+  const waits = route([...still(90), ...walks], 5);
+  const moves = route(walks, 2);
+  const onGoal = level([enemy('Quid', 5200, 5400)]);
+
+  it('says who sees the goal and to wait, when the route waits', () => {
+    expect(waitLine(onGoal, waits, false)).toBe('Quid sees the goal now. He moves off in a few seconds. Wait for the gold arrow.');
+    expect(waitLine(onGoal, waits, true)).toBe('Quid sees the goal now. He moves off in a few seconds. Wait for the trail.');
+  });
+  it('says nothing when the route does not wait, there is no route, or no sight covers the goal', () => {
+    expect(waitLine(onGoal, moves, false)).toBe('');
+    expect(waitLine(onGoal, null, false)).toBe('');
+    expect(waitLine(level([enemy('Quid', 5000, 7000)]), waits, false)).toBe('');
+  });
+  it('a route that only stands at its end does not count as waiting', () => {
+    expect(waitLine(onGoal, route([...walks, ...walks.slice(-1)], 2), false)).toBe('');
+  });
+  it('a dead enemy over the goal does not count', () => {
+    const dead: PlayerData = { ...enemy('Quid', 5200, 5400), alive: [[0, false]] };
+    expect(waitLine(level([dead]), waits, false)).toBe('');
   });
 });
 
