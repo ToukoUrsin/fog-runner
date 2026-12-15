@@ -11,6 +11,9 @@ const DAYS = 8;
 const WARN_S = 1;
 const STEP = 3;   // engine frames (at 30 fps) between the checks, none drawn
 const SLACK = STEP / 30 + 1e-6;
+// the result takes a press only after 0.8 s with none (session.ts RESULT_DEAF_S, Task 46.3): an A every step would
+// keep it open for ever, so the result gets its A once it has been quiet this long, as a fan reading it would
+const RESULT_QUIET_S = 1;
 
 type Sample = { t: number; shown: string[] };
 type Played = { id: string; samples: Sample[]; outcome: { kind: string; t: number; by?: string } | null };
@@ -20,12 +23,12 @@ async function waitState(page: Page, s: string, ms = 60000) {
 }
 const dayAfter = (k: number) => new Date(Date.now() + k * 86400000).toISOString().slice(0, 10);
 
-// one session of the day's levels, the bot steering; the A press moves past every intro and result. After each step
-// of play: the run's time and the sights that would be on the screen or marked on its edge
+// one session of the day's levels, the bot steering; the A press moves past every intro and result (once quiet). After
+// each step of play: the run's time and the sights that would be on the screen or marked on its edge
 async function playSession(page: Page, day: string): Promise<Played[]> {
   await page.evaluate(d => (window as any).__fog.playDay(d), day);
   await waitState(page, 'intro');
-  return page.evaluate(({ step }) => {
+  return page.evaluate(({ step, quiet }) => {
     const f = (window as any).__fog;
     f.manual(true);
     const played: Played[] = [];
@@ -33,6 +36,7 @@ async function playSession(page: Page, day: string): Promise<Played[]> {
     for (let n = 0; n < 100000; n++) {
       const s = f.state().state;
       if (s !== 'intro' && s !== 'play' && s !== 'result') break;
+      if (s === 'result') { if (f.state().stateT > quiet) f.padA(); f.step(step, 30); continue; }
       if (s !== 'play') { f.padA(); f.step(step, 30); continue; }
       if (!cur) cur = { id: f.run().L.id, samples: [], outcome: null };
       f.step(step, 30);
@@ -46,7 +50,7 @@ async function playSession(page: Page, day: string): Promise<Played[]> {
       }
     }
     return played;
-  }, { step: STEP });
+  }, { step: STEP, quiet: RESULT_QUIET_S });
 }
 
 for (const [width, height] of [[1920, 1080], [844, 390]]) {
