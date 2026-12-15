@@ -18,3 +18,10 @@ export function boothCodeFrom(typed: string | null | undefined): string | null {
   const code = (typed ?? '').trim().toUpperCase();
   return isBoothCode(code) ? code : null;
 }
+
+// what a phone's typed code is (Task 43.3): 'none' when nothing was typed (the phone is asked for the letters again,
+// not told a code is wrong), 'stale' when it is no code, 'ok' when it is one (the server may still not have it)
+export function typedCodeState(typed: string | null | undefined): 'ok' | 'none' | 'stale' {
+  if (!(typed ?? '').trim()) return 'none';
+  return boothCodeFrom(typed) ? 'ok' : 'stale';
+}

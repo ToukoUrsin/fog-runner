@@ -225,6 +225,14 @@ test.describe('the line calls a real chase', () => {
       await phone.locator('#join').tap();
       await expect(phone.locator('#note')).toHaveText(/not on the big screen/, { timeout: 5000 });
       await expect(phone.locator('#code')).toBeVisible();
+      // Task 43.3: nothing typed (in the box, or in the address) is asked for the four letters, not told it is wrong
+      await phone.locator('#code-in').fill('');
+      await phone.locator('#join').tap();
+      await expect(phone.locator('#note')).toHaveText('');
+      await expect(phone.locator('#line')).toHaveText(/four letters under the QR code on the big screen/);
+      await phone.goto('/call?b=');
+      await expect(phone.locator('#head')).toHaveText('BOOTH CODE');
+      await expect(phone.locator('#note')).toHaveText('');
       await phone.locator('#code-in').fill('wxyz');
       await phone.locator('#join').tap();
       await expect(phone.locator('#head')).toHaveText('NEXT CHASE', { timeout: 5000 });

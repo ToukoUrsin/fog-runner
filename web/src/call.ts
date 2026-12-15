@@ -11,7 +11,7 @@
 import type { LevelData } from './engine';
 import { taskLine } from './lesson';
 import { type Call, type PhoneState, type PhoneView, type Split, PHONE_ID, newPhoneId, phoneScreen } from './calls';
-import { boothCodeFrom } from './pairing';
+import { boothCodeFrom, typedCodeState } from './pairing';
 import { isLiveRun, type LiveRun } from './live';
 import { LIVE_MAP, drawLiveMap, fromLiveMap, loadLiveMap } from './livemap';
 import { MAX_PINGS, PING_EVERY_MS, asPingView, keepPings, pingNote, type HeldPing, type PingView } from './pings';
@@ -21,8 +21,9 @@ const PHONE_KEY = 'fog-runner-phone';
 const LEVEL_ID = /^[\w-]{1,80}$/;
 
 const phone = phoneId();
-let booth = boothCodeFrom(new URLSearchParams(window.location.search).get('b'));
-let codeState: PhoneState['code'] = booth ? 'ok' : 'none';
+const linked = new URLSearchParams(window.location.search).get('b');
+let booth = boothCodeFrom(linked);
+let codeState: PhoneState['code'] = typedCodeState(linked);
 let view: PhoneView = { line: null };
 let online = true;
 let sending = false;
@@ -65,7 +66,7 @@ function forget() {
 }
 function join(typed: string) {
   const code = boothCodeFrom(typed);
-  if (!code) { codeState = 'stale'; draw(); return; }
+  if (!code) { codeState = typedCodeState(typed); draw(); return; }
   booth = code; codeState = 'ok'; view = { line: null }; full = '';
   window.history.replaceState(null, '', `?b=${code}`);
   draw();

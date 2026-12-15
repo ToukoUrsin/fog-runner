@@ -1,6 +1,6 @@
 // Task 39.2: booth codes (web/src/pairing.ts), and what /call shows with no code or a stale one (web/src/calls.ts).
 import { describe, it, expect } from 'vitest';
-import { CODE_LETTERS, boothCodeFrom, isBoothCode, newBoothCode } from '../web/src/pairing';
+import { CODE_LETTERS, boothCodeFrom, isBoothCode, newBoothCode, typedCodeState } from '../web/src/pairing';
 import { CALL_GRACE_S, TOO_LATE, callsOpenAt, phoneScreen, type PhoneState, type Split } from '../web/src/calls';
 
 describe('booth codes', () => {
@@ -24,6 +24,13 @@ describe('booth codes', () => {
     expect(boothCodeFrom(null)).toBeNull();
     expect(boothCodeFrom(undefined)).toBeNull();
   });
+  // Task 43.3: a JOIN with nothing typed (or /call?b=) asks for the letters again; it is not told the code is wrong
+  it('typed as nothing are no code yet, typed wrong are stale', () => {
+    for (const blank of ['', '   ', null, undefined]) expect(typedCodeState(blank)).toBe('none');
+    expect(typedCodeState('abc')).toBe('stale');
+    expect(typedCodeState('OOPS')).toBe('stale');
+    expect(typedCodeState(' wxyz ')).toBe('ok');
+  });
 });
 
 describe('the phone with no code, or one the server no longer has', () => {
@@ -36,7 +43,8 @@ describe('the phone with no code, or one the server no longer has', () => {
   it('asks for the code on the big screen, with no call buttons', () => {
     const s = phoneScreen({ line: null }, state('none'));
     expect(s).toMatchObject({ head: 'BOOTH CODE', ask: false, askCode: true, note: '', tally: '' });
-    expect(s.line).toMatch(/four letters under the QR code/);
+    expect(s.line).toMatch(/four letters under the QR code on the big screen/);
+    expect(s.note).not.toMatch(/not on the big screen/);
   });
   it('says a stale code is not on the big screen now', () => {
     expect(phoneScreen({ line: null }, state('stale'))).toMatchObject({ askCode: true, ask: false });
