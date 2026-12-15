@@ -111,8 +111,9 @@ export function ghostNearGoal(goal: Pt, [x, y]: Pt): boolean {
 // Task 52.1: the ghost stays keyed to the level clock (ghostAt, ghostWaits) while the light keeps up. A light more than
 // GHOST_BEHIND_S behind the route's time (fanLag) has the ghost wait for it, pulsing THIS WAY, until it is back within
 // GHOST_BACK_S; then the ghost is where the route is at the clock plus the lead again. While it waits it stands the
-// lead's walk on from the route point nearest the light (ghostWaitPoint), so it moves only as the light does.
-export const GHOST_BEHIND_S = 1.5, GHOST_BACK_S = 0.5;
+// lead's walk on from the route point nearest the light (ghostWaitPoint), so it moves only as the light does. Task 53.1:
+// and at least GHOST_WAIT_MIN from the light, so a fan who walks to it always walks on along the route.
+export const GHOST_BEHIND_S = 1.5, GHOST_BACK_S = 0.5, GHOST_WAIT_MIN = 120;
 export type Ghost = { at: Pt; wait: boolean; thisWay: boolean };
 // what the ghost shows at the clock's frame f for the light at (x, y), with whether it waited for the light last frame;
 // asked again at the same frame, the same answer
@@ -146,12 +147,18 @@ function lastNearest(pts: Pt[], x: number, y: number, upTo: number): number {
   }
   return best;
 }
-// where the ghost waits for a light at (x, y): the lead's walk at SPEED on from the route point nearest it (the
-// route's own waits do not count). Exactly on that point it would stand on a light back on the route, which could then
-// never catch up.
+// where the ghost waits for a light at (x, y): the first route point on from the one nearest it that is both the lead's
+// walk at SPEED along the route (the route's own waits do not count) and GHOST_WAIT_MIN straight from the light, or the
+// route's end. Nearer, it would stand where a fan following it stops (Task 53: the follower stood next to it until a
+// sight came).
 export function ghostWaitPoint(route: Route, x: number, y: number, tune = GHOST_TUNE): Pt {
-  const ahead = routeAhead(route, x, y, tune.lead);
-  return ahead[ahead.length - 1];
+  const pts = route.pts, near = (p: Pt) => Math.hypot(p[0] - x, p[1] - y) < GHOST_WAIT_MIN;
+  let i = nearestIndex(pts, x, y), walked = 0;
+  while (i < pts.length - 1 && (walked < tune.lead * SPEED || near(pts[i]))) {
+    walked += Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+    i++;
+  }
+  return pts[i];
 }
 // the route for the next `s` seconds from frame f, from the light while it keeps the route's time, else Task 41's
 // walking distance on from the route point nearest the light
