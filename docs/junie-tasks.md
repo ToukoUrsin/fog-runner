@@ -441,3 +441,12 @@ A clean remote run after Task 41 (97 pytest; vitest 820 of 822; Playwright 127 p
 
  Fix code or test, whichever is wrong, and say which.
 Keep sight radii, speed and scoring as they are; keep every other test passing.
+
+## Task 43: finish the flat-top slide and five small bugs
+
+1. Finish Task 41.3 (no stall on a flat-topped block). An unfinished attempt is on branch t41c-wip (one WIP commit: pipeline/lib.py wall_slide/flat_top/to_flat_end/lowest_along and web/src/engine.ts twins). Read docs/junie-tasks.md Task 41 item 3 and that diff (git show t41c-wip), bring it onto t27 (cherry-pick or re-apply), finish it, add the judges' case to tests/stalls.test.ts and keep the Python/TypeScript parity test consistent. The slide changes the movement rule, so the shipped levels' stored bot rates may drift: say so in the commit and list the command that re-runs the bots (pipeline/rebot.py) and scripts/arrow.mjs.
+2. /board at 390 px wide drops the QR code and the live chase; keep the QR (smaller) above the leaderboard on narrow screens.
+3. /call with an empty code says "That code is not on the big screen now"; with no code it should ask for the four letters shown on the big screen.
+4. Phone landscape 844x390: the minimap covers the left quarter of the play field (an enemy dome sat under it) and the goal label ("NORTH PIT") hides under the match HUD box. Shrink the minimap on short screens and keep labels off HUD boxes; extend the existing overlap test.
+5. Level 3 opens with an enemy (Quid) standing on the goal ring; the intro card should say why it is still winnable ("He moves off in a few seconds. Wait for the trail.") when an enemy's sight covers the goal at the start and the proven route waits.
+Keep sight radii and speed as they are; keep every other test passing.
