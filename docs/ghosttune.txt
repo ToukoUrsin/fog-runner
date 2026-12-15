@@ -1,0 +1,37 @@
+the ghost follower from 50 jittered starts, no rewind; * could be level 1 (3 levels)
+level                                     tier     0.6s/W 0.6s/W-0.4     0.9s/W 0.9s/W-0.4     1.2s/W 1.2s/W-0.4
+  2764759-g1-3227-vulcan-home                3         2%         2%         2%         2%         0%         0%
+  2764759-g3-2820-thanatos-pit               1         4%         2%         0%         0%         0%         0%
+  2796171-g2-2345-loki-pit                   1         0%         0%         0%         0%         2%         2%
+  2796178-g1-2659-loki-pit                   2         0%         0%         0%         0%         2%         2%
+  2796178-g3-2941-zven-pit                   3         0%         0%         2%         2%         0%         0%
+  2796184-g2-2240-thanatos-pit               3         0%         0%         0%         0%         0%         0%
+  2796222-g1-3406-vulcan-pit                 2         0%         0%         0%         0%         0%         0%
+  2825034-g2-735-blaber-pit                  2         2%         2%         0%         0%         4%         0%
+* 2825044-g4-2404-thanatos-pit               1         8%         0%         4%        10%        20%         0%
+  2825047-g1-2150-zven-pit                   2         2%         2%         0%         0%         4%         4%
+  2825047-g2-2618-zven-pit                   3         4%         4%         2%         2%         0%         0%
+  2825047-g3-2113-blaber-pit                 1         0%         0%         0%         0%         0%         0%
+  2825047-g4-2515-blaber-pit                 1         2%         2%         4%         4%         0%         0%
+  2842357-g2-2807-vulcan-home                3         2%         2%         2%         2%         4%         4%
+  2911104-g1-2337-blaber-pit                 2        40%        40%        42%        42%        94%        94%
+  2911104-g1-2350-thanatos-pit               2         0%         0%         0%         0%         8%         8%
+* 2911104-g2-2325-blaber-pit                 1         0%         0%         0%         0%         0%         0%
+  2953533-g2-2652-thanatos-pit               2         0%         0%         8%         0%         2%         0%
+  2953533-g4-1316-thanatos-pit               2        12%         0%         8%         2%         0%         2%
+  2953533-g4-2904-thanatos-pit               2         2%         8%         4%         0%         0%         0%
+  2958257-g2-3326-apa-home                   1         0%         0%         0%         0%         0%         0%
+  2958259-g3-2341-thanatos-pit               2         0%        30%         0%         8%         0%        20%
+  3000374-g2-2331-loki-pit                   2         2%         2%         0%         0%         0%         0%
+  3000374-g2-2539-tactical-home              3         2%         2%         0%         0%         0%         0%
+* 3000378-g2-3235-tactical-pit               1         0%         0%         4%         4%         0%         0%
+  3000378-g3-3654-blaber-home                1         2%         2%         4%         4%         6%         6%
+  2825047-g5-2841-loki-pit                   3         4%         4%         0%         0%         0%         0%
+  2796218-g1-3351-thanatos-home              1         0%         0%         0%         0%         0%         0%
+  2825047-g5-2831-loki-pit                undefined         0%         0%         4%         4%         2%         2%
+lowest over *                                          0%         0%         0%         0%         0%         0%
+* at 80% or more                                        0          0          0          0          0          0
+3rd best over *                                        0%         0%         0%         0%         0%         0%
+best: lead 0.6 s, WAIT 0 s early: lowest 0%, 0 levels at 80%
+fewer than 3 levels reach 80%: level 1 is drawn from the best 3 (daily.ts firstRule)
+web/src/ghostTune.ts has it
