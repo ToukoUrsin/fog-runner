@@ -64,6 +64,23 @@ def test_index_refresh_adds_the_arrow_rate_where_arrow_mjs_measured_it(tmp_path,
     levels = json.loads((tmp_path / 'index.json').read_text())['levels']
     assert [(c['id'], c.get('arrow_rate', 'unmeasured')) for c in levels] == [('easy', 1.0), ('lost', None), ('new', 'unmeasured')]
 
+def test_index_refresh_adds_the_ghost_rate_where_arrow_mjs_measured_it(tmp_path, monkeypatch):
+    (tmp_path / 'levels').mkdir()
+    for lid in ('easy', 'lost', 'new'):
+        (tmp_path / 'levels' / ('%s.json' % lid)).write_text(json.dumps(summary(lid, 0.7)))
+    (tmp_path / 'index.json').write_text(json.dumps(dict(levels=[dict(id=lid, tier=1) for lid in ('easy', 'lost', 'new')])))
+    (tmp_path / 'ghost_rates.json').write_text(json.dumps({'easy': 0.9, 'lost': None, 'gone': 0.5}))
+    monkeypatch.setattr(publish, 'ARROW_RATES', str(tmp_path / 'none.json'))
+    monkeypatch.setattr(publish, 'GHOST_RATES', str(tmp_path / 'ghost_rates.json'))
+    publish.refresh_index(str(tmp_path))
+    levels = json.loads((tmp_path / 'index.json').read_text())['levels']
+    assert [(c['id'], c.get('ghost_rate', 'unmeasured')) for c in levels] == [('easy', 0.9), ('lost', None), ('new', 'unmeasured')]
+    assert all('arrow_rate' not in c for c in levels)
+
+def test_index_refresh_without_ghost_rates_leaves_them_out(tmp_path, monkeypatch):
+    monkeypatch.setattr(publish, 'GHOST_RATES', str(tmp_path / 'none.json'))
+    assert publish.ghost_rates() == {}
+
 def test_index_refresh_without_arrow_rates_leaves_them_out(tmp_path, monkeypatch):
     monkeypatch.setattr(publish, 'ARROW_RATES', str(tmp_path / 'none.json'))
     assert publish.arrow_rates() == {}

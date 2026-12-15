@@ -2,7 +2,8 @@
 Light numpy/PIL work; run it with the out/ folder.
 usage: cd pipeline && python3 publish.py [DATA]            (DATA = ../web/public/data by default)
        cd pipeline && python3 publish.py --index [DATA]    (only refresh the index's daily fields from DATA's level files,
-                                                            and arrow_rate from out/arrow_rates.json: node scripts/arrow.mjs)"""
+                                                            and arrow_rate and ghost_rate from out/arrow_rates.json and
+                                                            out/ghost_rates.json: node scripts/arrow.mjs)"""
 import json, math, os, sys
 import numpy as np
 import lib
@@ -159,22 +160,30 @@ def alive_at(changes, t):
 # Task 42.2: scripts/arrow.mjs's output, the share of jittered starts the arrow follower gets out from, by level id
 # (null: no route or no start); web/src/daily.ts draws level 1 only from levels at 80% or more
 ARROW_RATES = OUT + '/arrow_rates.json'
+# Task 51.3: the same for the ghost follower without the rewind (ghost_rate; daily.ts GHOST_RATE_MIN)
+GHOST_RATES = OUT + '/ghost_rates.json'
 
 def arrow_rates():
     """arrow.mjs's rates by level id; {} before it has run."""
     return json.load(open(ARROW_RATES)) if os.path.exists(ARROW_RATES) else {}
 
+def ghost_rates():
+    """arrow.mjs's ghost follower rates by level id; {} before it has run."""
+    return json.load(open(GHOST_RATES)) if os.path.exists(GHOST_RATES) else {}
+
 def refresh_index(web):
     """Rewrite DATA/index.json in place with each shipped level's daily fields from its level file (the bots' current
-    rates, as rebot.py left them) and its arrow_rate when arrow.mjs measured it; ids, tiers, order and the featured
-    level stay as they are."""
+    rates, as rebot.py left them) and its arrow_rate and ghost_rate when arrow.mjs measured them; ids, tiers, order
+    and the featured level stay as they are."""
     path = web + '/index.json'
     index = json.load(open(path))
-    rates = arrow_rates()
+    rates, ghosts = arrow_rates(), ghost_rates()
     for c in index['levels']:
         c.update(daily_fields(json.load(open(web + '/levels/%s.json' % c['id']))))
         if c['id'] in rates:
             c['arrow_rate'] = rates[c['id']]
+        if c['id'] in ghosts:
+            c['ghost_rate'] = ghosts[c['id']]
     json.dump(index, open(path, 'w'), indent=1)
     print('index', len(index['levels']), 'levels refreshed')
 
