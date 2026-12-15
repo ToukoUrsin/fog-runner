@@ -15,6 +15,7 @@ import { Bump, nextBump } from './bump';
 import { Route, replayRoute, guide, Guide, routeNext, TRAIL_S } from './route';
 import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, mergeSigned, rankOf } from './scores';
 import { cacheForOffline } from './offline';
+import { keepRun, dropRun, keptRun, replayed } from './resume';
 import { lessonIn, countWords, reallyLine, clockAt, whoLine, taskLine, madeItLine, waitLine, callsPhrase } from './lesson';
 import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
 import { introCam, frameAll, introPoints, followCam, blendCam, FOLLOW_SPAN, edgeArrow, arrowRunBox, clearOfSight, Circle, vignetteStrength, warningsOn, introLayout, ontoMap, IntroLayout, TOP_LAYOUT, BAND_FADE, cardAlpha, sightMark, SightMark, sightTarget, widenFor } from './guide';
@@ -137,8 +138,12 @@ async function boot() {
   setMap(img);
   startSlab();
   keepSending();
+  const kept = keptRun(sessionStorage, today(), id => id === featured || index.some(l => l.id === id));
   go('attract');
-  if (startWhenReady) { startWhenReady = false; newSession(); }
+  // a reload during a run resumes it (resume.ts); a level that fails to load leaves attract, as a fresh start would
+  if (kept) newSession(kept.ids, kept.inputs).catch(() => {});
+  else if (startWhenReady) newSession();
+  startWhenReady = false;
   await afterFirstFrame();
   // a level that fails here leaves attract on the map alone; a press still starts a session, which asks again
   await startAttractReplay(index.find(l => l.id === ix.attract) || index[0]).catch(() => {});
@@ -228,15 +233,21 @@ function keepForOffline() { cacheForOffline([`${dataDir}index.json`, ...pickLeve
 function pickLevels(day = today()): string[] { return pickDaily(index, featured, day); }
 let starting = false;   // two presses in one frame on attract start one session, not two
 let startWhenReady = false;   // a press came while the game was still loading: start once it is ready
-async function newSession(ids = pickLevels()) {
+// inputs: the levels already finished, one record.ts input each, when a reload resumes the run (resume.ts); their
+// scores and outcomes are their replay
+async function newSession(ids = pickLevels(), inputs: string[] = []) {
   if (starting) return;
   starting = true;
   try {
-    session = { ids, levels: await Promise.all(ids.map(loadLevel)), i: 0, scores: [], outcomes: [], inputs: [] };
+    const levels = await Promise.all(ids.map(loadLevel));
+    session = { ids, levels, i: inputs.length, ...replayed(levels, walk, inputs), inputs: [...inputs] };
     sessions++;
-    startLevel();
+    keepSession();
+    if (session.i < levels.length) startLevel(); else go('final');
   } finally { starting = false; }
 }
+// the run so far, kept for a reload in this tab: the levels and each finished level's input (resume.ts)
+function keepSession() { if (session) keepRun(sessionStorage, { day: today(), ids: session.ids, inputs: session.inputs }); }
 function startLevel() {
   run = new Run(session!.levels[session!.i], walk);
   playRoute = replayRoute(run.L, walk);
@@ -279,6 +290,7 @@ function go(s: State) {
   if (s === 'play') { startDrone(); sfx.start(); }
   if (s === 'result') { stopDrone(); }
   if (s === 'attract') { session = null; run = null; shownRoute = null; playRoute = null; resultView = null; keys.clear(); stopDrone(); fetchBoard(); }
+  if (s === 'attract' || s === 'board' || s === 'unsigned') dropRun(sessionStorage);   // signed or let go: a reload starts fresh
   if (s === 'initials') { initials = ['A', 'A', 'A']; initPos = 0; initChanged = false; }
 }
 function total() { return session ? session.scores.reduce((a, b) => a + b, 0) : 0; }
@@ -649,6 +661,7 @@ function update(dt: number) {
     sfx.tick(!run.outcome && shownWarning(run).alert === 2, dt);
     if (run.outcome) {
       session!.scores.push(run.score()); session!.outcomes.push(run.outcome.kind); session!.inputs.push(recorder.text());
+      keepSession();
       if (run.outcome.kind === 'caught') sfx.caught(); else if (run.outcome.kind === 'reached') sfx.reached(); else sfx.timeout();
       showResult(run);
     }

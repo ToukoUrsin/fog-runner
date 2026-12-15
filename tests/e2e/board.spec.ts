@@ -12,8 +12,11 @@ const LOST = 'EDC';
 const EDC = [4, 3, 2];
 const LATE = 'HGF';
 const HGF = [7, 6, 5];
+const RESUMED = 'FED';
+const FED = [5, 4, 3];
 // a row as __board.rows() gives it: at is the server's time of the sign
 type Row = { initials: string; score: number; at?: number };
+type Shown = { state: string; stateT: number; level: number; counting: boolean; asking: boolean; score: number };
 
 async function st(page: Page) { return page.evaluate(() => (window as any).__fog.state()); }
 async function waitState(page: Page, s: string, ms = 120000) {
@@ -41,8 +44,14 @@ async function playToInitials(page: Page) {
   await page.evaluate(() => (window as any).__fog.setSpeed(30));
   await tap(page);
   await page.waitForFunction(on => on.includes((window as any).__fog?.state().state), SESSION_ON, { timeout: 30000, polling: 100 });
+  await playUntil(page, s => LEVELS_OVER.includes(s.state));
+  await waitState(page, 'initials');
+  await page.evaluate(() => (window as any).__fog.setSpeed(1));   // the 30 s signing window in real time
+}
+// plays on from the screen shown, as a fan does, until stop holds for the screen shown
+async function playUntil(page: Page, stop: (s: Shown) => boolean) {
   let holding = false;
-  for (let s = await st(page); !LEVELS_OVER.includes(s.state); s = await st(page)) {
+  for (let s: Shown = await st(page); !stop(s); s = await st(page)) {
     expect(SESSION_ON, 'the session is still on').toContain(s.state);
     if (s.state === 'play' && !holding) { await page.keyboard.down('ArrowRight'); holding = true; }
     else if (s.state !== 'play' && holding) { await page.keyboard.up('ArrowRight'); holding = false; }
@@ -50,8 +59,6 @@ async function playToInitials(page: Page) {
     else await page.waitForTimeout(10);
   }
   if (holding) await page.keyboard.up('ArrowRight');
-  await waitState(page, 'initials');
-  await page.evaluate(() => (window as any).__fog.setSpeed(1));   // the 30 s signing window in real time
 }
 // an intro not yet counting down (level 1's counts from the start, and a press starts it at once), past the moment a
 // press meant for the screen before still lands; a result asking "Still playing?", or past its first 0.8 s
@@ -196,6 +203,48 @@ test.describe('a signed run survives a server restart', () => {
     await loadAndAsk(game, '/');
     expect(posts.length).toBe(1);
     expect(await serverHolds(request, ids)).toEqual(ids);
+    expect(errors).toEqual([]);
+  });
+});
+
+// Task 46.5: "Reloading during the level 2 intro drops the run." A reload resumes the run at the level it was on, with
+// the score so far, and the server's replay accepts the signed run at the score the game showed.
+test.describe('a reload during a run', () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+
+  test('resumes at the level it was on with the score so far, and the server accepts the run', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    await page.evaluate(() => (window as any).__fog.setSpeed(30));
+    await tap(page);
+    await page.waitForFunction(on => on.includes((window as any).__fog?.state().state), SESSION_ON, { timeout: 30000, polling: 100 });
+    await playUntil(page, s => s.state === 'intro' && s.level === 1);
+    const before: Shown = await st(page);
+
+    await page.reload();
+    await waitState(page, 'intro', 30000);
+    const after: Shown = await st(page);
+    expect([after.level, after.score], 'level 2, with level 1 scored').toEqual([1, before.score]);
+
+    await page.evaluate(() => (window as any).__fog.setSpeed(30));
+    await playUntil(page, s => LEVELS_OVER.includes(s.state));
+    await waitState(page, 'initials');
+    await page.evaluate(() => (window as any).__fog.setSpeed(1));
+    const score: number = (await st(page)).score;
+    const answered = page.waitForResponse(r => isPost(r.request()), { timeout: 30000 });
+    await sign(page, FED);
+    const res = await answered;
+    expect(res.status(), 'the server replays the run').toBe(200);
+    expect((await res.json()).score, "the server's replay scores what the game showed").toBe(score);
+    expect((await signedHere(page)).map(r => r.initials)).toContain(RESUMED);
+
+    await waitState(page, 'board', 5000);   // signed: a reload now starts fresh
+    await page.reload();
+    await waitState(page, 'attract', 30000);
+    await page.waitForTimeout(500);
+    expect((await st(page)).state, 'a signed run is not resumed').toBe('attract');
     expect(errors).toEqual([]);
   });
 });

@@ -255,8 +255,9 @@ test('the slab view on a slow device: full, then lite, then flat; a reload start
   expect((await page.evaluate(() => (window as any).__fog.state())).state).toBe('play');
   expect(await page.evaluate(() => [sessionStorage.getItem('fog-tier'), localStorage.getItem('fog-view')])).toEqual(['flat', null]);
 
+  // the reload resumes the run at its level 1 intro (Task 46.5)
   await page.reload();
-  await page.waitForFunction(() => (window as any).__fog?.state().state === 'attract', null, { timeout: 30000 });
+  await page.waitForFunction(() => (window as any).__fog?.state().state === 'intro', null, { timeout: 30000 });
   expect(await page.evaluate(() => [(window as any).__fog.tier(), (window as any).__fog.slab()])).toEqual(['full', true]);
 });
 
