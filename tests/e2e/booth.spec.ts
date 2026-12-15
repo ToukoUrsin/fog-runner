@@ -173,11 +173,15 @@ test.describe('operator keys', () => {
     await waitState(page, 'attract', 30000);
     await tap(page);
     await waitState(page, 'intro');
+    // Task 47.2: level 1's intro starts the level by itself after INTRO_S (3 s); the wait below plus a slow load could
+    // outlast it, so the game clock stands still while the single press is checked (the operator keys run on wall time)
+    await page.evaluate(() => (window as any).__fog.setSpeed(0));
     await page.keyboard.down('Shift');
     await page.keyboard.press('KeyR');          // a single press does nothing
     await page.keyboard.up('Shift');
     await page.waitForTimeout(1100);            // longer than the double-press window
     expect((await st(page)).state).toBe('intro');
+    await page.evaluate(() => (window as any).__fog.setSpeed(1));
     await page.waitForFunction(() => (window as any).__fog.state().stateT > 0.7);
     await page.waitForTimeout(APART_MS);
     await tap(page);
