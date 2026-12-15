@@ -150,6 +150,13 @@ function glowDot(g: CanvasRenderingContext2D, x: number, y: number, r: number, c
   g.fillStyle = '#ffffff'; g.beginPath(); g.arc(x, y, r * 0.42, 0, Math.PI * 2); g.fill();
 }
 
+// Task 46.1: every sight's edge is a strong red line, readable from 3 m, just inside its radius (a light touching it
+// from outside is not drawn over it)
+const SIGHT_EDGE = 'rgba(255,48,36,0.95)', SIGHT_EDGE_W = 5;
+function sightEdge(g: CanvasRenderingContext2D, x: number, y: number, R: number) {
+  g.strokeStyle = SIGHT_EDGE; g.lineWidth = SIGHT_EDGE_W;
+  g.beginPath(); g.arc(x, y, Math.max(0, R - SIGHT_EDGE_W / 2), 0, Math.PI * 2); g.stroke();
+}
 // Sight zones read by shape as well as colour: a thin dashed light ring on each red edge.
 // When the runner (screen px) is within 1.5x the radius, the arc facing them thickens.
 const SIGHT_DASH = [18, 12];
@@ -254,14 +261,14 @@ export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: numb
     const runner = opts.runner ? toScreen(c, opts.runner[0], opts.runner[1]) : null;
     for (const w of run.enemyTowersAt(t)) {
       const [x, y] = toScreen(c, w.x, w.y);
+      sightEdge(g, x, y, RT * s);
       sightRing(g, x, y, RT * s, runner);
     }
     for (const e of run.enemies) {
       if (!e.tr.isAlive(t)) continue;
       const [ex, ey] = e.tr.at(t); if (Number.isNaN(ex)) continue;
       const [x, y] = toScreen(c, ex, ey);
-      g.strokeStyle = 'rgba(255,70,55,0.8)'; g.lineWidth = 2;
-      g.beginPath(); g.arc(x, y, RC * s, 0, Math.PI * 2); g.stroke();
+      sightEdge(g, x, y, RC * s);
       sightRing(g, x, y, RC * s, runner);
     }
     drawWarning(g, opts.warning ?? null, opts.pulse ?? t, (x, y) => toScreen(c, x, y));
@@ -375,19 +382,23 @@ function nameTag(g: CanvasRenderingContext2D, p: Placed) {
   g.strokeText(p.s, p.x, p.y); g.fillStyle = 'rgba(240,246,255,0.92)'; g.fillText(p.s, p.x, p.y);
 }
 
-// The runner reads from two metres in both views: a bright gold core of radius RUNNER_R on the 1080p screen whatever
-// the zoom, white at its heart, in the film's warm orange halo (a deeper, denser red-orange while warned), and "YOU" in bold above it.
-const RUNNER_R = 17;          // 34 px across at 1080p
+// The runner reads from three metres in both views (Task 46.1): a bright gold core of radius RUNNER_R on the 1080p
+// screen whatever the zoom, white at its heart, in the film's warm orange halo (a deeper, denser red-orange while
+// warned) with a bright rim, and "YOU" in bold above it. The halo stays about as wide as before (RUNNER_HALO), so the
+// intro still frames it clear of the card (guide.ts FRAME_BOX).
+const RUNNER_R = 22;          // 44 px across at 1080p, as large as the slab's pearl at the play span
+const HALO_K = 2.2;           // the halo's radius, in core radii
 export const RUNNER_Z = 60;   // the slab's runner and goal ring stand this high (slab.ts)
 const YOU_FONT = 36;
 const flicker = (t: number) => 1 + 0.08 * Math.sin(t * 23) + 0.05 * Math.sin(t * 37);
-export const RUNNER_HALO = RUNNER_R * 2.8 * 1.13;   // the core's halo at its widest flicker: the light as drawn
+export const RUNNER_HALO = RUNNER_R * HALO_K * 1.13;   // the core's halo at its widest flicker: the light as drawn
 function runnerCore(g: CanvasRenderingContext2D, x: number, y: number, flick: number, amber = false) {
-  const R = RUNNER_R * 2.8 * flick;
+  const R = RUNNER_R * HALO_K * flick;
   const col = amber ? HALO_WARNED : HALO_GOLD;
   const halo = g.createRadialGradient(x, y, RUNNER_R * 0.8, x, y, R);
-  halo.addColorStop(0, col + (amber ? '0.85)' : '0.6)')); halo.addColorStop(1, col + '0)');
+  halo.addColorStop(0, col + '0.95)'); halo.addColorStop(0.5, col + (amber ? '0.6)' : '0.45)')); halo.addColorStop(1, col + '0)');
   g.fillStyle = halo; g.beginPath(); g.arc(x, y, R, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = '#fffbea'; g.lineWidth = 3; g.beginPath(); g.arc(x, y, RUNNER_R + 3, 0, Math.PI * 2); g.stroke();
   g.fillStyle = COL.gold; g.beginPath(); g.arc(x, y, RUNNER_R, 0, Math.PI * 2); g.fill();
   g.fillStyle = '#fffbea'; g.beginPath(); g.arc(x, y, RUNNER_R * 0.55, 0, Math.PI * 2); g.fill();
 }

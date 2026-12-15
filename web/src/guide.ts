@@ -7,7 +7,10 @@ import { W, H, Cam, Box } from './render';
 import { MAPN, GOALR, RC, MARK_AHEAD } from './engine';
 
 type Pt = [number, number];
-export const FOLLOW_SPAN = 7600;           // the play camera: map units across the screen height
+// the play camera: map units across the screen height. Task 46.1: close enough to read from 3 m, a third of the map's
+// width across the 16:9 screen (the minimap shows the rest)
+export const FOLLOW_SPAN = MAPN / 3 * H / W;
+const INTRO_MIN_SPAN = 7600;               // the intro frames no closer than this (the play span before Task 46)
 // screen area the intro frames the runner and the goal's ring in: below its text band (to y 460) and above its prompt
 // (from y 930) by the goal's name (about 50 px) either way, so the name fits above the ring or below it (Task 26.1),
 // and by the runner's halo (render.ts RUNNER_HALO, 54 px), so its light keeps off the band's faded edge (Task 35.3)
@@ -16,8 +19,6 @@ export const FRAME_S = 1.9;                // intro seconds with both in frame
 export const CARD_FADE_S = 0.3;            // the card fades out over the last of them, before the camera moves
 export const EASE_S = 1.0;                 // then this long to ease into the follow camera (both within the 3 s intro)
 export const ARROW_BOX: Box = [300, 230, W - 90, H - 110];   // the arrow runs on this box's edge, clear of the HUD
-export const OPEN_CLOSER = 0.15;           // level 1 opens this much closer than the play camera (span 15% smaller)
-export const OPEN_S = 3;                   // and eases out to it over this many seconds of play
 const CALM_S = 3;                          // seconds of play over which the vignette comes up to full strength
 const CALM_MIN = 0.35;                     // its strength at the very start
 export const CALM_WARN_S = 2;              // the danger warning waits this long into play for a runner who has not moved
@@ -40,14 +41,15 @@ export function followCam(x: number, y: number, span = FOLLOW_SPAN, stopAtEdge =
   };
 }
 
-// a camera that puts both points inside `box` on the screen, with their midpoint at its centre, never closer than play
+// a camera that puts both points inside `box` on the screen, with their midpoint at its centre, never closer than
+// INTRO_MIN_SPAN
 export function frameBoth(a: Pt, b: Pt, box: Box = FRAME_BOX): Cam { return frameAll([a, b], box); }
 // the same for any points: their bounding box's centre at the box's centre
 export function frameAll(pts: Pt[], box: Box = FRAME_BOX): Cam {
   const [x0, y0, x1, y1] = box;
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
   const [lx, hx, ly, hy] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-  const span = Math.max(FOLLOW_SPAN, (hy - ly) * H / (y1 - y0), (hx - lx) * H / (x1 - x0));
+  const span = Math.max(INTRO_MIN_SPAN, (hy - ly) * H / (y1 - y0), (hx - lx) * H / (x1 - x0));
   const s = H / span;
   return {
     cx: (lx + hx) / 2 - ((x0 + x1) / 2 - W / 2) / s,
@@ -117,8 +119,7 @@ export function introPoints(runner: Pt, goal: Pt): Pt[] {
 }
 
 // the intro camera at t seconds into its countdown: `frame` (by default the runner and the goal's ring framed in
-// FRAME_BOX), then eased into the follow camera at `span` (the level's opening span, so play starts where the intro
-// left off)
+// FRAME_BOX), then eased into the follow camera at `span` (the play span, so play starts where the intro left off)
 export function introCam(runner: Pt, goal: Pt, t: number, span = FOLLOW_SPAN, frame = frameAll(introPoints(runner, goal))): Cam {
   const k = smooth((t - FRAME_S) / EASE_S);
   return blendCam(frame, followCam(runner[0], runner[1], span), k);
@@ -126,13 +127,6 @@ export function introCam(runner: Pt, goal: Pt, t: number, span = FOLLOW_SPAN, fr
 // Task 35.3: the intro card (its band and lines) t seconds into the countdown: fully drawn, then gone by FRAME_S, so
 // the camera never brings the runner or the goal under it; the countdown line stays
 export function cardAlpha(t: number) { return smooth((FRAME_S - t) / CARD_FADE_S); }
-
-// the follow camera's span t seconds into play of level `level` (0 = the first): level 1 opens OPEN_CLOSER closer,
-// so the runner reads big and moves fast on screen, and eases out to FOLLOW_SPAN over OPEN_S; the other levels keep it
-export function playSpan(level: number, t: number): number {
-  if (level !== 0) return FOLLOW_SPAN;
-  return FOLLOW_SPAN * (1 - OPEN_CLOSER * (1 - smooth(t / OPEN_S)));
-}
 
 // Task 34: no catch from off the screen. A sight that can reach the light within MARK_AHEAD s (engine.ts
 // closingSights) while its enemy's dot is off the screen gets a red chevron on ARROW_BOX's edge, pointing at the

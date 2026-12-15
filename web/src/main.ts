@@ -17,7 +17,7 @@ import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, merg
 import { cacheForOffline } from './offline';
 import { lessonIn, countWords, reallyLine, clockAt, whoLine, taskLine, madeItLine, waitLine } from './lesson';
 import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
-import { introCam, frameAll, introPoints, followCam, blendCam, playSpan, edgeArrow, arrowRunBox, clearOfSight, Circle, vignetteStrength, warningsOn, introLayout, ontoMap, IntroLayout, TOP_LAYOUT, BAND_FADE, cardAlpha, sightMark, SightMark, sightTarget, widenFor } from './guide';
+import { introCam, frameAll, introPoints, followCam, blendCam, FOLLOW_SPAN, edgeArrow, arrowRunBox, clearOfSight, Circle, vignetteStrength, warningsOn, introLayout, ontoMap, IntroLayout, TOP_LAYOUT, BAND_FADE, cardAlpha, sightMark, SightMark, sightTarget, widenFor } from './guide';
 import { INTRO_S, INTRO_DEAF_S, WALK_OFF_S, INITIALS_DEAF_S, RESULT_DEAF_S, RESULT_WAIT_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
 import { LIVE_CHANNEL, LIVE_URL, LiveRun, LiveSender, Post, ServerRelay, allOf, liveRun } from './live';
 import { asSplit, calledLine, splitFor } from './line';
@@ -251,7 +251,7 @@ function startLevel() {
   stale.clear();
   if (session!.i > 0) for (const k of ALL_DIRS) if (rawHeld(k)) stale.add(k);
   introFrame = frameIntro(run);
-  cam = introCam([run.x, run.y], run.L.goal, 0, viewSpan(playSpan(session!.i, 0)), introFrame);
+  cam = introCam([run.x, run.y], run.L.goal, 0, viewSpan(FOLLOW_SPAN), introFrame);
   slabTilt = FAIR_TILT_MIN; slabLook = 0;
   acc = 0;
   go('intro');
@@ -643,9 +643,8 @@ function update(dt: number) {
   // idle reset: a fan who walks away never blocks the next one
   if (state === 'board' && stateT > IDLE_S) go('attract');
   // camera (guide.ts): the intro frames the runner and the goal, then eases into the follow camera play keeps
-  // (level 1 opens closer and eases out to the usual span, playSpan)
-  if (state === 'intro') cam = introCam([run!.x, run!.y], run!.L.goal, introClock(), viewSpan(playSpan(session!.i, 0)), introFrame);
-  if (state === 'play') cam = blendCam(cam, playCam(run!, viewSpan(playSpan(session!.i, run!.t))), 1 - Math.pow(0.02, dt));
+  if (state === 'intro') cam = introCam([run!.x, run!.y], run!.L.goal, introClock(), viewSpan(FOLLOW_SPAN), introFrame);
+  if (state === 'play') cam = blendCam(cam, playCam(run!, viewSpan(FOLLOW_SPAN)), 1 - Math.pow(0.02, dt));
   if (state === 'play' && slab) easeSlabCam(run!, dt);
 }
 // Task 39.3: an intro card never drops a run. One waiting for its press asks "Still playing?" after WALK_OFF_S with no

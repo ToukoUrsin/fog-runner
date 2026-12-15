@@ -427,9 +427,9 @@ function domeGeometry() {
   return g;
 }
 // Red glass: the shell is clear where it faces the camera and bright at its rim (fresnel), lit from inside; the floor
-// disc brightens toward its edge, and a bright band marks the ground circle (the edge of sight, readable by shape as
-// well as colour; it widens on the side facing a runner within 1.5x the radius, as in 2D). No depth writes, so the
-// pieces inside stay seen.
+// disc brightens toward its edge, and a solid bright band marks the ground circle (the edge of sight, readable by
+// shape as well as colour and, Task 46.1, from 3 m; it widens on the side facing a runner within 1.5x the radius, as
+// in 2D). No depth writes, so the pieces inside stay seen.
 function domeMaterial() {
   return new ShaderMaterial({
     uniforms: { uRunner: { value: new Vector2(NOWHERE, NOWHERE) }, uColor: { value: SIGHT.clone() }, uRingOnly: { value: 0 } },
@@ -460,7 +460,7 @@ function domeMaterial() {
         float fresnel = pow(1.0 - abs(dot(normalize(vNormal), normalize(vView))), 3.0);
         float glass = (1.0 - onFloor) * (0.03 + 0.8 * fresnel);
         if (uRingOnly > 0.5) { if (onFloor * edge <= 0.0) discard; gl_FragColor = vec4(uColor, onFloor * edge); return; }
-        gl_FragColor = vec4(uColor * (1.0 + 0.8 * fresnel), min(1.0, fill + glass + 0.75 * edge));
+        gl_FragColor = vec4(uColor * (1.0 + 0.8 * fresnel + 0.6 * edge), min(1.0, fill + glass + edge));
       }`,
     transparent: true, depthWrite: false, side: DoubleSide,
   });

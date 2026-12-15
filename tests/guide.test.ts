@@ -1,7 +1,7 @@
 // Where to go: the intro shows the runner and the goal together, then lands on the follow camera; the arrow sits on
 // the screen's edge and points at an off-screen goal; the vignette is light at level start.
 import { describe, it, expect } from 'vitest';
-import { introCam, frameBoth, frameAll, introPoints, followCam, blendCam, playSpan, edgeArrow, arrowRunBox, ARROW_CLEAR, clearOfSight, boxInCircle, Arrow, Circle, vignetteStrength, warningsOn, CALM_WARN_S, FRAME_BOX, FRAME_S, EASE_S, CARD_FADE_S, cardAlpha, ARROW_BOX, FOLLOW_SPAN, OPEN_CLOSER, OPEN_S, introLayout, sideLayout, ontoMap, TOP_LAYOUT, IntroLayout } from '../web/src/guide';
+import { introCam, frameBoth, frameAll, introPoints, followCam, blendCam, edgeArrow, arrowRunBox, ARROW_CLEAR, clearOfSight, boxInCircle, Arrow, Circle, vignetteStrength, warningsOn, CALM_WARN_S, FRAME_BOX, FRAME_S, EASE_S, CARD_FADE_S, cardAlpha, ARROW_BOX, FOLLOW_SPAN, introLayout, sideLayout, ontoMap, TOP_LAYOUT, IntroLayout } from '../web/src/guide';
 import { toScreen, W, H, Box, RUNNER_HALO } from '../web/src/render';
 import { INTRO_S } from '../web/src/session';
 import { GOALR, MAPN } from '../web/src/engine';
@@ -71,7 +71,7 @@ describe('the intro camera', () => {
       const hw = c.span / 2 * (W / H), hh = c.span / 2;
       return [c.cx - hw, c.cy - hh, c.cx + hw, c.cy + hh];
     };
-    for (const span of [FOLLOW_SPAN, playSpan(0, 0), 9000, 20000]) {
+    for (const span of [FOLLOW_SPAN, 7600, 9000, 20000]) {
       for (const x of [0, 300, 4000, 7500, 11000, 14700, MAPN]) for (const y of [0, 300, 7500, 14700, MAPN]) {
         const [x0, y0, x1, y1] = corners(followCam(x, y, span));
         expect(x0 >= -1e-6 && y0 >= -1e-6 && x1 <= MAPN + 1e-6 && y1 <= MAPN + 1e-6, `span ${span} at ${x},${y}`).toBe(true);
@@ -82,24 +82,11 @@ describe('the intro camera', () => {
     expect(followCam(7500, 7500)).toEqual({ cx: 7500, cy: 7500, span: FOLLOW_SPAN });  // mid-map: on the runner
   });
 
-  it('opens level 1 15% closer and eases out to the play span over 3 s; the other levels keep the play span', () => {
-    expect(OPEN_CLOSER).toBe(0.15); expect(OPEN_S).toBe(3);
-    expect(playSpan(0, 0)).toBeCloseTo(FOLLOW_SPAN * 0.85, 6);
-    expect(playSpan(0, OPEN_S)).toBe(FOLLOW_SPAN);
-    expect(playSpan(0, 60)).toBe(FOLLOW_SPAN);
-    let last = playSpan(0, 0);
-    for (let t = 1 / 30; t <= OPEN_S; t += 1 / 30) {
-      const s = playSpan(0, t);
-      expect(s).toBeGreaterThanOrEqual(last);
-      expect(s - last).toBeLessThan(FOLLOW_SPAN * 0.01);   // no jump between frames
-      last = s;
-    }
-    for (const level of [1, 2]) for (const t of [0, 1, 3]) expect(playSpan(level, t)).toBe(FOLLOW_SPAN);
-  });
-
-  it("lands the intro on level 1's closer opening camera", () => {
-    const end = introCam(runner, goal, FRAME_S + EASE_S, playSpan(0, 0)), open = followCam(...runner, playSpan(0, 0));
-    expect(end.cx).toBeCloseTo(open.cx, 6); expect(end.cy).toBeCloseTo(open.cy, 6); expect(end.span).toBeCloseTo(open.span, 6);
+  // Task 46.1: read from 3 m. The play camera shows a third of the map's width at 1920x1080, mid-map
+  it("shows a third of the map's width in play", () => {
+    const c = followCam(7500, 7500);
+    const [x0] = toScreen(c, 7500 - MAPN / 6, 7500), [x1] = toScreen(c, 7500 + MAPN / 6, 7500);
+    expect(x0).toBeCloseTo(0, 6); expect(x1).toBeCloseTo(W, 6);
   });
 
   // Task 26.1: the whole goal ring, and room for its name, clear of the intro's text band (to y 460) and prompt
