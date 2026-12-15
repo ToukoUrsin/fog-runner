@@ -42,7 +42,8 @@ function guidedFair(levels: DailyEntry[]): DailyEntry[] {
 
 // Task 34: level 1 also moves: a fair start whose proven route arrives within FAIR_ARRIVAL_S (Task 46.2: a fast first
 // win, 25 s). While fewer than MOVING_MIN fair starts do, the limit relaxes a second at a time up to
-// FAIR_ARRIVAL_MAX_S, and never further; with none even then, every fair start stays in the pool.
+// FAIR_ARRIVAL_MAX_S, and never further; with none even then, every fair start stays in the pool. Task 47.5: only those
+// whose route keeps clear at ROUTE_GAP_FLOOR count (one under it, dropped below, held the limit at 25 s with two left).
 export const FAIR_ARRIVAL_S = 25;
 export const FAIR_ARRIVAL_MAX_S = 30;
 export const MOVING_MIN = 3;
@@ -53,7 +54,7 @@ export function isMovingStart(l: DailyEntry, arrival = FAIR_ARRIVAL_S) {
 
 // the arrival limit for these levels' rookie fair starts (the guided ones while there are any)
 export function fairArrival(levels: DailyEntry[]): number {
-  const fair = guidedFair(levels);
+  const fair = guidedFair(levels).filter(l => keepsClear(l, ROUTE_GAP_FLOOR));
   let a = FAIR_ARRIVAL_S;
   while (a < FAIR_ARRIVAL_MAX_S && fair.filter(l => isMovingStart(l, a)).length < MOVING_MIN) a++;
   return a;

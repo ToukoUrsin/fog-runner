@@ -266,6 +266,15 @@ describe('the first level keeps clear of the sights', () => {
     expect(firstPool(ls).map(l => l.id)).toEqual(['c-a', 'c-b', 'near']);
   });
 
+  // Task 47.5: a fast route under the floor held the arrival limit at 25 s and left level 1 two levels
+  it('relaxes the arrival limit past a fast fair start whose route is under the floor', () => {
+    const ls = [clearOf('c-a', 2940, 12), clearOf('c-b', 988, 20), clearOf('near', 136, 17), clearOf('late', 3000, 27)];
+    expect(fairArrival(ls)).toBe(27);
+    expect(firstPool(ls).map(l => l.id)).toEqual(['c-a', 'c-b', 'late']);
+    expect(fairArrival(ls.slice(0, 3))).toBe(FAIR_ARRIVAL_MAX_S);
+    expect(firstPool(ls.slice(0, 3)).map(l => l.id)).toEqual(['c-a', 'c-b']);
+  });
+
   it('keeps every fair start when none keeps 150 units clear', () => {
     const ls = [clearOf('n-a', 136), clearOf('n-b', 100), clearOf('n-c', 149)];
     expect(firstPool(ls).map(l => l.id)).toEqual(['n-a', 'n-b', 'n-c']);
@@ -354,13 +363,16 @@ describe('the daily pick on the shipped index', () => {
     const ix = readIndex();
     const limit = fairArrival(ix.levels), pool = firstPool(ix.levels);
     expect(limit).toBeLessThanOrEqual(FAIR_ARRIVAL_MAX_S);
-    expect(ix.levels.filter(l => l.tier === 1 && isMovingStart(l, limit)).length).toBeGreaterThanOrEqual(MOVING_MIN);
+    const counted = ix.levels.filter(l => l.tier === 1 && isGuided(l) && keepsClear(l, ROUTE_GAP_FLOOR) && isMovingStart(l, limit));
+    if (counted.length < MOVING_MIN) expect(limit).toBe(FAIR_ARRIVAL_MAX_S);
     for (const l of pool) expect(l.arrival!, l.id).toBeLessThanOrEqual(limit);
     const firsts = new Set(days('2026-12-11', 60).map(d => pickLevels(ix.levels, ix.featured, d)[0]));
     expect(firsts).toEqual(new Set(pool.map(l => l.id)));
   });
   // Task 46.2: two, not three: the third guided fair start within 25 s (2796218-g1-3351-thanatos-home) passes 136 units
-  // from a sight, under the route gap floor, and slower ones no longer join
+  // from a sight, under the route gap floor, and slower ones no longer join. Task 47.5: the arrival limit now relaxes to
+  // 30 s without it, but no other guided fair start that keeps clear arrives by then (2825047-g3-2113-blaber-pit, 28.6 s,
+  // the arrow gets out 2% of the time), so two it stays
   if (hasIndex) it('opens every day on a level the arrow follower gets out of 80% of the time, from at least two', () => {
     const ix = readIndex();
     expect(ix.levels.every(l => l.arrow_rate !== undefined), 'index.json has no arrow_rate field: node scripts/arrow.mjs && cd pipeline && python3 publish.py --index').toBe(true);
