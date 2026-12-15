@@ -41,6 +41,42 @@ describe('name tags off the route lines', () => {
     expect([p.x, p.y]).toEqual([960 - R - 8 - 60, 540 + R + 8 + H]);
     expect(lineCover(p.box, lines)).toBeGreaterThan(0);
   });
+  // Task 45: a made-up level where three lines pass the dot: straight down through it, and two crossing it at a
+  // shallow slant, so every one of the eight near spots has some line under it
+  describe('three lines through the dot', () => {
+    const tag = { s: 'Quid', x: 960, y: 540, w: 60 };
+    const lines: Seg[] = [[960, 0, 960, 1080], [0, 1020, 1920, 60], [0, 60, 1920, 1020]];
+    const around = outTo(R + 20, 3 * R + 128);
+    it('every near spot has a line under it', () => {
+      const [near] = placeTags([tag], R, H, [], SC, lines);
+      expect(lineCover(near.box, lines)).toBeGreaterThan(0);
+    });
+    it('steps out to the nearest clear side: right, 42 px from the dot', () => {
+      const [p] = placeTags([tag], R, H, [], SC, lines, around);
+      expect(lineCover(p.box, lines)).toBe(0);
+      expect(p.x).toBe(960 + 42 + 4);
+    });
+    it('keeps off an X mark there: left instead', () => {
+      const x: Box = [1000, 520, 1080, 560];
+      const [p] = placeTags([tag], R, H, [x], SC, lines, around);
+      expect(lineCover(p.box, lines)).toBe(0);
+      expect(overlaps(p.box, x)).toBe(false);
+      expect(p.box[2]).toBeLessThan(960);
+    });
+    it("does not step out nearer another pro's dot than its own, nor onto that pro's tag", () => {
+      const other = { s: 'Zven', x: 1060, y: 540, w: 60 };
+      const [p, q] = placeTags([tag, other], R, H, [dotBox(960, 540, R), dotBox(1060, 540, R)], SC, lines, around);
+      expect(p.box[2]).toBeLessThan(960);
+      expect(lineCover(p.box, lines)).toBe(0);
+      expect(overlaps(p.box, q.box)).toBe(false);
+    });
+    it('with no clear spot in reach, takes the one with the least line under it', () => {
+      const dense: Seg[] = [...lines, ...[-1, 1].flatMap(k => outTo(0, 400, 8).map((d): Seg => [0, 540 + k * d, 1920, 540 + k * d]))];
+      const spots = placeTags([tag], R, H, [], SC, dense, around);
+      expect(spots).toHaveLength(1);
+      expect(lineCover(spots[0].box, dense)).toBeGreaterThan(0);
+    });
+  });
   it('still keeps tags off each other and inside the screen', () => {
     const lines: Seg[] = [[0, 500, 1920, 500], [0, 580, 1920, 580]];
     const tags = [0, 1, 2, 3].map(i => ({ s: `Pro${i}`, x: 900 + i * 20, y: 540, w: 70 }));

@@ -347,7 +347,7 @@ function drawLabels(g: CanvasRenderingContext2D, s: number, L: LevelData, goal: 
   g.font = `600 ${fs}px ${FONT.ui}`;
   const unnamed = tags.filter(t => !named.includes(t.s));
   const ordered = byPriority(unnamed.map(t => ({ ...t, w: g.measureText(t.s).width })), light);
-  const placed = placeTags(ordered, r, fs, [...taken, ...dots], screen, lines);
+  const placed = placeTags(ordered, r, fs, [...taken, ...dots], screen, lines, lines.length ? tagReach(r) : []);
   placed.forEach(p => nameTag(g, p));
   g.textAlign = 'center';
   drawnWords = [...(you ? [you] : []), ...(gp ? [gp] : []), ...placed];
@@ -366,6 +366,10 @@ function placeGoalName(g: CanvasRenderingContext2D, s: number, name: string, goa
   return placeGoal(name, goal.x, goal.y, goal.top, goal.bottom, w, gs, taken, screen, stepOut ? outTo(ring, ring + GOAL_REACH, 16) : []);
 }
 const goalFont = (s: number) => Math.max(18, 26 * s / 0.135);
+// Task 45: on the result screen a tag whose eight sides all touch a route line steps out from its dot, 12 px at a
+// time, up to two dot radii and 120 px past its near spots (r: the dot's radius on screen); it stays its actor's
+// (labels.ts: no other dot nearer its box)
+const tagReach = (r: number) => outTo(r + 20, 3 * r + 128);
 function nameTag(g: CanvasRenderingContext2D, p: Placed) {
   g.lineJoin = 'round'; g.lineWidth = 4; g.strokeStyle = 'rgba(3,6,12,0.85)'; g.textAlign = 'left';
   g.strokeText(p.s, p.x, p.y); g.fillStyle = 'rgba(240,246,255,0.92)'; g.fillText(p.s, p.x, p.y);

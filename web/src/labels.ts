@@ -109,25 +109,36 @@ function clippedLength([bx0, by0, bx1, by1]: Box, [x0, y0, x1, y1]: Seg): number
 }
 
 // name tags (r: the actor's radius on screen, h: the text's height): above the actor, below, right, left, then the
-// four corners; of the spots that are free and inside the screen, the one with the least of `lines` (the result
-// screen's routes) under it wins, the earlier on a tie
-export function placeTags(tags: Tag[], r: number, h: number, taken: Box[], sc: Screen, lines: Seg[] = []): Placed[] {
+// four corners; around (Task 45, the result screen): then the same eight sides each of these distances from the dot's
+// centre (outTo(): nearest first), a spot only while its box is nearer its own dot than any other tag's dot. Of the
+// spots that are free (off `taken`: the X marks, the line tags, the dots; and off the tags placed before) and inside
+// the screen, the first with none of `lines` (the result screen's routes) under it wins, else the one with the least
+// under it, the earlier on a tie
+export function placeTags(tags: Tag[], r: number, h: number, taken: Box[], sc: Screen, lines: Seg[] = [], around: number[] = []): Placed[] {
   const boxes = [...taken];
   const out: Placed[] = [];
   for (const t of tags) {
-    const p = leastCovered(tagSpots(t, r, h).filter(c => inside(c.box, sc) && free(c, boxes)), lines);
+    const p = leastCovered(tagSpots(t, r, h, around, tags).filter(c => inside(c.box, sc) && free(c, boxes)), lines);
     if (!p) continue;
     boxes.push(p.box);
     out.push(p);
   }
   return out;
 }
-function tagSpots(t: Tag, r: number, h: number): Placed[] {
+function tagSpots(t: Tag, r: number, h: number, around: number[], all: Tag[]): Placed[] {
   const above = t.y - r - 10, below = t.y + r + 8 + h, right = t.x + r + 8, left = t.x - r - 8 - t.w;
-  const spots: [number, number][] = [[t.x - t.w / 2, above], [t.x - t.w / 2, below], [right, t.y + h / 3], [left, t.y + h / 3],
+  const near: [number, number][] = [[t.x - t.w / 2, above], [t.x - t.w / 2, below], [right, t.y + h / 3], [left, t.y + h / 3],
     [right, above], [left, above], [right, below], [left, below]];
-  return spots.map(([x, y]) => placed(t.s, x, y, t.w, h));
+  const out = around.flatMap(d => spotsAt(t.x, t.y, d, t.w, h)).map(([x, y]) => placed(t.s, x, y, t.w, h));
+  return [...near.map(([x, y]) => placed(t.s, x, y, t.w, h)), ...out.filter(p => nearestIsOwn(p.box, t, all))];
 }
+// the box is nearer t's dot than any other tag's dot: a tag stepped out still reads as its actor's (its middle would
+// rule out most spots beside a dot with another dot near: a wide tag's middle lies far out on its side)
+function nearestIsOwn(b: Box, t: Tag, all: Tag[]): boolean {
+  const own = toBox(b, t.x, t.y);
+  return all.every(o => o === t || toBox(b, o.x, o.y) > own);
+}
+const toBox = ([x0, y0, x1, y1]: Box, x: number, y: number) => Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(y0 - y, 0, y - y1));
 function leastCovered(spots: Placed[], lines: Seg[]): Placed | undefined {
   if (!lines.length) return spots[0];
   let best: Placed | undefined, bestCover = Infinity;
