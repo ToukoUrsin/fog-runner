@@ -9,10 +9,11 @@ export const LEVELS_PER_RUN = 3;
 // between the proven route and any sight edge in its first 8 s, map units; close_median: the median closest call of
 // the casual bot's wins, map units; start_gap_5s: the smallest gap between the start point, standing still, and any
 // sight edge in the first 5 s, map units (engine.ts startGap); arrow_rate: the share of jittered starts the arrow
-// follower gets out from (scripts/arrow.mjs; null: no route or no start) (all from pipeline/publish.py)
+// follower gets out from (scripts/arrow.mjs; null: no route or no start); ghost_rate: the same for the ghost follower,
+// without the rewind (Task 51.3) (all from pipeline/publish.py)
 export type DailyEntry = {
   id: string; tier: number; casual?: number; arrival?: number; route_min_gap_8s?: number | null; close_median?: number | null;
-  start_gap_5s?: number | null; arrow_rate?: number | null;
+  start_gap_5s?: number | null; arrow_rate?: number | null; ghost_rate?: number | null;
 };
 
 // Task 28: level 1 is fair to a first-timer: the casual bot wins it at least FAIR_CASUAL of the time and a fan who
@@ -34,9 +35,38 @@ export function isGuided(l: DailyEntry) {
   return l.arrow_rate === undefined || (l.arrow_rate !== null && l.arrow_rate >= ARROW_RATE_MIN);
 }
 
-// the rookie fair starts the arrow leads out of, else every rookie fair start
-function guidedFair(levels: DailyEntry[], casual: number): DailyEntry[] {
-  const fair = levels.filter(l => l.tier === 1 && isFairStart(l, casual)), guided = fair.filter(isGuided);
+// Task 51.3: level 1 is also one a fan who follows the gold ghost gets out of: the ghost follower (scripts/bots.ts
+// ghostRate, without the rewind) gets out from at least GHOST_RATE_MIN of its jittered starts. Never relaxed while
+// MOVING_MIN levels that could be level 1 reach it: to keep them, the tier rule relaxes first (a tier-2 level may be
+// level 1, FirstRule.top), then the fair-start rules as below. When fewer reach it even then, the best MOVING_MIN of
+// those levels do (FirstRule.ghost: the third-best rate). A level not measured (no ghost_rate) passes, and an index
+// without ghost_rate keeps level 1 rookie.
+export const GHOST_RATE_MIN = 0.8;
+export type FirstRule = { top: number; ghost: number };   // the highest tier level 1 may be; the ghost rate it needs
+
+export function isFollowable(l: DailyEntry, ghost = GHOST_RATE_MIN) {
+  return l.ghost_rate === undefined || (l.ghost_rate !== null && l.ghost_rate >= ghost);
+}
+
+export function firstRule(levels: DailyEntry[]): FirstRule {
+  if (levels.every(l => l.ghost_rate === undefined)) return { top: 1, ghost: GHOST_RATE_MIN };
+  const strict = levels.filter(l => l.tier === 1 && isGuided(l) && isMovingStart(l) && keepsClear(l) && isFollowable(l));
+  const top = strict.length >= MOVING_MIN ? 1 : 2;
+  const rates = couldOpen(levels, top).map(l => l.ghost_rate ?? 0).sort((a, b) => b - a);
+  const reach = rates.filter(r => r >= GHOST_RATE_MIN).length;
+  return { top, ghost: reach >= MOVING_MIN ? GHOST_RATE_MIN : rates[MOVING_MIN - 1] ?? 0 };
+}
+// the guided levels up to tier `top` that could be level 1 with every fair-start rule relaxed as far as it goes
+export function couldOpen(levels: DailyEntry[], top: number): DailyEntry[] {
+  const casual = FAIR_CASUAL_RELAXED[FAIR_CASUAL_RELAXED.length - 1];
+  return levels.filter(l => l.tier <= top && isGuided(l) && isMovingStart(l, FAIR_ARRIVAL_MAX_S, casual) && keepsClear(l, ROUTE_GAP_FLOOR));
+}
+
+// the fair starts level 1 may be (rookie unless the rule relaxed the tier, at the ghost rate it needs) the arrow leads
+// out of, else every one of those fair starts
+function guidedFair(levels: DailyEntry[], casual: number, rule: FirstRule): DailyEntry[] {
+  const fair = levels.filter(l => l.tier <= rule.top && isFairStart(l, casual) && isFollowable(l, rule.ghost));
+  const guided = fair.filter(isGuided);
   return guided.length ? guided : fair;
 }
 
@@ -58,20 +88,20 @@ export function isMovingStart(l: DailyEntry, arrival = FAIR_ARRIVAL_S, casual = 
 // the route gap floor and the arrival cap never relax (Tasks 39.3, 42.2, 46.2: the levels they keep out caught players).
 export const FAIR_CASUAL_RELAXED = [0.55, 0.5];
 
-// the casual win rate these levels' rookie fair starts need
-export function fairCasual(levels: DailyEntry[]): number {
-  const makesThree = (c: number) => clearFair(levels, c).filter(l => isMovingStart(l, FAIR_ARRIVAL_MAX_S, c)).length >= MOVING_MIN;
+// the casual win rate these levels' fair starts need
+export function fairCasual(levels: DailyEntry[], rule = firstRule(levels)): number {
+  const makesThree = (c: number) => clearFair(levels, c, rule).filter(l => isMovingStart(l, FAIR_ARRIVAL_MAX_S, c)).length >= MOVING_MIN;
   return [FAIR_CASUAL, ...FAIR_CASUAL_RELAXED].find(makesThree) ?? FAIR_CASUAL;
 }
 
 // the guided fair starts at this casual rate whose route keeps clear at the floor
-function clearFair(levels: DailyEntry[], casual: number): DailyEntry[] {
-  return guidedFair(levels, casual).filter(l => keepsClear(l, ROUTE_GAP_FLOOR));
+function clearFair(levels: DailyEntry[], casual: number, rule: FirstRule): DailyEntry[] {
+  return guidedFair(levels, casual, rule).filter(l => keepsClear(l, ROUTE_GAP_FLOOR));
 }
 
-// the arrival limit for these levels' rookie fair starts (the guided ones while there are any)
-export function fairArrival(levels: DailyEntry[]): number {
-  const casual = fairCasual(levels), fair = clearFair(levels, casual);
+// the arrival limit for these levels' fair starts (the guided ones while there are any)
+export function fairArrival(levels: DailyEntry[], rule = firstRule(levels)): number {
+  const casual = fairCasual(levels, rule), fair = clearFair(levels, casual, rule);
   let a = FAIR_ARRIVAL_S;
   while (a < FAIR_ARRIVAL_MAX_S && fair.filter(l => isMovingStart(l, a, casual)).length < MOVING_MIN) a++;
   return a;
@@ -89,9 +119,9 @@ export function keepsClear(l: DailyEntry, gap = ROUTE_GAP_MIN) {
   return l.route_min_gap_8s === null || (l.route_min_gap_8s !== undefined && l.route_min_gap_8s >= gap);
 }
 
-// the route gap limit for these levels' rookie fair starts (the guided, moving ones while there are any)
+// the route gap limit for these levels' fair starts (the guided, moving ones while there are any)
 export function clearGap(levels: DailyEntry[]): number {
-  return gapFor(fairStarts(levels));
+  return gapFor(fairStarts(levels, firstRule(levels)));
 }
 function gapFor(fairs: DailyEntry[]): number {
   let g = ROUTE_GAP_MIN;
@@ -99,10 +129,10 @@ function gapFor(fairs: DailyEntry[]): number {
   return g;
 }
 
-// the rookie fair starts (the guided ones while there are any) that move, else all of those
-function fairStarts(levels: DailyEntry[]): DailyEntry[] {
-  const casual = fairCasual(levels), fair = guidedFair(levels, casual);
-  const limit = fairArrival(levels), moving = fair.filter(l => isMovingStart(l, limit, casual));
+// the fair starts (the guided ones while there are any) that move, else all of those
+function fairStarts(levels: DailyEntry[], rule: FirstRule): DailyEntry[] {
+  const casual = fairCasual(levels, rule), fair = guidedFair(levels, casual, rule);
+  const limit = fairArrival(levels, rule), moving = fair.filter(l => isMovingStart(l, limit, casual));
   return moving.length ? moving : fair;
 }
 // those of these fair starts that keep clear at their relaxed limit, else all of them
@@ -152,9 +182,9 @@ export function openerArrival(levels: DailyEntry[]): number {
 // those), only those whose route keeps clear when any does; else, for an index without start_gap_5s, the quick ones
 // with a near miss, else the quick ones, else every rookie level; else every level. Task 46.2: no slow level joins to
 // make up a count (Task 42.2 let one in to keep three); Task 48: the casual rate relaxes to keep three (fairCasual),
-// and when even that cannot, the pool may hold two. In a fixed shuffled order, one step
-// a day: the same on every machine, never the same level two days running while the pool has two or more. Rookie
-// only, so level 1 can never be the day's tier-2 level as well.
+// and when even that cannot, the pool may hold two. Task 51.3: only levels the ghost follower gets out of (firstRule),
+// a tier-2 one among them when rookies alone do not make three. In a fixed shuffled order, one step a day: the same on
+// every machine, never the same level two days running while the pool has two or more. Level 2 is never level 1.
 function firstLevel(levels: DailyEntry[], day: string): string {
   const pool = firstPool(levels).map(l => l.id);
   pool.sort((a, b) => daySeed(a) - daySeed(b) || (a < b ? -1 : 1));
@@ -163,7 +193,7 @@ function firstLevel(levels: DailyEntry[], day: string): string {
 }
 
 export function firstPool(levels: DailyEntry[]): DailyEntry[] {
-  const fairs = fairStarts(levels);
+  const fairs = fairStarts(levels, firstRule(levels));
   if (fairs.length) return clearOnes(fairs);
   const rookie = levels.filter(l => l.tier === 1);
   const quickLimit = openerArrival(levels);
@@ -176,7 +206,7 @@ export function pickLevels(levels: DailyEntry[], featured: string | null, day: s
   let s = daySeed(day);
   for (let tier = 1; tier <= LEVELS_PER_RUN; tier++) {
     if (tier === LEVELS_PER_RUN && featured) { out.push(featured); break; }
-    const pool = levels.filter(l => l.tier === tier);
+    const pool = levels.filter(l => l.tier === tier && !out.includes(l.id));
     const p = pool.length ? pool : levels;
     s = Math.imul(s ^ (s >>> 15), 2246822519) >>> 0;
     out.push(tier === 1 ? firstLevel(levels, day) : p[s % p.length].id);
