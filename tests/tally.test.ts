@@ -103,6 +103,16 @@ describe('summary', () => {
     expect(medianS([1000, 4000, 2000, 9000])).toBe(3);
   });
 
+  // Task 47.6: each run is rounded to whole seconds first, so a run a few ms short of 90 s is 90 s in its hour and in the
+  // day alike, however the clock that timed it ran
+  it("takes the median over each run's own length in whole seconds", () => {
+    expect(medianS([89600])).toBe(90);
+    expect(medianS([89600, 29600])).toBe(60);
+    expect(medianS([89400, 30400])).toBe(60);
+    expect(medianS([1400, 2400])).toBe(2);
+    expect(medianS([1600, 2600])).toBe(3);  // 2 s and 3 s, not the 2.1 s mean of the raw lengths
+  });
+
   it('gives shares in whole percent, none with no runs', () => {
     expect(sharePct(1, 3)).toBe(33);
     expect(sharePct(2, 3)).toBe(67);

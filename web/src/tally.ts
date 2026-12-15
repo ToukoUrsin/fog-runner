@@ -60,16 +60,18 @@ export function lineNow(h: Heard, at: number): number {
 }
 
 // ---------- what /staff shows ----------
-// medianS: the median run in whole seconds (null: no runs); out[i]: runs whose level i runner got out
+// medianS: the median run in whole seconds (null: no runs), taken over each run's own length rounded to whole seconds
+// (runS), so every hour, the day and the CSV round alike (Task 47.6); out[i]: runs whose level i runner got out
 export interface Counts { runs: number; out: number[]; medianS: number | null; phones: number; calls: number; pings: number; peak: number }
 export interface HourRow extends Counts { hour: number }
 export interface Summary extends Counts { day: string; peakHour: number | null; lineNow: number; hours: HourRow[] }
 
 const sum = (a: number[]) => a.reduce((s, x) => s + x, 0);
+const runS = (ms: number): number => Math.round(ms / 1000);
 export function medianS(ms: number[]): number | null {
   if (!ms.length) return null;
-  const s = [...ms].sort((a, b) => a - b), m = s.length >> 1;
-  return Math.round((s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) / 1000);
+  const s = ms.map(runS).sort((a, b) => a - b), m = s.length >> 1;
+  return s.length % 2 ? s[m] : Math.round((s[m - 1] + s[m]) / 2);
 }
 // the share of runs, in whole percent (null: no runs)
 export const sharePct = (n: number, runs: number): number | null => (runs ? Math.round((100 * n) / runs) : null);

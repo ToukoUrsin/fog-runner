@@ -1269,8 +1269,10 @@ describe('the staff counts (/staff)', () => {
   const staff = async () => (await fetch(s.url + `/api/staff?${K}`)).json();
 
   // run 1 at 10:00, 90 s: level 1's runner got out, caught on level 2; one call, one ping. Run 2 at 11:00, 30 s.
+  // Task 47.6: each run starts on a set clock too, so its length is what the clock says and not 90 s less the time the
+  // server took to start on a slow machine (it read 89 s)
   beforeAll(async () => {
-    await live(at(0, 'intro'));
+    await live(at(0, 'intro'), '10:00:00.000');
     expect((await look('phone0001')).status).toBe(200);
     expect((await look('phone0002')).status).toBe(200);
     expect((await send('/api/calls', { phone: 'phone0001', run: 1, level: 0, call: 'made' })).status).toBe(200);
