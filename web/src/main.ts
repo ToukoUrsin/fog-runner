@@ -15,7 +15,7 @@ import { Bump, nextBump } from './bump';
 import { Route, replayRoute, guide, Guide, routeNext, TRAIL_S } from './route';
 import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, mergeSigned, rankOf } from './scores';
 import { cacheForOffline } from './offline';
-import { lessonIn, countWords, reallyLine, clockAt, whoLine, taskLine, madeItLine, waitLine } from './lesson';
+import { lessonIn, countWords, reallyLine, clockAt, whoLine, taskLine, madeItLine, waitLine, callsPhrase } from './lesson';
 import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
 import { introCam, frameAll, introPoints, followCam, blendCam, FOLLOW_SPAN, edgeArrow, arrowRunBox, clearOfSight, Circle, vignetteStrength, warningsOn, introLayout, ontoMap, IntroLayout, TOP_LAYOUT, BAND_FADE, cardAlpha, sightMark, SightMark, sightTarget, widenFor } from './guide';
 import { INTRO_S, INTRO_DEAF_S, WALK_OFF_S, INITIALS_DEAF_S, RESULT_DEAF_S, RESULT_WAIT_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
@@ -751,7 +751,7 @@ function layoutResult(r: Run, route: Route | null): ResultView {
   const head = verdict(r), really = reallyLine(r.L);
   const left = PANEL_WORDS - [head, really, ...promptLines().map(p => p.s)].reduce((n, s) => n + countWords(s), 0);
   // the lesson is the takeaway (Task 27.1): the points line gives up the route's share before the lesson goes
-  const forms = pointsLines(r);
+  const forms = pointsLines(r, route);
   const points = forms.find(p => lessonIn(r, route, left - countWords(p))) ?? forms[0];
   const teach = lessonIn(r, route, left - countWords(points));
   add(head, VERDICT_SIZE, r.outcome!.kind === 'reached' ? COL.goal : COL.gold, 800);
@@ -769,10 +769,10 @@ function verdict(r: Run) {
   return o.kind === 'caught' ? `SEEN BY ${o.by.toUpperCase()}` : "TIME'S UP";
 }
 // the level's score with what it paid for, longest first: short of the goal, the share of the route gained (never the
-// time survived, Task 41.2); and the close calls (each one is in the score)
-function pointsLines(r: Run): string[] {
+// time survived, Task 41.2); and the close calls, as the lesson's closest call reads (lesson.ts callsPhrase)
+function pointsLines(r: Run, route: Route | null): string[] {
   if (!r.moved) return ['+0 POINTS: the light never moved'];
-  const n = r.nearMisses.length, pts = `+${r.score()} POINTS`, calls = `${n ? n : 'no'} close call${n === 1 ? '' : 's'}`;
+  const pts = `+${r.score()} POINTS`, calls = callsPhrase(r, route);
   if (r.outcome!.kind === 'reached') return [`${pts} · ${calls}`];
   return [`${pts} · ${Math.round(r.progress() * 100)}% of the route · ${calls}`, `${pts} · ${calls}`];
 }

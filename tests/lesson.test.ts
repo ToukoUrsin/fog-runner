@@ -2,9 +2,9 @@
 // closest call. Checked on a small hand-made level (a room of floor, a game clock that starts at 28:40).
 import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
-import { Run, Walk, LevelData, PlayerData, EventData, Outcome, NWC, MAPN, FPS } from '../web/src/engine';
+import { Run, Walk, LevelData, PlayerData, EventData, Outcome, NWC, MAPN, FPS, RC, RT, NEAR } from '../web/src/engine';
 import { Route, replayRoute } from '../web/src/route';
-import { lesson, lessonIn, countWords, reallyLine, place, compass, clockAt, whoLine, taskLine, madeItLine, waitLine, nearestFrame, WHO_WORDS, PASS_NEAR } from '../web/src/lesson';
+import { lesson, lessonIn, countWords, reallyLine, place, compass, clockAt, whoLine, taskLine, madeItLine, waitLine, nearestFrame, callsPhrase, WHO_WORDS, PASS_NEAR } from '../web/src/lesson';
 import { playLevel, random } from '../scripts/bots';
 
 // walk cells x, y 2000..8000
@@ -127,6 +127,54 @@ describe('lesson after a win or the clock running out', () => {
   it('is empty while the level still runs, and when no enemy is ever there', () => {
     expect(lesson(new Run(level([]), room()), null)).toBe('');
     expect(lesson(play(level([]), 1, 0), null)).toBe('');
+  });
+});
+
+// Task 46.4: "The level 1 win screen says 'Closest call: 70 units from CoreJJ's sight.' and below it '+1298 POINTS · no
+// close calls'." The points line's close calls must agree with the closest call the lesson names.
+describe('the close calls agree with the closest call', () => {
+  // walking east along y = 5000, past an enemy (or a tower) off units outside its sight edge, closest at x = 4000
+  const past = (off: number) => play(level([enemy('CoreJJ', 4000, 5000 + RC + off)]), 1, 0);
+  const shown = (s: string) => { const m = s.match(/^Closest call: (under 10|[\d,]+) units/); return m && (m[1] === 'under 10' ? 0 : Number(m[1].replace(',', ''))); };
+
+  it('a closest call over the close-call distance reads as none within it', () => {
+    const r = past(70);
+    expect(r.outcome!.kind).toBe('reached');
+    expect(r.nearMisses).toEqual([]);
+    expect(lesson(r, null)).toBe("Closest call: 70 units from CoreJJ's sight at 28:42.");
+    expect(callsPhrase(r, null)).toBe(`no close calls within ${NEAR} units`);
+  });
+
+  it('a counted pass is one close call, and the lesson names it', () => {
+    const r = past(30);
+    expect(r.nearMisses.map(n => n.name)).toEqual(['CoreJJ']);
+    expect(shown(lesson(r, null))).toBeLessThanOrEqual(NEAR);
+    expect(callsPhrase(r, null)).toBe('1 close call');
+  });
+
+  it('a tower sight passed within the distance is a close call too, though not one that scores', () => {
+    const L = level([]);
+    L.towers = [{ x: 4000, y: 5000 + RT + 40, team: 'enemy', falls: null }];
+    const r = play(L, 1, 0);
+    expect(r.outcome!.kind).toBe('reached');
+    expect(r.nearMisses).toEqual([]);
+    expect(lesson(r, null)).toBe('Closest call: 40 units from tower sight at 28:42.');
+    expect(callsPhrase(r, null)).toBe('1 close call');
+  });
+
+  it('never says none within the distance beside a closest call that reads within it, at any offset', () => {
+    for (let off = 0; off <= 120; off += 5) {
+      const r = past(off), at = `${off} units off`;
+      expect(r.outcome!.kind, at).toBe('reached');
+      const units = shown(lesson(r, null)), calls = callsPhrase(r, null);
+      expect(units, at).not.toBeNull();
+      if (calls.startsWith('no close calls')) expect(units!, at).toBeGreaterThan(NEAR);
+      else expect([units! <= NEAR, calls], at).toEqual([true, `${Math.max(1, r.nearMisses.length)} close call`]);
+    }
+  });
+
+  it('says nothing about a closest call when no enemy is ever there', () => {
+    expect(callsPhrase(play(level([]), 1, 0), null)).toBe(`no close calls within ${NEAR} units`);
   });
 });
 

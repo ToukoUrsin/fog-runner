@@ -1,7 +1,7 @@
 // One line on the result screen that teaches the skill the game is about, map awareness: what caught you and where
 // the route went instead, or how close the closest call came. Computed from the level data with real names and
 // game clocks. Pure (no DOM).
-import { LevelData, Run, Outcome, FPS, RC, RT, MAPN, danger } from './engine';
+import { LevelData, Run, Outcome, FPS, RC, RT, MAPN, NEAR, danger } from './engine';
 import { Route, routeWaits } from './route';
 
 type Caught = Extract<Outcome, { kind: 'caught' }>;
@@ -69,17 +69,36 @@ function lessons(r: Run, route: Route | null): string[] {
   const o = r.outcome;
   if (!o) return [];
   if (o.kind === 'caught') return caughtLines(r, o, route);
-  if (o.kind === 'time' && route) {
-    const c = closestCall(r, route.pts.map(([x, y], f) => [f / FPS, x, y]));
-    if (c) {
-      const u = units(c.margin), from = `from ${sight(c.who)}`;
-      return [`The route kept ${u} ${from} at ${clockAt(r.L, c.t)}.`, `The route kept ${u} ${from}.`, `The route kept ${u} clear.`];
-    }
+  const kept = o.kind === 'time' && route ? routeCall(r, route) : null;
+  if (kept) {
+    const u = units(kept.margin), from = `from ${sight(kept.who)}`;
+    return [`The route kept ${u} ${from} at ${clockAt(r.L, kept.t)}.`, `The route kept ${u} ${from}.`, `The route kept ${u} clear.`];
   }
-  const c = closestCall(r, r.path);
+  const c = shownCall(r, route);
   if (!c) return [];
   const u = units(c.margin), from = `from ${sight(c.who)}`;
   return [`Closest call: ${u} ${from} at ${clockAt(r.L, c.t)}.`, `Closest call: ${u} ${from}.`, `Closest call: ${u}.`];
+}
+
+function routeCall(r: Run, route: Route) { return closestCall(r, route.pts.map(([x, y], f) => [f / FPS, x, y])); }
+// The closest call the lesson names, null when it names none: after a win, or the clock running out with no route
+// that met a sight, the nearest the light came to a sight along its path or at a counted near miss (the path keeps
+// every third frame, a near miss is noted on any frame)
+export function shownCall(r: Run, route: Route | null): Call | null {
+  const o = r.outcome;
+  if (!o || o.kind === 'caught' || (o.kind === 'time' && route && routeCall(r, route))) return null;
+  let best = closestCall(r, r.path);
+  for (const n of r.nearMisses) if (!best || n.gap < best.margin) best = { margin: n.gap, who: n.name, t: n.t };
+  return best;
+}
+// Task 46.4: the close calls on the points line, never against the closest call the lesson names: the counted near
+// misses (each in the score); none counted, "1 close call" when the closest call reads within NEAR (as its rounded
+// units read, a tower's too), else "no close calls within 60 units", so a closest call of 70 units reads as over it
+export function callsPhrase(r: Run, route: Route | null): string {
+  const n = r.nearMisses.length;
+  if (n) return `${n} close call${n === 1 ? '' : 's'}`;
+  const c = shownCall(r, route);
+  return c && tens(c.margin) <= NEAR ? '1 close call' : `no close calls within ${NEAR} units`;
 }
 
 // "Really: Loki caught at 29:29": what the real player met, from the level file; the game's end when he was never
@@ -180,8 +199,9 @@ function callsAt(r: Run, t: number, x: number, y: number): Call[] {
 }
 
 function sight(who: string) { return who === 'tower' ? 'tower sight' : `${who}'s sight`; }
+function tens(m: number) { return Math.round(m / 10) * 10; }
 function units(m: number) {
-  const r = Math.round(m / 10) * 10;
+  const r = tens(m);
   return r < 10 ? 'under 10 units' : `${r.toLocaleString('en-US')} units`;
 }
 

@@ -493,8 +493,9 @@ export function alertLevel(threats: Threat[]): Alert {
 }
 
 export type Outcome = { kind: 'reached'; t: number } | { kind: 'caught'; t: number; by: string; x: number; y: number } | { kind: 'time'; t: number };
-// one enemy player passed close: t is the time of the pass, k the enemy's index in Run.enemies
-export type NearMiss = { k: number; name: string; t: number; frame: number };
+// one enemy player passed close: t is the time of the pass, k the enemy's index in Run.enemies, gap the units outside
+// its sight edge then (the result screen's closest call, lesson.ts)
+export type NearMiss = { k: number; name: string; t: number; frame: number; gap: number };
 
 export class Run {
   t = 0;               // seconds since the level started
@@ -568,7 +569,7 @@ export class Run {
       if (this.nearMisses.some(n => n.k === k) || this.nearPending.some(n => n.k === k) || !e.tr.isAlive(this.t)) return;
       const [ex, ey] = e.tr.at(this.t);
       const d = Math.hypot(this.x - ex, this.y - ey);
-      if (d >= RC && d < RC + NEAR) this.nearPending.push({ k, name: e.name, t: this.t, frame: this.frame });
+      if (d >= RC && d < RC + NEAR) this.nearPending.push({ k, name: e.name, t: this.t, frame: this.frame, gap: d - RC });
     });
   }
   // a pass counts once the light has stayed unseen NEAR_HOLD frames since, or the level ended unseen; at most NEAR_MAX

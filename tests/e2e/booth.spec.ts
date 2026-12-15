@@ -296,7 +296,11 @@ for (const [width, height] of [[1366, 768], [1280, 720]]) {
       const near = await page.evaluate(() => { const run = (window as any).__fog.run(); return { moved: run.moved, n: run.nearMisses.length }; });
       const points = r.lines.find((l: string) => /^\+\d+ POINTS/.test(l));
       expect(points, 'the points line').toBeDefined();
-      if (near.moved) expect(points, 'close calls listed').toContain(`${near.n || 'no'} close call`);
+      if (near.moved && near.n) expect(points, 'close calls listed').toContain(`${near.n} close call`);
+      // Task 46.4: none counted, the close calls agree with the closest call the lesson names (lines wrap, so joined)
+      const closest = r.lines.join(' ').match(/Closest call: (under 10|[\d,]+) units/);
+      const within = closest !== null && (closest[1] === 'under 10' || Number(closest[1].replace(',', '')) <= 60);
+      if (near.moved && !near.n && closest) expect(points, 'close calls agree with the closest call').toContain(within ? '1 close call' : 'no close calls within 60 units');
       const [x0, y0, x1, y1] = r.box;
       expect(y1, 'the panel fits the screen').toBeLessThanOrEqual(1080);
       const under = r.gold.filter(([x, y]: number[]) => x >= x0 && x <= x1 && y >= y0 && y <= y1);
