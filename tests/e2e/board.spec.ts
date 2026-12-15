@@ -212,7 +212,7 @@ test.describe('a signed run survives a server restart', () => {
 test.describe('a reload during a run', () => {
   test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
 
-  test('resumes at the level it was on with the score so far, and the server accepts the run', async ({ page }) => {
+  test('resumes at the level it was on with the score so far, and the server accepts the run', async ({ page, request }) => {
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(String(e)));
     await page.goto('/');
@@ -222,6 +222,8 @@ test.describe('a reload during a run', () => {
     await page.waitForFunction(on => on.includes((window as any).__fog?.state().state), SESSION_ON, { timeout: 30000, polling: 100 });
     await playUntil(page, s => s.state === 'intro' && s.level === 1);
     const before: Shown = await st(page);
+    const kept = await page.evaluate(() => JSON.parse(sessionStorage.getItem('fog-run') ?? 'null'));
+    expect(kept?.inputs?.length, 'level 1 is kept for the reload').toBe(1);
 
     await page.reload();
     await waitState(page, 'intro', 30000);
@@ -233,11 +235,22 @@ test.describe('a reload during a run', () => {
     await waitState(page, 'initials');
     await page.evaluate(() => (window as any).__fog.setSpeed(1));
     const score: number = (await st(page)).score;
+    const posted = page.waitForRequest(isPost, { timeout: 30000 });
     const answered = page.waitForResponse(r => isPost(r.request()), { timeout: 30000 });
     await sign(page, FED);
-    const res = await answered;
-    expect(res.status(), 'the server replays the run').toBe(200);
-    expect((await res.json()).score, "the server's replay scores what the game showed").toBe(score);
+    const run = (await posted).postDataJSON();
+    expect(run.inputs.length, 'one input per level of the session').toBe(3);
+    expect(run.inputs[0], 'the level played before the reload').toBe(kept.inputs[0]);
+    expect(run.levels).toEqual(kept.ids);
+    expect((await answered).status(), 'the server replays the run').toBe(200);
+    // Task 47.1: sw.js controls the page, and Playwright got no body for the page's own POST (res.json() hung), so
+    // the server is asked again with the same run: stored once by its id, it answers with the score it replayed
+    const again = await request.post('/api/scores', { data: run });
+    expect(again.status()).toBe(200);
+    expect((await again.json()).score, "the server's replay scores what the game showed").toBe(score);
+    // a run the server rejects (the level before the reload left out) is answered, not left hanging
+    const cut = await request.post('/api/scores', { data: { ...run, inputs: run.inputs.slice(1) }, timeout: 10000 });
+    expect(cut.status(), 'a run without its first level is refused').toBe(400);
     expect((await signedHere(page)).map(r => r.initials)).toContain(RESUMED);
 
     await waitState(page, 'board', 5000);   // signed: a reload now starts fresh

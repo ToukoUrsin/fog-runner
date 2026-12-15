@@ -516,15 +516,19 @@ function readBody(req, done, max = MAX_BODY_BYTES) {
 }
 function postScore(req, res) {
   if (limited(clientIp(req))) return send(res, 429, { error: 'slow down' });
+  // the body arrives after route()'s try: a run that throws is answered here, never left without a reply
   readBody(req, body => {
-    const run = body === null ? null : parseRun(body);
-    if (!run) return send(res, 400, { error: 'bad run' });
-    const day = today();
-    let score;
-    try { score = replayedScore(run, day); } catch (e) { console.error('levels', e.message); return send(res, 503, { error: 'no level data' }); }
-    if (score === null) return send(res, 400, { error: "not today's levels" });
-    send(res, 200, storeRun(day, run, score));
+    try { answerRun(res, body); } catch { if (res.headersSent) res.destroy(); else send(res, 400, { error: 'bad run' }); }
   });
+}
+function answerRun(res, body) {
+  const run = body === null ? null : parseRun(body);
+  if (!run) return send(res, 400, { error: 'bad run' });
+  const day = today();
+  try { todaysLevels(day); walkMask(); } catch (e) { console.error('levels', e.message); return send(res, 503, { error: 'no level data' }); }
+  const score = replayedScore(run, day);
+  if (score === null) return send(res, 400, { error: "not today's levels" });
+  send(res, 200, storeRun(day, run, score));
 }
 function serveStatic(pathname, req, res) {
   let p;
