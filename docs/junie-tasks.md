@@ -473,3 +473,9 @@ AssertionError: expected 'Quid sees the goal now. He moves off …' to be '' // 
     105|   it('a dead enemy over the goal does not count', () => {
 Decide whether waitLine (Task 43.5) or the test is wrong against Task 43 item 5 and fix it.
 2. tests/e2e/booth.spec.ts:517 "result screen name tags off the route lines at 1920x1080 > the tags of today's three levels keep off the gold, white and green lines": share of name tags clear of every route line 0.65, needs >= 0.8. Likely Task 43.4b (the goal's name steps around its ring) or the new level-1 pool and trail; find why tags now land on route lines and fix the label placement (not the threshold).
+
+## Task 45: result name tags clear of the route lines on every day
+
+tests/e2e/booth.spec.ts:517 "result screen name tags off the route lines at 1920x1080" fails on a clean remote run on 15 Dec 2026 (share clear 0.65, needs 0.8): RESULT TAGS ON LINES [{"level":"2764759-g3-2820-thanatos-pit","tag":"APA","px":18},{"level":"2764759-g3-2820-thanatos-pit","tag":"Yeon","px":34},{"level":"2911104-g1-2337-blaber-pit","tag":"Zven","px":30},{"level":"2911104-g1-2337-blaber-pit","tag":"Thanatos","px":30},{"level":"2911104-g1-2337-blaber-pit","tag":"Berserker","px":30},{"level":"2911104-g1-2337-blaber-pit","tag":"Saint","px":33},{"level":"2825047-g5-2831-loki-pit","tag":"Thanatos","px":30}]. On 14 Dec the same test passed; it depends on the day's levels. Task 44.2 did not fix it.
+1. On the result screen, every name tag takes a spot clear of the gold, white and green route lines (and the X marks and other tags): try the 8 sides at growing distances from the dot, and only if none is free keep the one crossing the least line length. Unit test the placement on a made-up level where three lines pass the dot.
+2. Make the Playwright test cover today and the next 7 days (as the intro-label test does), so it no longer depends on the day, and keep the 0.8 share (or higher if the new placement allows).
