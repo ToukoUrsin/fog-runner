@@ -5,7 +5,7 @@
 // reload interrupted starts again from its intro, so every kept input is a whole level. Pure (no DOM): the storage
 // is passed in.
 import { LevelData, Walk } from './engine';
-import { isInput, replay } from './record';
+import { isInput, replay, rewindsFor } from './record';
 
 export const RESUME_KEY = 'fog-run';
 export interface KeptRun { day: string; ids: string[]; inputs: string[] }
@@ -32,6 +32,6 @@ function isKeptRun(v: unknown, day: string, known: (id: string) => boolean): v i
 
 // each finished level's score and outcome, as the server's replay gives them
 export function replayed(levels: LevelData[], walk: Walk, inputs: string[]) {
-  const runs = inputs.map((input, i) => replay(levels[i], walk, input));
+  const runs = inputs.map((input, i) => replay(levels[i], walk, input, rewindsFor(i)));
   return { scores: runs.map(r => r.score()), outcomes: runs.map(r => r.outcome!.kind) };   // replay plays to the end
 }

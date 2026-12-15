@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { Run, Walk, LevelData, NWC, RC, NEAR_POINTS } from '../web/src/engine.ts';
-import { Recorder, replay, MAX_INPUT_CHARS } from '../web/src/record.ts';
+import { Recorder, replay, rewindsFor, MAX_INPUT_CHARS } from '../web/src/record.ts';
 import { pickLevels } from '../web/src/daily.ts';
 
 const SERVER = path.join(__dirname, '..', 'server', 'server.mjs');
@@ -61,7 +61,7 @@ function writeLevels(webRoot: string, make = openLevel) {
   for (const id of IDS) fs.writeFileSync(path.join(data, 'levels', `${id}.json`), JSON.stringify(make(id)));
 }
 // what the server should store for these inputs on the open levels
-const openScore = (inputs: string[]) => inputs.reduce((sum, s, i) => sum + replay(openLevel(IDS[i]), new Walk(OPEN_WALK), s).score(), 0);
+const openScore = (inputs: string[]) => inputs.reduce((sum, s, i) => sum + replay(openLevel(IDS[i]), new Walk(OPEN_WALK), s, rewindsFor(i)).score(), 0);
 const WIN = '200f';      // straight right: reaches the goal at frame 148, the rest is ignored
 const run = (initials: string, inputs: string[], extra: Partial<RunBody> = {}): RunBody => ({ initials, levels: IDS, inputs, ...extra });
 // a run that walks right for `frames` frames on each level and stands still after, unseen until the time is up: per level
@@ -456,6 +456,41 @@ describe('a replayed run with a near miss', () => {
     const inGame = games.reduce((sum, g) => sum + g.live.score(), 0);
     expect(inGame).toBe(openScore([WIN, WIN, WIN]) + 3 * NEAR_POINTS);
     const r = await post(s, run('NMS', games.map(g => g.input)));
+    expect(r.status).toBe(200);
+    expect(JSON.parse(r.body).score).toBe(inGame);
+  });
+});
+
+// Task 50.2: the open level with one enemy 100 units inside sight of the straight walk to the goal: walking right is
+// seen near x = 2030; 200 units lower the walk passes it unseen
+function seenLevel(id: string): LevelData {
+  return { ...openLevel(id), players: [{ name: 'Busio', team: 'enemy', fan: false, samples: [[0, 2500, 1000 + RC - 100]], alive: [] }] };
+}
+describe('a replayed run with the rewind on level 1', () => {
+  let s: Server;
+  beforeAll(async () => { s = await startServer(tempDir('rewind'), NOON, makeSite(true, seenLevel).webRoot); });
+  afterAll(() => s.stop());
+
+  // as the game plays level i: right until seen; after a rewind 18 frames down (200 units), then right to the goal
+  function played(id: string, i: number): { live: Run; input: string } {
+    const live = new Run(seenLevel(id), new Walk(OPEN_WALK), rewindsFor(i)), rec = new Recorder();
+    const hold = (dx: number, dy: number, until: () => boolean) => {
+      while (!live.outcome && !until()) { live.step(dx, dy); rec.push(dx, dy); }
+    };
+    hold(1, 0, () => live.rewound !== null);
+    let down = 18;
+    hold(0, -1, () => down-- === 0);
+    hold(1, 0, () => false);
+    return { live, input: rec.text() };
+  }
+
+  it('scores the same on the server as in the game: level 1 rewound and reached, the others caught', async () => {
+    const games = IDS.map(played);
+    expect(games.map(g => g.live.outcome?.kind)).toEqual(['reached', 'caught', 'caught']);
+    expect(games[0].live.rewound).not.toBeNull();
+    expect(replay(seenLevel(IDS[0]), new Walk(OPEN_WALK), games[0].input).outcome?.kind).toBe('caught');
+    const inGame = games.reduce((sum, g) => sum + g.live.score(), 0);
+    const r = await post(s, run('RWD', games.map(g => g.input)));
     expect(r.status).toBe(200);
     expect(JSON.parse(r.body).score).toBe(inGame);
   });
@@ -1527,7 +1562,7 @@ describe.skipIf(!hasRealData)('a recorded run on the real levels', () => {
     }
     return rec.text();
   }
-  const replayed = (inputs: string[]) => levels.reduce((sum, L, i) => sum + replay(L, walk, inputs[i]).score(), 0);
+  const replayed = (inputs: string[]) => levels.reduce((sum, L, i) => sum + replay(L, walk, inputs[i], rewindsFor(i)).score(), 0);
 
   it('accepts the winning run with the replayed score', async () => {
     for (const L of levels) expect(L.oracle_path, `oracle path of ${L.id}`).toBeTruthy();

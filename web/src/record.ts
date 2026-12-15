@@ -38,10 +38,14 @@ export function* moves(input: string): Generator<Move> {
   }
 }
 
-// The level played again on the recorded input. Input after the level ended is ignored;
+// Task 50.2: the rewinds the session's level i (0 is level 1) gets, in the game and in the server's replay alike: one
+// on level 1, so once a session
+export function rewindsFor(i: number): number { return i === 0 ? 1 : 0; }
+
+// The level played again on the recorded input, with the rewinds it had. Input after the level ended is ignored;
 // once the input runs out the light stands still until the level ends.
-export function replay(L: LevelData, walk: Walk, input: string): Run {
-  const r = new Run(L, walk);
+export function replay(L: LevelData, walk: Walk, input: string, rewinds = 0): Run {
+  const r = new Run(L, walk, rewinds);
   for (const [dx, dy] of moves(input)) {
     if (r.outcome) break;
     r.step(dx, dy);

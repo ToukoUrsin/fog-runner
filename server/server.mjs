@@ -9,7 +9,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Walk } from '../web/src/engine.ts';
-import { replay, isInput } from '../web/src/record.ts';
+import { replay, isInput, rewindsFor } from '../web/src/record.ts';
 import { LEVELS_PER_RUN, pickLevels, today } from '../web/src/daily.ts';
 import { topRuns } from '../web/src/rows.ts';
 import { boothCodeFrom, isBoothCode, newBoothCode } from '../web/src/pairing.ts';
@@ -125,12 +125,13 @@ function walkMask() {
   walk ??= new Walk(new Uint8Array(fs.readFileSync(path.join(LEVELS, 'walk.bin'))));
   return walk;
 }
-// the run's score as the engine replays it, or null when the run is not on today's three levels
+// the run's score as the engine replays it (level 1 with its rewind, as the game played it), or null when the run is
+// not on today's three levels
 function replayedScore(run, day) {
   const { ids, levels } = todaysLevels(day);
   if (run.levels.some((id, i) => id !== ids[i])) return null;
   const w = walkMask();
-  return levels.reduce((sum, L, i) => sum + replay(L, w, run.inputs[i]).score(), 0);
+  return levels.reduce((sum, L, i) => sum + replay(L, w, run.inputs[i], rewindsFor(i)).score(), 0);
 }
 // a run sent twice (an offline booth retrying) is stored once
 function storeRun(day, run, score) {
