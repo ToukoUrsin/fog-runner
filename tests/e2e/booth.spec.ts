@@ -645,23 +645,27 @@ test.describe('a calm start', () => {
 // Task 21: no input bleeds from one screen into the next. On the film-capture clock (60 ticks a second of game time).
 test.describe('no input bleed', () => {
   test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
-  // level 1 played to its result holding `hold`, then `leave` pressed 0.9 s in: the intro of level 2 (hold stays held)
-  async function toSecondIntro(page: Page, hold: string, leave: string) {
+  // level 1 played to its result holding the right arrow, let go as it ends; then `leave` pressed 1.2 s in (Task 46.3:
+  // the result takes a press 0.8 s after the last arrow it saw held, which the frames ticked past the end may have):
+  // the intro of level 2, with `leave` still held when `keep`
+  async function toSecondIntro(page: Page, leave: string, keep = false) {
     await page.goto('/');
     await waitState(page, 'attract', 30000);
     await tap(page);
     await waitState(page, 'intro');
-    return page.evaluate(([hold, leave]) => {
+    return page.evaluate(([leave, keep]) => {
       const f = (window as any).__fog;
       f.manual(true);
       f.tick(60);
-      f.press(hold);
+      f.press('ArrowRight');
       while (f.state().state === 'play') f.tick(5);
-      f.tick(Math.ceil((0.9 - f.state().stateT) * 60));
-      f.press(leave); f.release(leave);
+      f.release('ArrowRight');
+      f.tick(Math.ceil((1.2 - f.state().stateT) * 60));
+      f.press(leave);
+      if (!keep) f.release(leave);
       f.tick(36);   // 0.6 s: past the intro's deaf half second, so the next press is the intro's own
       return f.state();
-    }, [hold, leave]);
+    }, [leave, keep] as const);
   }
   // level 1 played holding the right arrow (after the first second, so the fan touched it): its result, not asking
   async function toFirstResult(page: Page) {
@@ -735,8 +739,7 @@ test.describe('no input bleed', () => {
   });
 
   test('after a result the next intro waits for a press, and no press cuts its countdown short', async ({ page }) => {
-    const intro = await toSecondIntro(page, 'ArrowRight', 'ArrowLeft');
-    await page.evaluate(() => (window as any).__fog.release('ArrowRight'));
+    const intro = await toSecondIntro(page, 'ArrowLeft');
     expect([intro.state, intro.level, intro.counting]).toEqual(['intro', 1, false]);
     const s = await page.evaluate(() => {
       const f = (window as any).__fog;
@@ -759,10 +762,9 @@ test.describe('no input bleed', () => {
   // Task 23: a level never starts without the player. Task 39.3: "I idled about 45 s on the level 3 intro card and the
   // run was dropped unsigned": after 45 s with no input the card asks "Still playing?"; only no answer frees the booth
   test('a waiting intro never starts by itself; after 45 s it asks "Still playing?", then goes back to attract', async ({ page }) => {
-    await toSecondIntro(page, 'ArrowRight', 'ArrowLeft');
+    await toSecondIntro(page, 'ArrowLeft');
     const s = await page.evaluate(() => {
       const f = (window as any).__fog;
-      f.release('ArrowRight');
       f.tick(44 * 60);
       const waiting = { ...f.state(), t: f.run().t };
       f.tick(2 * 60);
@@ -781,10 +783,9 @@ test.describe('no input bleed', () => {
   });
 
   test('a press answers "Still playing?" on an intro: the run goes on, and the next press starts the countdown', async ({ page }) => {
-    await toSecondIntro(page, 'ArrowRight', 'ArrowLeft');
+    await toSecondIntro(page, 'ArrowLeft');
     const s = await page.evaluate(() => {
       const f = (window as any).__fog;
-      f.release('ArrowRight');
       const before = f.state();
       f.tick(46 * 60);
       const asked = f.state();
@@ -811,11 +812,10 @@ test.describe('no input bleed', () => {
     await waitState(page, 'intro');
     const first = await page.evaluate(() => { const f = (window as any).__fog; f.manual(true); f.tick(70); return f.state().prompt; });
     expect(first, 'level 1: the number only (the intro ran on wall time until manual)').toMatch(/^GO IN [12]$/);
-    const later = await toSecondIntro(page, 'ArrowRight', 'ArrowLeft');
+    const later = await toSecondIntro(page, 'ArrowLeft');
     expect(later.prompt, 'a later level waits for its press first').toMatch(/TO START$/);
     const counting = await page.evaluate(() => {
       const f = (window as any).__fog;
-      f.release('ArrowRight');
       f.press('ArrowUp'); f.release('ArrowUp'); f.tick(1);
       return f.state().prompt;
     });
@@ -843,10 +843,9 @@ test.describe('no input bleed', () => {
 
   // Task 24: one press, one screen
   test('a diagonal pressed on a result leaves it, and the next intro still waits for its own press', async ({ page }) => {
-    await toSecondIntro(page, 'ArrowRight', 'ArrowLeft');
+    await toSecondIntro(page, 'ArrowLeft');
     const s = await page.evaluate(() => {
       const f = (window as any).__fog;
-      f.release('ArrowRight');
       f.press('ArrowRight');                       // level 2 starts, played holding it
       while (f.state().state !== 'result') f.tick(5);
       f.release('ArrowRight');
@@ -866,7 +865,7 @@ test.describe('no input bleed', () => {
   });
 
   test('an arrow held from the level before does not steer until it is released', async ({ page }) => {
-    const intro = await toSecondIntro(page, 'ArrowRight', 'ArrowDown');   // ArrowRight still held
+    const intro = await toSecondIntro(page, 'ArrowRight', true);   // the arrow that left the result, still held
     expect(intro.stale).toEqual(['r']);
     const s = await page.evaluate(() => {
       const f = (window as any).__fog;
