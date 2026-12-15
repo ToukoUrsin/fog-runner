@@ -261,11 +261,12 @@ test.describe('the route that existed', () => {
   });
 });
 
-// Task 50.2: level 1's first catch is taken back 3 s under "SEEN — TRY FROM 3 S AGO", held 1.2 s; the second ends it
+// Task 50.2: level 1's first catch is taken back under "SEEN — TRY AGAIN FROM HERE", held 1.2 s; the second ends it.
+// Task 51.1: back to a frame before the catch, the light clear of every sight there by REWIND_GAP
 test.describe('the rewind on level 1', () => {
   test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
 
-  test('the first catch rewinds 3 s under its note, the second catch ends the level', async ({ page }) => {
+  test('the first catch rewinds to a clear spot under its note, the second catch ends the level', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(String(e)));
     await page.goto('/');
@@ -290,7 +291,8 @@ test.describe('the rewind on level 1', () => {
       f.padA();
       while (f.state().state === 'play' && !f.rewind().rewound) { toEnemy(); f.tick(1, 30); }
       all();
-      const rewound = f.rewind().rewound, at = { note: f.rewind().note, t: f.run().t, state: f.state().state };
+      const run = f.run(), clear = run.clearFrom(run.x, run.y, run.frame);
+      const rewound = f.rewind().rewound, at = { note: f.rewind().note, t: run.t, state: f.state().state, clear };
       f.tick(30, 30);
       const held = { note: f.rewind().note, t: f.run().t };
       f.tick(10, 30);
@@ -300,12 +302,13 @@ test.describe('the rewind on level 1', () => {
       return { rewound, at, held, after, end: f.state() };
     });
     expect(r.rewound, 'level 1 was seen once and rewound').not.toBeNull();
-    expect(r.at).toMatchObject({ note: 'SEEN \u2014 TRY FROM 3 S AGO', state: 'play' });
-    expect(r.at.t).toBeCloseTo(Math.max(0, r.rewound.t - 3), 5);
-    expect(r.held, 'the game holds while the note shows').toEqual({ note: 'SEEN \u2014 TRY FROM 3 S AGO', t: r.at.t });
+    expect(r.at).toMatchObject({ note: 'SEEN \u2014 TRY AGAIN FROM HERE', state: 'play' });
+    expect(r.at.t).toBeLessThan(r.rewound.t);
+    expect(r.at.t === 0 || r.at.clear, 'back at the start or where no sight comes within REWIND_GAP for 3 s').toBe(true);
+    expect(r.held, 'the game holds while the note shows').toEqual({ note: 'SEEN \u2014 TRY AGAIN FROM HERE', t: r.at.t });
     expect(r.after.note, 'the note is gone after 1.2 s').toBe('');
     expect(r.after.state).toBe('play');
-    expect(r.after.t, 'play goes on from 3 s before the catch').toBeGreaterThan(r.at.t);
+    expect(r.after.t, 'play goes on from where the rewind put it').toBeGreaterThan(r.at.t);
     expect(r.end.state).toBe('result');
     expect(r.end.outcome.kind, 'a second catch ends the level').toBe('caught');
     expect(errors).toEqual([]);

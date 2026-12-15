@@ -497,12 +497,16 @@ export type Catch = Extract<Outcome, { kind: 'caught' }>;
 // one enemy player passed close: t is the time of the pass, k the enemy's index in Run.enemies, gap the units outside
 // its sight edge then (the result screen's closest call, lesson.ts)
 export type NearMiss = { k: number; name: string; t: number; frame: number; gap: number };
-// Task 50.2: a run given a rewind (record.ts rewindsFor: level 1's, once a session) is not ended by its first catch:
-// it goes back REWIND_S s, the light, its path and the clock (so every enemy with it), as it was then. Near misses
-// counted in the span taken back are dropped, and none is noted again until the clock is past that catch.
+// Task 50.2: a run given a rewind (record.ts rewindsFor: level 1's, once a session) is not ended by its first catch.
+// Task 51.1: it goes back to a real second chance, not 3 s before the catch (often a catch already certain, and a fan
+// who follows the gold ghost walked into it again): to the latest frame, before the catch and at least REWIND_S s before
+// the route arrives, at which the level's route stands at least REWIND_GAP outside every sight for the REWIND_S s after
+// it. The light is put on the route there and the clock goes back with it (so every enemy, and the gold ghost, which
+// walks the route on the level clock, start from there with it). Without a route (or no such frame): the start. Near
+// misses not yet counted then are dropped, and none is noted again until the clock is past that catch.
 export const REWIND_S = 3;
+export const REWIND_GAP = 400;
 const REWIND_FRAMES = REWIND_S * FPS;
-type Snapshot = { frame: number; x: number; y: number; across: Vec; arrows: Vec; moved: boolean; paths: number; counted: number; pending: NearMiss[] };
 
 export class Run {
   t = 0;               // seconds since the level started
@@ -523,14 +527,14 @@ export class Run {
   nearPending: NearMiss[] = [];  // passed close, not yet held long enough
   rewinds: number;     // rewinds left (Task 50.2)
   rewound: Catch | null = null;  // the catch the rewind took back
-  history: Snapshot[] = [];      // with a rewind left: the run before each of its last REWIND_FRAMES frames
   quietUntil = 0;      // no near miss is noted up to this frame: the span a rewind took back
+  route: Route | null; // where a rewind puts the light (the level's own route unless given)
   L: LevelData;
   walk: Walk;
   field: Field;        // the walking distance to this level's goal (goalField)
-  constructor(L: LevelData, walk: Walk, rewinds = 0) {
+  constructor(L: LevelData, walk: Walk, rewinds = 0, route: Route | null = rewinds > 0 ? replayRoute(L, walk) : null) {
     this.L = L; this.walk = walk;
-    this.rewinds = rewinds;
+    this.rewinds = rewinds; this.route = route;
     this.field = goalField(walk, L.goal);
     this.x = L.start[0]; this.y = L.start[1];
     this.tracks = L.players.map(p => new Track(p));
@@ -544,21 +548,20 @@ export class Run {
   }
   goalDist() { return Math.hypot(this.x - this.L.goal[0], this.y - this.L.goal[1]); }
   enemyTowersAt(t: number) { return this.towers.filter(w => w.team === 'enemy' && (w.falls === null || w.falls > t)); }
-  // who sees point (x,y) at time t, or null
-  seenBy(x: number, y: number, t: number): string | null {
+  // who sees point (x,y) at time t, or null; with `wider`, who would with every sight that much wider
+  seenBy(x: number, y: number, t: number, wider = 0): string | null {
     for (const e of this.enemies) {
       if (!e.tr.isAlive(t)) continue;
       const [ex, ey] = e.tr.at(t);
       if (Number.isNaN(ex)) continue;
-      if (Math.hypot(x - ex, y - ey) < RC) return e.name;
+      if (Math.hypot(x - ex, y - ey) < RC + wider) return e.name;
     }
-    for (const w of this.enemyTowersAt(t)) if (Math.hypot(x - w.x, y - w.y) < RT) return 'tower';
+    for (const w of this.enemyTowersAt(t)) if (Math.hypot(x - w.x, y - w.y) < RT + wider) return 'tower';
     return null;
   }
   // one fixed step of 1/FPS s; dx, dy in {-1,0,1} (arrow keys)
   step(dx: number, dy: number) {
     if (this.outcome) return;
-    if (this.rewinds > 0) this.keep();
     if (dx !== this.arrows[0] || dy !== this.arrows[1]) { this.arrows = [dx, dy]; this.across = [0, 0]; }
     const [nx, ny, across] = slide(this.walk, this.x, this.y, dx, dy, this.across, this.field);
     this.across = across;
@@ -577,20 +580,27 @@ export class Run {
     else if (this.t >= this.L.dur) this.outcome = { kind: 'time', t: this.t };
     this.countNearMisses(this.outcome !== null);
   }
-  keep() {
-    this.history.push({
-      frame: this.frame, x: this.x, y: this.y, across: this.across, arrows: this.arrows, moved: this.moved,
-      paths: this.path.length, counted: this.nearMisses.length, pending: [...this.nearPending],
-    });
-    if (this.history.length > REWIND_FRAMES) this.history.shift();
-  }
-  // back to the oldest kept frame: REWIND_S s before the catch, or the start
+  // back to rewindFrame, the light on the route there (or the start)
   rewind(caught: Catch) {
-    const s = this.history[0];
-    this.rewinds--; this.rewound = caught; this.quietUntil = this.frame; this.history = [];
-    this.frame = s.frame; this.t = s.frame / FPS;
-    this.x = s.x; this.y = s.y; this.across = s.across; this.arrows = s.arrows; this.moved = s.moved; this.blocked = false;
-    this.path.length = s.paths; this.nearMisses.length = s.counted; this.nearPending = s.pending;
+    const f = this.rewindFrame();
+    const [x, y] = f > 0 && this.route ? this.route.pts[f] : this.L.start;
+    this.rewinds--; this.rewound = caught; this.quietUntil = this.frame;
+    this.frame = f; this.t = f / FPS;
+    this.x = x; this.y = y; this.across = [0, 0]; this.arrows = [0, 0]; this.blocked = false;
+    const later = this.path.findIndex(([t]) => t > this.t);
+    if (later > 0) this.path.length = later;
+    this.nearMisses = this.nearMisses.filter(n => n.frame + NEAR_HOLD <= f); this.nearPending = [];
+  }
+  // the latest frame before now and REWIND_S s before the route arrives at which the route stays clear (clearFrom), else 0
+  rewindFrame(): number {
+    const pts = this.route?.pts ?? [];
+    for (let f = Math.min(this.frame - 1, pts.length - 1 - REWIND_FRAMES); f > 0; f--) if (this.clearFrom(pts[f][0], pts[f][1], f)) return f;
+    return 0;
+  }
+  // the light standing at (x, y) from frame f is at least REWIND_GAP outside every sight for the next REWIND_S s
+  clearFrom(x: number, y: number, f: number): boolean {
+    for (let k = 0; k <= REWIND_FRAMES; k++) if (this.seenBy(x, y, (f + k) / FPS, REWIND_GAP)) return false;
+    return true;
   }
   // the first pass of each live enemy player within NEAR outside its sight edge (this frame is unseen)
   noteNearMisses() {
@@ -630,7 +640,7 @@ export class Run {
   // a copy that plays on from here on its own (the tracks, walk and field are shared, they never change)
   fork(): Run {
     const r: Run = Object.assign(Object.create(Run.prototype), this);
-    r.path = [...this.path]; r.nearMisses = [...this.nearMisses]; r.nearPending = [...this.nearPending]; r.history = [...this.history];
+    r.path = [...this.path]; r.nearMisses = [...this.nearMisses]; r.nearPending = [...this.nearPending];
     return r;
   }
 }

@@ -1,4 +1,4 @@
-import { LevelData, Run, Walk, FPS, RC, MAPN, GOALR, REWIND_S, downhill, wayPath, danger, alertLevel, closingSights, Closing } from './engine';
+import { LevelData, Run, Walk, FPS, RC, MAPN, GOALR, downhill, wayPath, danger, alertLevel, closingSights, Closing } from './engine';
 import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, RUNNER_Z, RUNNER_HALO, drawMap, drawWorld, drawBump, drawClose, drawWait, drawGhost, drawGhostWait, ghostWaitBox, drawPing, drawSlabOverlay, drawGoalArrow, arrowFootprint, arrowBox, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN, drawDotsOver, raisedDots, drawSightMark } from './render';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, miniScale, tagMin, resultScale, HUD_SMALLEST, MINI_SIZE } from './hud';
 import { Placed, Tag, placeTags } from './labels';
@@ -698,15 +698,15 @@ function update(dt: number) {
   if (state === 'play') cam = blendCam(cam, playCam(run!, viewSpan(FOLLOW_SPAN)), 1 - Math.pow(0.02, dt));
   if (state === 'play' && slab) easeSlabCam(run!, dt);
 }
-// Task 50.2: level 1's first catch (engine.ts rewind) holds the game REWIND_HOLD_S on the run as it was REWIND_S s
-// before, under the rewind's note, then play goes on from there
+// Task 50.2: level 1's first catch (engine.ts rewind) holds the game REWIND_HOLD_S on the run where the rewind put it
+// (Task 51.1: on the gold ghost's route, clear of every sight), under the rewind's note, then play goes on from there
 const REWIND_HOLD_S = 1.2;
 function noteRewind() {
   rewoundAt = stateT; acc = 0; closeAt = -1; bump = null;
   sfx.caught();
 }
 const rewindHeld = () => rewoundAt >= 0 && stateT - rewoundAt < REWIND_HOLD_S;
-const rewindNote = () => (state === 'play' && rewindHeld() ? `SEEN — TRY FROM ${REWIND_S} S AGO` : '');
+const rewindNote = () => (state === 'play' && rewindHeld() ? 'SEEN — TRY AGAIN FROM HERE' : '');
 // Task 39.3: an intro card never drops a run. One waiting for its press asks "Still playing?" after WALK_OFF_S with no
 // press, held arrow or finger, as a level played with no move input does; only no answer in STILL_S frees the booth.
 // Play has its own clock, the countdown ends in play, and the result moves on by itself (RESULT_WAIT_S).
