@@ -440,6 +440,26 @@ test.describe('the featured level is a rescue', () => {
   });
 });
 
+// Task 46.2: a fast first win. "Level 1 took about 45 s": its intro is one line (the booth code under it when a line
+// can call), on today's level 1 and the next 7 days'
+test.describe("level 1's intro is one line", () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+  test.use({ viewport: { width: 1920, height: 1080 } });
+
+  test('the card says only "Follow the gold trail. Get out unseen."', async ({ page }) => {
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    const days = Array.from({ length: 8 }, (_, k) => new Date(Date.now() + k * 86400000).toISOString().slice(0, 10));
+    const firsts: string[] = await page.evaluate(days => [...new Set(days.map((d: string) => (window as any).__fog.levels(d)[0] as string))], days);
+    for (const id of firsts) {
+      await page.evaluate(x => (window as any).__fog.playFirst(x), id);
+      await page.waitForFunction(x => { const f = (window as any).__fog; return f.state().state === 'intro' && f.run()?.L.id === x; }, id, { timeout: 30000, polling: 100 });
+      const lines: string[] = await page.evaluate(() => (window as any).__fog.intro().lines.map((l: { s: string }) => l.s));
+      expect(lines.filter(s => !s.startsWith('BOOTH CODE')), id).toEqual(['Follow the gold trail. Get out unseen.']);
+    }
+  });
+});
+
 // Task 35.1: "Loki (real)" was drawn twice on a result screen, as the white line's tag and as the pro's name tag.
 // Today's levels, made it on the shipped route and held one arrow at a time up to the first catch: no word over the
 // map (YOU, the goal's name, the pros' tags, the line tags) is drawn twice.

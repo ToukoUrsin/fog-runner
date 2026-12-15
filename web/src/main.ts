@@ -925,21 +925,7 @@ function introPromptLine() {
 // the top each line is shrunk to fit on one line; in a side column a long line wraps at its size instead.
 const INTRO_GAP = 12;
 function introLines(): { s: string; size: number; color: string; weight: number; x: number; y: number; box: Box }[] {
-  const L = run!.L;
-  const tier = ['', 'ROOKIE', 'PRO', 'THE REAL MOMENT'][Math.min(3, session!.i + 1)];
-  const task = taskLine(L, goalLabel(L));
-  const who = introWho();
-  const wait = waitLine(L, playRoute, trailShown());
-  const lines = [
-    { s: `LEVEL ${session!.i + 1} / ${LEVELS_PER_RUN} · ${tier}`, size: 36, color: COL.goal, weight: 800 },
-    { s: `${L.teams} · Game ${L.game} · ${L.date}`, size: 44, color: COL.text, weight: 800 },
-    { s: task, size: 40, color: COL.text, weight: 600 },
-    ...(trailShown() ? [{ s: 'Follow the gold trail.', size: 36, color: COL.gold, weight: 800 }] : []),
-    ...(wait ? [{ s: wait, size: 34, color: COL.gold, weight: 700 }] : []),
-    ...(who ? [{ s: who, size: 34, color: COL.gold, weight: 600 }] : []),
-    ...(L.event ? [{ s: L.event.replace(' - ', ' · '), size: 26, color: COL.dim, weight: 600 }] : []),
-    ...(gameCode ? [{ s: `BOOTH CODE ${gameCode}`, size: 26, color: COL.dim, weight: 700 }] : []),
-  ];
+  const lines = firstCard() ? firstCardLines() : cardLines();
   const [x0, top, x1, bottom] = introLay.text, x = (x0 + x1) / 2;
   const wrapped = introLay.side === 'top'
     ? lines.map(l => ({ ...l, size: fitSize(g, l.s, x1 - x0, l.size, l.weight) }))
@@ -951,6 +937,31 @@ function introLines(): { s: string; size: number; color: string; weight: number;
     g.font = `${l.weight} ${l.size}px ${FONT.ui}`;
     return { ...l, x, y: ys[i], box: lineBox(x, ys[i], l.size, g.measureText(l.s).width) };
   });
+}
+// Task 46.2: a fast first win. Level 1's card is one line, then the booth code when a line can call (the phones need
+// it). The featured level keeps its rescue card even when a test plays it first (a fan's session has it third).
+const FIRST_LINE = 'Follow the gold trail. Get out unseen.';
+const firstCard = () => session!.i === 0 && run!.L.id !== featured;
+const boothCodeLine = () => (gameCode ? [{ s: `BOOTH CODE ${gameCode}`, size: 26, color: COL.dim, weight: 700 }] : []);
+function firstCardLines() {
+  return [{ s: FIRST_LINE, size: 56, color: COL.gold, weight: 800 }, ...boothCodeLine()];
+}
+function cardLines() {
+  const L = run!.L;
+  const tier = ['', 'ROOKIE', 'PRO', 'THE REAL MOMENT'][Math.min(3, session!.i + 1)];
+  const task = taskLine(L, goalLabel(L));
+  const who = introWho();
+  const wait = waitLine(L, playRoute, trailShown());
+  return [
+    { s: `LEVEL ${session!.i + 1} / ${LEVELS_PER_RUN} · ${tier}`, size: 36, color: COL.goal, weight: 800 },
+    { s: `${L.teams} · Game ${L.game} · ${L.date}`, size: 44, color: COL.text, weight: 800 },
+    { s: task, size: 40, color: COL.text, weight: 600 },
+    ...(trailShown() ? [{ s: 'Follow the gold trail.', size: 36, color: COL.gold, weight: 800 }] : []),
+    ...(wait ? [{ s: wait, size: 34, color: COL.gold, weight: 700 }] : []),
+    ...(who ? [{ s: who, size: 34, color: COL.gold, weight: 600 }] : []),
+    ...(L.event ? [{ s: L.event.replace(' - ', ' · '), size: 26, color: COL.dim, weight: 600 }] : []),
+    ...boothCodeLine(),
+  ];
 }
 // on the featured level, who the player is (Task 24: "a non-fan won't know who Loki is")
 function introWho() { return run && run.L.id === featured ? whoLine(run.L) : ''; }
