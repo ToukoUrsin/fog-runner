@@ -173,6 +173,26 @@ describe('resendLost', () => {
   });
 });
 
+// Task 56.3: "A run that scored 396 (above today's best) was thrown away" when the fan changed no letter
+describe('makesBoard', () => {
+  const now = 1_700_000_000_000;
+  const ten = Array.from({ length: 10 }, (_, i) => ({ initials: 'ABC', score: 500 - i * 10, at: now - 1000 * (i + 1) }));
+  it('any score on a board with room, even an empty one', () => {
+    expect(S.makesBoard([], 0, now)).toBe(true);
+    expect(S.makesBoard(ten.slice(0, 9), 1, now)).toBe(true);
+  });
+  it('a score above today\'s best, or above the 10th, on a full board', () => {
+    expect(S.makesBoard(ten, 396, now)).toBe(true);
+    expect(S.makesBoard(ten, 501, now)).toBe(true);
+    expect(S.makesBoard(ten, 411, now)).toBe(true);
+  });
+  it('not a score at or under the 10th of a full board: a tie goes after the earlier run', () => {
+    expect(S.makesBoard(ten, 410, now)).toBe(false);
+    expect(S.makesBoard(ten, 12, now)).toBe(false);
+    expect(S.makesBoard([...ten, { initials: 'XYZ', score: 1, at: now - 1 }], 0, now)).toBe(false);
+  });
+});
+
 describe('clearDeviceBoard', () => {
   it("clears today's board, the kept server board and today's signed runs on this device, and nothing else", () => {
     store.set(localKey(), '[]');

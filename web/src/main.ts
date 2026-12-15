@@ -13,7 +13,7 @@ import { LEVELS_PER_RUN, pickLevels as pickDaily, today, DailyEntry } from './da
 import { Recorder, rewindsFor } from './record';
 import { Bump, nextBump } from './bump';
 import { Route, replayRoute, guide, Guide, routeNext, TRAIL_S, ghostKeeper, GhostKeeper, ghostNearGoal } from './route';
-import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, mergeSigned, rankOf } from './scores';
+import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, mergeSigned, rankOf, makesBoard } from './scores';
 import { cacheForOffline } from './offline';
 import { keepRun, dropRun, keptRun, replayed } from './resume';
 import { lessonIn, countWords, reallyLine, clockAt, whoLine, taskLine, madeItLine, waitLine, callsPhrase } from './lesson';
@@ -529,9 +529,11 @@ async function finish(ini: string) {
   go('board');
   await submitScore(ini, total());
 }
-// the countdown ran out: keep the run if the fan picked any letter, else let it go
+// the countdown ran out: keep the run if the fan picked any letter, else let it go. Task 56.3: a run that makes
+// today's top 10 is always kept, signed with the letters shown (the server takes three letters only, so not "???")
+const keepsRun = () => initChanged || makesBoard(board, total());
 function signOrLetGo() {
-  if (initChanged) finish(initials.join(''));
+  if (keepsRun()) finish(initials.join(''));
   else go('unsigned');
 }
 function next() {
@@ -1442,12 +1444,12 @@ function drawInitials() {
   text(g, cue('↑ ↓ letter    → next    ← back', '↑ ↓ letter    → next    ← back', 'SWIPE ↑ ↓ letter    → next    ← back'), W / 2, 680, 34, COL.dim, 600, 'center');
   text(g, String(total()), W / 2, 820, 64, COL.gold, 600, 'center', FONT.mono);
   const left = Math.max(0, Math.ceil(SIGN_S - idleT));
-  text(g, `${initChanged ? 'Signs itself' : 'Gives up'} in ${left} s`, W / 2, 940, 36, left <= 10 ? COL.enemy : COL.dim, 700, 'center', FONT.mono);
+  text(g, `${keepsRun() ? 'Signs itself' : 'Gives up'} in ${left} s`, W / 2, 940, 36, left <= 10 ? COL.enemy : COL.dim, 700, 'center', FONT.mono);
   const hint = initialsHint();
   if (hint) text(g, hint, W / 2, 1015, 44, COL.gold, 800, 'center');
 }
-// with no letter picked the run is not signed when the countdown ends: say so
-function initialsHint() { return state === 'initials' && !initChanged ? 'Pick a letter to keep your score' : ''; }
+// with no letter picked a run off today's top 10 is not signed when the countdown ends: say so
+function initialsHint() { return state === 'initials' && !keepsRun() ? 'Pick a letter to keep your score' : ''; }
 function drawUnsigned() {
   drawMap(g, { cx: 7500, cy: 7500, span: 15600 }, 0.4);
   g.fillStyle = 'rgba(3,5,10,0.7)'; g.fillRect(0, 0, W, H);

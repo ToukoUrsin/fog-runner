@@ -72,6 +72,12 @@ export function mergeSigned(server: Entry[], row: Entry): Entry[] {
 export function rankOf(list: Entry[], row: Entry): number {
   return list.findIndex(e => e === row || sameRun(e, row)) + 1;
 }
+// Task 56.3: whether a run of this score signed now would make the board's top BOARD_SHOWN (after any run it ties)
+export const BOARD_SHOWN = 10;
+export function makesBoard(list: Entry[], score: number, now = Date.now()): boolean {
+  const row: Entry = { initials: '', score, at: now };
+  return withRow(list, row).indexOf(row) < BOARD_SHOWN;
+}
 
 // the operator's clear: this device's copies only
 export function clearDeviceBoard() {

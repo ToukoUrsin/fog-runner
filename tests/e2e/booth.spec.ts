@@ -132,6 +132,16 @@ test('a fan who walks away: the booth returns to attract by itself', async ({ pa
   await waitState(page, 'attract', 60000);    // nobody presses anything
 });
 
+// Task 56.3: the server's board as the game sees it, set by the test (the test server's own board fills up as tests
+// sign): `rows` runs of 100000 points, signed an hour ago; a run signed is answered as stored, and the board is unchanged
+async function boardOf(page: Page, rows: number) {
+  const scores = Array.from({ length: rows }, () => ({ initials: 'TOP', score: 100000, at: Date.now() - 3600000 }));
+  await page.route(url => url.pathname.endsWith('/api/scores'), r => r.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify(r.request().method() === 'POST' ? { ok: true, rank: rows + 1 } : { scores, have: [] }),
+  }));
+}
+
 test.describe('signing', () => {
   test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
   const todaysBoard = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('fog-board-' + new Date().toISOString().slice(0, 10)) || '[]'));
@@ -151,7 +161,8 @@ test.describe('signing', () => {
     expect((await st(page)).score).toBe(0);     // the next fan starts clean
   });
 
-  test('a fan who walks off without picking a letter: not signed, back to attract', async ({ page }) => {
+  test('a fan who walks off without picking a letter, off today\'s top 10: not signed, back to attract', async ({ page }) => {
+    await boardOf(page, 10);
     await page.goto('/');
     await waitState(page, 'attract', 30000);
     await page.evaluate(() => (window as any).__fog.setSpeed(20));
@@ -162,6 +173,27 @@ test.describe('signing', () => {
     await waitState(page, 'attract', 5000);
     expect(await todaysBoard(page)).toEqual([]);
     expect((await st(page)).score).toBe(0);
+  });
+
+  // Task 56.3: "A run that scored 396 (above today's best) was thrown away: I moved the cursor but changed no letter,
+  // and after 30 s it said 'Gives up'." Nine runs on today's board: any run makes the top 10
+  test('a run that makes today\'s top 10 is kept with no letter picked: the cursor moved, it signs the letters shown', async ({ page }) => {
+    await boardOf(page, 9);
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    await page.evaluate(() => (window as any).__fog.setSpeed(20));
+    await playLevels(page, 2);
+    await page.evaluate(() => (window as any).__fog.setSpeed(5));
+    await waitState(page, 'initials', 5000);
+    await initialsHear(page);
+    await tap(page, 'ArrowRight');               // the cursor moves, no letter changes, then the fan walks off
+    await page.waitForFunction(() => (window as any).__fog.state().cursor === 1, null, { timeout: 2000 });
+    const at = await st(page);
+    await waitState(page, 'board', 10000);      // 30 s at 5x
+    const signed = await todaysBoard(page);
+    expect([at.initials, at.hint], 'no letter picked, and no "Pick a letter" for a run that is kept').toEqual(['AAA', '']);
+    expect(signed.map((b: any) => [b.initials, b.score])).toEqual([['AAA', at.score]]);
+    expect((await st(page)).signed).toBe(at.signed + 1);
   });
 });
 
@@ -2117,7 +2149,8 @@ test.describe('the runner on the screen', () => {
 // the initials screen with no letter picked says what giving up means
 test.describe('initials hint', () => {
   test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
-  test('"Pick a letter to keep your score" until a letter is picked', async ({ page }) => {
+  test('"Pick a letter to keep your score" until a letter is picked, for a run off today\'s top 10', async ({ page }) => {
+    await boardOf(page, 10);
     await toInitials(page);
     expect((await st(page)).hint).toBe('Pick a letter to keep your score');
     await tap(page, 'ArrowUp');
