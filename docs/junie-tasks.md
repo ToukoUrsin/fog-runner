@@ -499,3 +499,47 @@ Keep sight radii, speed and scoring rules as they are; keep every other test pas
 5. Level 1's pool now has only 2 levels after Task 46.2 (arrival within 25 s): the rule keeps at least 3 by relaxing a second at a time to 30 s; check why it stopped at 2 (scripts/arrow.mjs prints "level 1's pool: 2 levels") and fix daily.ts and its tests.
 6. tests/server.test.ts "the staff counts (/staff)": medianS 89 where 90 was expected, in both the JSON and the CSV: the median run length must not depend on the machine's clock speed (compute it from the runs' own recorded durations, rounded the same way everywhere).
 7. tests/engine.test.ts "the walking distance to the goal is built in under 50 ms on a whole open map": 51.8 ms on a loaded machine. Keep the check but measure the best of 5 builds.
+
+## Task 48: browser tests after Task 47
+
+browser tests after Task 47 on a clean remote run (pytest 101, vitest 875 of 875, the Docker image builds; Playwright stopped at the 80-minute limit at 130 of 152 with these failures):
+- booth.spec.ts:546 (result tags, today + 7 days): expected state "result", got "intro".
+- booth.spec.ts:735, 759, 781, 805, 843, 866 ("no input bleed": after a result the next intro waits for a press; a waiting intro never starts by itself; "Still playing?" on an intro; every countdown says GO IN 3, 2, 1; a diagonal on a result; an arrow held from the level before). For 735: expected ['intro', 1, false], got ['result', 0, true].
+- offscreen.spec.ts:56 (the casual bot's catches on today and days +1..+6): each timed out at 600 s; the suite never got past them.
+Details from the log:
+Error: expect(received).toBe(expected) // Object.is equality
+    Expected: "result"
+    Received: "intro"
+---
+    Error: the run is kept while it asks
+    - Expected  - 1
+    + Received  + 1
+    -   true,
+    +   false,
+---
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: true
+    Received: false
+---
+    Error: a later level waits for its press first
+    Expected pattern: /TO START$/
+    Received string:  ""
+---
+    Error: the diagonal left the result, nothing more
+    - Expected  - 1
+    + Received  + 1
+    -   2,
+    +   1,
+---
+    Error: expect(received).toEqual(expected) // deep equality
+    - Expected  - 3
+    + Received  + 1
+    - Array [
+    -   "r",
+    - ]
+    + Array []
+---
+    Error: page.evaluate: Test timeout of 600000ms exceeded.
+---
+Task 46.3 (a tap or hold across the end of a level never skips the result) changed how a press leaves the result screen, and the tests' helpers (toSecondIntro and the like) no longer get past it; Task 46.1's closer camera may have made the offscreen bot run much slower. Decide per test whether the code or the test is wrong against Tasks 28.1, 46.3 and 34 in docs/junie-tasks.md; fix it; keep each test's meaning. Make offscreen.spec.ts finish each day within 120 s (the bot run can be stepped faster or without drawing every frame).
+Also: scripts/arrow.mjs still prints "level 1's pool: 2 levels" after Task 47.5; the rule keeps at least 3. Fix it in daily.ts (relaxing as it already does) and its test.
