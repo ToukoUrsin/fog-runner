@@ -5,6 +5,6 @@
 // Node type stripping imports this file: plain constants only.
 
 // how far ahead of the route's time the ghost walks, seconds
-export const GHOST_LEAD_S = 0.6;
+export const GHOST_LEAD_S = 0.9;
 // how long before the ghost stops for a sight to pass it already shows WAIT, seconds
 export const GHOST_WAIT_EARLY_S = 0;

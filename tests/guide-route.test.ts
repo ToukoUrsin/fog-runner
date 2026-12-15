@@ -275,7 +275,7 @@ describe('the ghost follower walks to the ghost and on along the route (Task 53.
     }
     return out;
   }
-  // on the straight it stays its reaction behind, the ghost seen 0.6 s of route (207 units) ahead of it; cutting the
+  // on the straight it stays its reaction behind, the ghost seen GHOST_LEAD_S of route ahead of it; cutting the
   // corner, the route point nearest it stays on the east leg a little longer than its own walk (about 0.09 s more),
   // so it stays within GHOST_BACK_S and the ghost never has to wait for it (GHOST_BEHIND_S)
   it(`${GHOST_REACT_S} s late, keeps the route's time where nothing stops it, and never stands while the ghost walks`, () => {
