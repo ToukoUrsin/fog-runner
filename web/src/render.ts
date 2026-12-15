@@ -338,7 +338,7 @@ function drawLabels(g: CanvasRenderingContext2D, s: number, L: LevelData, goal: 
   const you = light ? youSpot(g, light[0], light[1], r, [...taken, ...dots]) : null;
   if (you) { taken.push(you.box); drawYou(g, you); }
   const name = goalLabel(L);
-  const gp = placeGoalName(g, s, name, goal, arrow, taken);
+  const gp = placeGoalName(g, s, name, goal, arrow, taken, !lines.length);
   if (gp) taken.push(gp.box);
   if (gp && !arrow) { g.fillStyle = COL.goal; g.textAlign = 'left'; g.fillText(gp.s, gp.x, gp.y); }
   arrowWord = arrow ? gp : null;
@@ -352,16 +352,18 @@ function drawLabels(g: CanvasRenderingContext2D, s: number, L: LevelData, goal: 
   g.textAlign = 'center';
   drawnWords = [...(you ? [you] : []), ...(gp ? [gp] : []), ...placed];
 }
-// over its ring when the goal is on the screen (else around it, stepping out up to GOAL_REACH past the ring), else
-// beside its edge arrow; its font is left set
+// over its ring when the goal is on the screen (else, when it may step out, around it up to GOAL_REACH past the ring),
+// else beside its edge arrow; its font is left set. Task 44: only where no route lines are drawn (play, the intro): on
+// the result screen the stepped-out name took the free spots beside the routes' ends that the pros' tags need, and
+// they fell on the lines; there the green line's tag already names the route's end at the goal
 const GOAL_REACH = 480;
-function placeGoalName(g: CanvasRenderingContext2D, s: number, name: string, goal: GoalOnScreen, arrow: EdgeArrow | null, taken: Box[]) {
+function placeGoalName(g: CanvasRenderingContext2D, s: number, name: string, goal: GoalOnScreen, arrow: EdgeArrow | null, taken: Box[], stepOut: boolean) {
   const gs = arrow ? ARROW_LABEL : goalFont(s);
   g.font = `${arrow ? 800 : 700} ${gs}px ${FONT.ui}`;
   const w = g.measureText(name).width;
   if (arrow) return placeArrowLabel(name, arrow.x, arrow.y, arrow.angle, ARROW_LEN / 2 + 14, w, gs, taken, screen);
   const ring = (goal.bottom - goal.top) / 2 + 14;
-  return placeGoal(name, goal.x, goal.y, goal.top, goal.bottom, w, gs, taken, screen, outTo(ring, ring + GOAL_REACH, 16));
+  return placeGoal(name, goal.x, goal.y, goal.top, goal.bottom, w, gs, taken, screen, stepOut ? outTo(ring, ring + GOAL_REACH, 16) : []);
 }
 const goalFont = (s: number) => Math.max(18, 26 * s / 0.135);
 function nameTag(g: CanvasRenderingContext2D, p: Placed) {
