@@ -556,7 +556,7 @@ test.describe('result screen name tags off the route lines at 1920x1080', () => 
     const covers: { level: string; tag: string; px: number }[] = [];
     for (const id of ids) {
       await page.evaluate(x => (window as any).__fog.playFirst(x), id);
-      await waitState(page, 'intro');
+      await page.waitForFunction(x => { const f = (window as any).__fog; return f.state().state === 'intro' && f.run()?.L.id === x; }, id, { timeout: 30000, polling: 100 });
       const r = await page.evaluate(() => {
         const f = (window as any).__fog;
         f.manual(true);
@@ -575,6 +575,8 @@ test.describe('result screen name tags off the route lines at 1920x1080', () => 
       expect(r.state).toBe('result');
       expect(r.segs.length, 'the result screen draws its lines').toBeGreaterThan(0);
       for (const t of r.tags as { s: string; box: Box }[]) covers.push({ level: id, tag: t.s, px: Math.round(lineCover(t.box, r.segs as Seg[])) });
+      // a fresh page for the next level, not this run resumed (Task 46.5: a reload during a run resumes it)
+      await page.evaluate(() => sessionStorage.clear());
       await page.goto('/');
       await waitState(page, 'attract', 30000);
     }
