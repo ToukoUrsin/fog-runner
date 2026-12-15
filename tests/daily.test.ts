@@ -8,7 +8,7 @@ import {
   pickLevels, isQuick, isOpener, openerArrival, isFairStart, firstPool, QUICK_ARRIVAL_S, QUICK_ARRIVAL_MAX_S, QUICK_CASUAL,
   OPENERS_MIN, NEAR_GAP, NEAR_CLOSE, FAIR_CASUAL, START_GAP_MIN, isMovingStart, fairArrival, FAIR_ARRIVAL_S,
   FAIR_ARRIVAL_MAX_S, MOVING_MIN, keepsClear, clearGap, ROUTE_GAP_MIN, ROUTE_GAP_FLOOR, CLEAR_MIN, DailyEntry,
-  ARROW_RATE_MIN, isGuided,
+  ARROW_RATE_MIN, isGuided, fairCasual, FAIR_CASUAL_RELAXED,
 } from '../web/src/daily';
 import { startGap, LevelData } from '../web/src/engine';
 
@@ -328,6 +328,38 @@ describe('the first level is one the gold arrow leads out of', () => {
   });
 });
 
+// Task 48: level 1's pool keeps three. When even 30 s leaves two guided fair starts that keep clear at the floor, the
+// casual rate relaxes a step at a time (0.55, then 0.5), only as far as the step that makes three, never when none does.
+const casualOf = (id: string, casual: number, arrival = 22, route_min_gap_8s: number | null = 1301): DailyEntry =>
+  ({ ...clearOf(id, route_min_gap_8s, arrival), casual, arrow_rate: 1 });
+
+describe('the first level keeps three by relaxing the casual rate', () => {
+  const two = [casualOf('g-a', 0.69, 22, 2940), casualOf('g-b', 0.62, 22.2, 988)];
+
+  it('relaxes it to the first step that makes three, no further', () => {
+    expect(FAIR_CASUAL_RELAXED).toEqual([0.55, 0.5]);
+    const ls = [...two, casualOf('tactical', 0.56, 22.9), casualOf('lower', 0.52, 20)];
+    expect(fairCasual(ls)).toBe(0.55);
+    expect(fairArrival(ls)).toBe(FAIR_ARRIVAL_S);
+    expect(firstPool(ls).map(l => l.id)).toEqual(['g-a', 'g-b', 'tactical']);
+    expect(fairCasual([...two, casualOf('lower', 0.52, 20)])).toBe(0.5);
+    expect(firstPool([...two, casualOf('lower', 0.52, 20)]).map(l => l.id)).toEqual(['g-a', 'g-b', 'lower']);
+  });
+
+  it('does not relax it with three already', () => {
+    const ls = [...two, casualOf('g-c', 0.7, 28), casualOf('tactical', 0.56, 12)];
+    expect(fairCasual(ls)).toBe(FAIR_CASUAL);
+    expect(firstPool(ls).map(l => l.id)).toEqual(['g-a', 'g-b', 'g-c']);
+  });
+
+  it('stays at 0.6 when no step makes three, and never lets in a slow, unclear, unguided or hopeless one', () => {
+    const ls = [...two, casualOf('slow', 0.578, 33.4), casualOf('near', 0.55, 17, 136), { ...casualOf('lost', 0.56, 20), arrow_rate: 0.02 },
+      casualOf('hopeless', 0.49, 20)];
+    expect(fairCasual(ls)).toBe(FAIR_CASUAL);
+    expect(firstPool(ls).map(l => l.id)).toEqual(['g-a', 'g-b']);
+  });
+});
+
 type Index = { levels: DailyEntry[]; featured: string | null };
 const readIndex = () => JSON.parse(fs.readFileSync(path.join(DATA, 'index.json'), 'utf8')) as Index;
 const readLevel = (id: string) => JSON.parse(fs.readFileSync(path.join(DATA, 'levels', `${id}.json`), 'utf8')) as LevelData;
@@ -347,46 +379,49 @@ describe('the daily pick on the shipped index', () => {
     const ix = readIndex();
     const byId = new Map(ix.levels.map(l => [l.id, l]));
     const picks = days('2026-12-11', 60).map(d => pickLevels(ix.levels, ix.featured, d));
-    expect(firstPool(ix.levels).length).toBeGreaterThanOrEqual(2);
+    const casual = fairCasual(ix.levels);
+    expect(firstPool(ix.levels).length).toBeGreaterThanOrEqual(MOVING_MIN);
+    expect(casual).toBeGreaterThanOrEqual(FAIR_CASUAL_RELAXED[FAIR_CASUAL_RELAXED.length - 1]);
     picks.forEach(([first, , third], i) => {
       const l = byId.get(first)!;
-      expect(isFairStart(l), first).toBe(true);
-      expect(l.casual!, first).toBeGreaterThanOrEqual(FAIR_CASUAL);
+      expect(isFairStart(l, casual), first).toBe(true);
+      expect(l.casual!, first).toBeGreaterThanOrEqual(casual);
       expect(startGap(readLevel(first), 5), first).toBeGreaterThanOrEqual(START_GAP_MIN);
       if (ix.featured) expect(third).toBe(ix.featured);
       if (i > 0) expect(first).not.toBe(picks[i - 1][0]);
     });
   });
-  // Task 46.2: a fast first win. On the shipped index level 1 is 2825044-g4-2404-thanatos-pit (22 s) or
-  // 2911104-g2-2325-blaber-pit (22.2 s); 2764759-g3-2820-thanatos-pit (45 s), let in by Task 42.2 to keep three, is out
+  // Task 46.2: a fast first win. On the shipped index level 1 is 2825044-g4-2404-thanatos-pit (22 s),
+  // 2911104-g2-2325-blaber-pit (22.2 s) or, since Task 48, 3000378-g2-3235-tactical-pit (22.9 s);
+  // 2764759-g3-2820-thanatos-pit (45 s), let in by Task 42.2 to keep three, is out
   if (hasIndex) it('opens every day on a fair start whose proven route arrives within 25 s (30 s at most), never a slower one', () => {
     const ix = readIndex();
-    const limit = fairArrival(ix.levels), pool = firstPool(ix.levels);
+    const limit = fairArrival(ix.levels), pool = firstPool(ix.levels), casual = fairCasual(ix.levels);
     expect(limit).toBeLessThanOrEqual(FAIR_ARRIVAL_MAX_S);
-    const counted = ix.levels.filter(l => l.tier === 1 && isGuided(l) && keepsClear(l, ROUTE_GAP_FLOOR) && isMovingStart(l, limit));
+    const counted = ix.levels.filter(l => l.tier === 1 && isGuided(l) && keepsClear(l, ROUTE_GAP_FLOOR) && isMovingStart(l, limit, casual));
     if (counted.length < MOVING_MIN) expect(limit).toBe(FAIR_ARRIVAL_MAX_S);
     for (const l of pool) expect(l.arrival!, l.id).toBeLessThanOrEqual(limit);
     const firsts = new Set(days('2026-12-11', 60).map(d => pickLevels(ix.levels, ix.featured, d)[0]));
     expect(firsts).toEqual(new Set(pool.map(l => l.id)));
   });
-  // Task 46.2: two, not three: the third guided fair start within 25 s (2796218-g1-3351-thanatos-home) passes 136 units
-  // from a sight, under the route gap floor, and slower ones no longer join. Task 47.5: the arrival limit now relaxes to
-  // 30 s without it, but no other guided fair start that keeps clear arrives by then (2825047-g3-2113-blaber-pit, 28.6 s,
-  // the arrow gets out 2% of the time), so two it stays
-  if (hasIndex) it('opens every day on a level the arrow follower gets out of 80% of the time, from at least two', () => {
+  // Task 46.2: the third guided fair start within 25 s (2796218-g1-3351-thanatos-home) passes 136 units from a sight,
+  // under the route gap floor, and slower ones no longer join; no other guided fair start that keeps clear arrives
+  // within 30 s at a casual rate of 0.6 (2825047-g3-2113-blaber-pit, 28.6 s: the arrow gets out 2% of the time). Task 48:
+  // at 0.55, 3000378-g2-3235-tactical-pit (casual 0.56, 22.9 s, arrow 100%) makes three
+  if (hasIndex) it('opens every day on a level the arrow follower gets out of 80% of the time, from at least three', () => {
     const ix = readIndex();
     expect(ix.levels.every(l => l.arrow_rate !== undefined), 'index.json has no arrow_rate field: node scripts/arrow.mjs && cd pipeline && python3 publish.py --index').toBe(true);
     const pool = firstPool(ix.levels);
-    expect(pool.length).toBeGreaterThanOrEqual(2);
+    expect(pool.length).toBeGreaterThanOrEqual(MOVING_MIN);
     for (const l of pool) expect(l.arrow_rate!, l.id).toBeGreaterThanOrEqual(ARROW_RATE_MIN);
   });
-  // Task 39.3: on the shipped index 2825044-g4-2404-thanatos-pit and 2911104-g2-2325-blaber-pit keep 300 units clear;
-  // 2796218-g1-3351-thanatos-home (136) is no longer a level 1
-  if (hasIndex) it('opens every day on a fair start whose route keeps 300 units clear (150 at most relaxed), from at least two', () => {
+  // Task 39.3: on the shipped index 2825044-g4-2404-thanatos-pit, 2911104-g2-2325-blaber-pit and
+  // 3000378-g2-3235-tactical-pit keep 300 units clear; 2796218-g1-3351-thanatos-home (136) is no longer a level 1
+  if (hasIndex) it('opens every day on a fair start whose route keeps 300 units clear (150 at most relaxed), from at least three', () => {
     const ix = readIndex();
     const gap = clearGap(ix.levels), pool = firstPool(ix.levels);
     expect(gap).toBeGreaterThanOrEqual(ROUTE_GAP_FLOOR);
-    expect(pool.length).toBeGreaterThanOrEqual(2);
+    expect(pool.length).toBeGreaterThanOrEqual(CLEAR_MIN);
     expect(pool.every(l => keepsClear(l, gap)), pool.map(l => `${l.id} ${l.route_min_gap_8s}`).join(', ')).toBe(true);
     const firsts = new Set(days('2026-12-11', 60).map(d => pickLevels(ix.levels, ix.featured, d)[0]));
     expect(firsts).toEqual(new Set(pool.map(l => l.id)));
