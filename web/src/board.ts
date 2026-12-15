@@ -12,6 +12,8 @@
 // Task 41.4: the board and its QR code belong to one game: the game window in this browser once it sends (its live src),
 // else the game holding the code the board was given (/board?b=CODE, typed, or the booth server's own at localhost).
 // With neither, while the server is live, the board shows no chase and asks for the code on the game's intro card.
+// Task 43.2: a window taller than wide (a phone upright, 390 px wide) draws a tall 1080x1920 canvas instead: the
+// line's panel with a smaller QR code on top, the board under it, the chase (scaled down) under the board.
 import { W, H, COL, FONT, text, panel, type Box } from './render';
 import { Entry, CHANNEL, localBoard, resendLost } from './scores';
 import { cacheForOffline } from './offline';
@@ -36,12 +38,28 @@ const RETRY_MS = 3000;
 const LOCAL_POLL_MS = 5000;   // the local board also changes day at midnight
 const WHERE_EVERY_MS = 15000; // at localhost: the laptop may join the venue's Wi-Fi after /board opened
 
-// the board alone or beside the chase, and the board below the line's panel (smaller rows, no date and no last line)
-interface Layout { title: number; titleSize: number; date: boolean; rowY: number; rowH: number; font: number; foot: boolean }
-const ROOMY: Layout = { title: 150, titleSize: 100, date: true, rowY: 318, rowH: 66, font: 56, foot: true };
-const UNDER_LINE: Layout = { title: 384, titleSize: 64, date: false, rowY: 470, rowH: 58, font: 50, foot: false };
 // the line's panel over the board: the QR code at its left with the booth code under it, the words to the right of it
-const LINE = { x: 20, y: 14, w: 980, h: 290, qr: 230, textX: 316 };
+interface LinePanel { x: number; y: number; w: number; h: number; qr: number; textX: number }
+const LINE: LinePanel = { x: 20, y: 14, w: 980, h: 290, qr: 230, textX: 316 };
+const TALL_LINE: LinePanel = { x: 40, y: 76, w: 1000, h: 300, qr: 240, textX: 300 };
+// the board alone or beside the chase, and the board below the line's panel (smaller rows, no date and no last line);
+// date and foot: the baselines of the date and of the last line (null: not drawn)
+interface Layout { title: number; titleSize: number; date: number | null; rowY: number; rowH: number; font: number; foot: number | null; line?: LinePanel }
+const ROOMY: Layout = { title: 150, titleSize: 100, date: 218, rowY: 318, rowH: 66, font: 56, foot: 1036 };
+const UNDER_LINE: Layout = { title: 384, titleSize: 64, date: null, rowY: 470, rowH: 58, font: 50, foot: null, line: LINE };
+const TALL_ALONE: Layout = { title: 260, titleSize: 100, date: 340, rowY: 520, rowH: 92, font: 64, foot: 1560 };
+const TALL_OVER_CHASE: Layout = { title: 150, titleSize: 90, date: 218, rowY: 318, rowH: 62, font: 56, foot: 1020 };
+const TALL_UNDER_LINE: Layout = { title: 440, titleSize: 64, date: null, rowY: 520, rowH: 56, font: 48, foot: null, line: TALL_LINE };
+// the canvas: wide (1920x1080) or tall (1080x1920); chase: where the chase (drawn in wide units) goes, scale s then move
+interface Frame { w: number; h: number; chase: { s: number; x: number; y: number } }
+const WIDE: Frame = { w: W, h: H, chase: { s: 1, x: 0, y: 0 } };
+const TALL: Frame = { w: 1080, h: 1920, chase: chaseAt(1080, 1100, 0.8) };
+// the chase's box scaled by s, centred across a canvas w wide, its top at y
+function chaseAt(w: number, y: number, s: number) {
+  const [x0, y0, x1] = liveBox();
+  return { s, x: (w - (x1 - x0) * s) / 2 - x0 * s, y: y - y0 * s };
+}
+let frame = WIDE;
 const MAX_SPLITS = 256;   // the hosted server sends every game's split; the oldest are dropped
 
 let rows: Entry[] = [];
@@ -187,8 +205,8 @@ async function checkCode(c: string) {
 // the board's centre: the middle of the screen, or the left half while the chase shows
 let cx = W / 2;
 function draw(now: number) {
-  g.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);
-  g.fillStyle = COL.bg; g.fillRect(0, 0, W, H);
+  g.setTransform(cv.width / frame.w, 0, 0, cv.height / frame.h, 0, 0);
+  g.fillStyle = COL.bg; g.fillRect(0, 0, frame.w, frame.h);
   const run = chase.current(now);
   const lay = layout(now);
   cx = boardX(now);
@@ -196,49 +214,74 @@ function draw(now: number) {
   markFresh();
   if (fresh && fresh.since === null) fresh.since = now;
   text(g, "TODAY'S BEST", cx, lay.title, lay.titleSize, COL.goal, 800, 'center');
-  if (lay.date) text(g, dateLine(), cx, 218, 40, COL.dim, 600, 'center');
-  text(g, live ? 'LIVE' : 'THIS DEVICE', W - 40, 56, 24, live ? COL.goal : COL.faint, 700, 'right', FONT.mono);
+  if (lay.date !== null) text(g, dateLine(), cx, lay.date, 40, COL.dim, 600, 'center');
+  text(g, live ? 'LIVE' : 'THIS DEVICE', frame.w - 40, 56, 24, live ? COL.goal : COL.faint, 700, 'right', FONT.mono);
   panel(g, cx - 500, lay.rowY - 62, 1000, SHOWN * lay.rowH + 34, 0.6);
   if (!rows.length) text(g, 'No runs yet today', cx, lay.rowY + 4 * lay.rowH, 60, COL.dim, 700, 'center');
   rows.forEach((e, i) => drawRow(e, i, now, lay));
-  if (asking()) drawAsk();
-  else if (lay.foot) text(g, rows.length ? `Beat today's best: ${rows[0].score}` : 'Be the first on the board', cx, 1036, 60, COL.gold, 800, 'center');
-  if (run) drawLive(g, run, chasePings(run, now), now);
-  if (run && callQr && lay === UNDER_LINE) drawLine(run, callQr);
+  if (asking()) drawAsk(lay);
+  else if (lay.foot !== null) text(g, rows.length ? `Beat today's best: ${rows[0].score}` : 'Be the first on the board', cx, lay.foot, 60, COL.gold, 800, 'center');
+  if (run) drawChase(run, now);
+  if (run && callQr && lay.line) drawLine(run, callQr, lay.line);
   requestAnimationFrame(draw);
 }
-const boardX = (now: number) => (chase.current(now) ? LIVE_BOARD_X : W / 2);
+// the chase, drawn in wide units, placed on the canvas by the frame
+function drawChase(run: LiveRun, now: number) {
+  const { s, x, y } = frame.chase;
+  g.save();
+  g.translate(x, y); g.scale(s, s);
+  drawLive(g, run, chasePings(run, now), now);
+  g.restore();
+}
+const boardX = (now: number) => (frame === WIDE && chase.current(now) ? LIVE_BOARD_X : frame.w / 2);
 // the line's panel shows beside the chase while the server (which takes the calls) is live and phones have an address
 const lineShown = (now: number) => !!chase.current(now) && live && !!callQr;
-const layout = (now: number) => (lineShown(now) ? UNDER_LINE : ROOMY);
+function layout(now: number): Layout {
+  if (frame === WIDE) return lineShown(now) ? UNDER_LINE : ROOMY;
+  if (lineShown(now)) return TALL_UNDER_LINE;
+  return chase.current(now) ? TALL_OVER_CHASE : TALL_ALONE;
+}
 function boardBox(now: number): Box {
   const x = boardX(now), lay = layout(now);
   return [x - 500, lay.rowY - 62, x + 500, lay.rowY - 28 + SHOWN * lay.rowH];
 }
-const lineBox = (): Box => [LINE.x, LINE.y, LINE.x + LINE.w, LINE.y + LINE.h];
+const lineBox = (p: LinePanel): Box => [p.x, p.y, p.x + p.w, p.y + p.h];
+// the chase's box as placed on the canvas
+function chaseBox(): Box {
+  const [x0, y0, x1, y1] = liveBox(), { s, x, y } = frame.chase;
+  return [x + x0 * s, y + y0 * s, x + x1 * s, y + y1 * s];
+}
 
 // the QR code, the short address, and the split of the level the chase shows (or how many called it, after it)
-function drawLine(run: LiveRun, q: QR) {
-  const tx = LINE.x + LINE.textX;
-  panel(g, LINE.x, LINE.y, LINE.w, LINE.h, 0.6);
-  drawQr(q, LINE.x + 14, LINE.y + 14, LINE.qr);
+function drawLine(run: LiveRun, q: QR, p: LinePanel) {
+  const tx = p.x + p.textX;
+  panel(g, p.x, p.y, p.w, p.h, 0.6);
+  drawQr(q, p.x + 14, p.y + 14, p.qr);
   const b = code();
-  if (b) text(g, `CODE ${b}`, LINE.x + 14 + LINE.qr / 2, LINE.y + LINE.h - 14, 30, COL.text, 700, 'center', FONT.mono);
-  text(g, 'CALL IT ON YOUR PHONE', tx, LINE.y + 78, 44, COL.gold, 800);
-  text(g, shortAddress(callUrl ?? ''), tx, LINE.y + 146, 38, COL.text, 600, 'left', FONT.mono);
+  if (b) text(g, `CODE ${b}`, p.x + 14 + p.qr / 2, p.y + p.h - 14, 30, COL.text, 700, 'center', FONT.mono);
+  text(g, 'CALL IT ON YOUR PHONE', tx, p.y + 78, 44, COL.gold, 800);
+  text(g, shortAddress(callUrl ?? ''), tx, p.y + 146, 38, COL.text, 600, 'left', FONT.mono);
   const s = splitFor(codeSplit(), run);
-  text(g, boardLine(s), tx, LINE.y + 222, 34, s?.outcome ? COL.goal : COL.text, 700);
+  text(g, boardLine(s), tx, p.y + 222, 34, s?.outcome ? COL.goal : COL.text, 700);
 }
-// under the board, in place of its last line: what to type, and the letters typed so far
-function drawAsk() {
-  const say = stale ? 'That code is on no game now. Type the code on the game\'s intro card' : "Type the booth code on the game's intro card";
-  text(g, say, cx, 1000, 40, COL.gold, 800, 'center');
-  text(g, typed.padEnd(CODE_LENGTH, '_').split('').join(' '), cx, 1060, 52, COL.text, 700, 'center', FONT.mono);
+// under the board, in place of its last line: what to type (on one line on the wide canvas, stacked on the tall one),
+// and the letters typed so far
+function drawAsk(lay: Layout) {
+  const y = lay.foot ?? frame.h - 44;
+  const say = stale ? ['That code is on no game now.', "Type the code on the game's intro card"] : ["Type the booth code on the game's intro card"];
+  const lines = frame === WIDE ? [say.join(' ')] : say;
+  lines.forEach((l, i) => text(g, l, cx, y - 36 - (lines.length - 1 - i) * 52, 40, COL.gold, 800, 'center'));
+  text(g, typed.padEnd(CODE_LENGTH, '_').split('').join(' '), cx, y + 24, 52, COL.text, 700, 'center', FONT.mono);
+}
+// the QR code's square on the canvas: whole canvas units a module, the quiet zone included
+function qrSide(q: QR, size: number) {
+  const n = q.length + 2 * QR_QUIET;
+  return Math.floor(size / n) * n;
 }
 // dark modules on white with the quiet zone, in whole canvas units a module
 function drawQr(q: QR, x: number, y: number, size: number) {
-  const n = q.length + 2 * QR_QUIET, m = Math.floor(size / n);
-  g.fillStyle = '#ffffff'; g.fillRect(x, y, m * n, m * n);
+  const side = qrSide(q, size), m = side / (q.length + 2 * QR_QUIET);
+  g.fillStyle = '#ffffff'; g.fillRect(x, y, side, side);
   g.fillStyle = '#000000';
   q.forEach((row, r) => row.forEach((dark, c) => { if (dark) g.fillRect(x + (c + QR_QUIET) * m, y + (r + QR_QUIET) * m, m, m); }));
 }
@@ -267,16 +310,17 @@ function easeOut(f: number) { return 1 - (1 - f) * (1 - f) * (1 - f); }
 
 function fit() {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const sc = Math.min(window.innerWidth / W, window.innerHeight / H);
-  cv.style.width = `${W * sc}px`; cv.style.height = `${H * sc}px`;
-  cv.width = Math.round(W * sc * dpr); cv.height = Math.round(H * sc * dpr);
+  frame = window.innerWidth < window.innerHeight ? TALL : WIDE;
+  const sc = Math.min(window.innerWidth / frame.w, window.innerHeight / frame.h);
+  cv.style.width = `${frame.w * sc}px`; cv.style.height = `${frame.h * sc}px`;
+  cv.width = Math.round(frame.w * sc * dpr); cv.height = Math.round(frame.h * sc * dpr);
 }
 
 if (import.meta.env.VITE_TEST === '1') {
   (window as any).__board = {
     rows: () => rows, live: () => live, fresh: () => fresh?.key ?? null,
     // the live chase as /board holds it (null: the board alone), the messages heard so far, and the board's, the
-    // chase's and the line's boxes (1920x1080 canvas units; the line's null while its panel is not shown)
+    // chase's and the line's boxes (canvas units; the line's null while its panel is not shown)
     chase: () => {
       const r = chase.current(performance.now());
       return r && { id: r.id, phase: r.phase, level: r.level, clock: r.clock, t: r.t, runner: r.runner, enemies: r.enemies.length, verdict: liveVerdict(r)[0], map: liveMapReady() };
@@ -285,7 +329,15 @@ if (import.meta.env.VITE_TEST === '1') {
     follow: (src: string) => { gameSrc = src; chase = new LiveView(); },
     // Task 41.4: whether the board asks for a code, and the code it was given (null: none)
     asking: () => asking(), asked: () => asked,
-    boxes: () => ({ board: boardBox(performance.now()), chase: liveBox(), line: lineShown(performance.now()) ? lineBox() : null }),
+    // Task 43.2: the canvas's size in its units ([1920, 1080] wide, [1080, 1920] tall) and the QR code's drawn square
+    boxes: () => {
+      const lay = layout(performance.now()), p = lineShown(performance.now()) ? lay.line ?? null : null;
+      const qr = p && callQr ? qrSide(callQr, p.qr) : 0;
+      return {
+        frame: [frame.w, frame.h], board: boardBox(performance.now()), chase: chaseBox(), line: p && lineBox(p),
+        qr: p && qr ? [p.x + 14, p.y + 14, p.x + 14 + qr, p.y + 14 + qr] : null,
+      };
+    },
     // the line's panel (Task 36): shown or not, the /call address in its QR code, the words under the address, and the
     // booth code under the QR code (Task 39.2)
     line: () => {

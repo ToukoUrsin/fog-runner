@@ -90,6 +90,46 @@ test.describe("the line's calls", () => {
     expect(errors).toEqual([]);
   });
 
+  // Task 43.2: a /board on a phone upright (390 px wide) drew the wide canvas at a fifth of its size, the QR code and
+  // the chase too small to use; it now draws a tall canvas: the line's panel on top, the board, the chase under it
+  test('/board at 390x844 keeps the QR code, smaller, above the board, with the chase under the board', async ({ context }) => {
+    const errors: string[] = [];
+    const board = await context.newPage();
+    const game = await context.newPage();
+    for (const p of [game, board]) p.on('pageerror', e => errors.push(String(e)));
+    await board.setViewportSize({ width: 390, height: 844 });
+    await board.route('**/api/where', route => route.fulfill({ json: BOOTH }));
+    await board.goto('/board');
+    await board.waitForFunction(() => (window as any).__board?.live() === true, null, { timeout: 10000 });
+    await game.goto('/');
+    await game.bringToFront();
+    await waitState(game, 'attract', 30000);
+    const src = await game.evaluate(() => (window as any).__fog.liveSrc());
+    await board.evaluate(s => (window as any).__board.follow(s), src);
+    await tap(game);
+    await waitState(game, 'intro');
+    await board.waitForFunction(() => (window as any).__board.line().shown === true, null, { timeout: 3000, polling: 50 });
+
+    const boxes = await board.evaluate(() => (window as any).__board.boxes());
+    expect(boxes.frame).toEqual([1080, 1920]);
+    const inFrame = (b: number[]) => b[0] >= 0 && b[1] >= 0 && b[2] <= boxes.frame[0] && b[3] <= boxes.frame[1];
+    expect([boxes.line, boxes.qr, boxes.board, boxes.chase].every(inFrame)).toBe(true);
+    for (const [a, b] of [[boxes.line, boxes.board], [boxes.line, boxes.chase], [boxes.board, boxes.chase]]) expect(overlap(a, b)).toBe(false);
+    // top to bottom: the QR code in the line's panel, the board, the chase
+    expect(boxes.qr[1]).toBeGreaterThanOrEqual(boxes.line[1]);
+    expect(boxes.qr[3]).toBeLessThanOrEqual(boxes.line[3]);
+    expect(boxes.line[3]).toBeLessThanOrEqual(boxes.board[1]);
+    expect(boxes.board[3]).toBeLessThanOrEqual(boxes.chase[1]);
+    // the canvas fills the phone's width; the QR code stays scannable there: at least 70 CSS px, 1.5 px a module
+    const canvas = (await board.locator('#c').boundingBox())!;
+    expect(Math.abs(canvas.width - 390)).toBeLessThanOrEqual(1);
+    const cssPerUnit = canvas.width / boxes.frame[0];
+    const side = (boxes.qr[2] - boxes.qr[0]) * cssPerUnit;
+    expect(side).toBeGreaterThanOrEqual(70);
+    expect(side / ((await line(board)).qr + 8)).toBeGreaterThanOrEqual(1.5);
+    expect(errors).toEqual([]);
+  });
+
   test('the result screen says how many in the line called it, under the panel', async ({ page }) => {
     await answerCalls(page, 7, 3, 7);
     await page.goto('/');
