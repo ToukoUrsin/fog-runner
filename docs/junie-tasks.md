@@ -489,3 +489,13 @@ Two judges and three line-up judges after Task 45 agreed: the one original thing
 4. The result never contradicts itself: "no close calls" only when the closest call is over the close-call distance; otherwise "1 close call" consistent with the closest-call line. Test.
 5. A reload during a run resumes it at the level it was on, with the score so far (sessionStorage), and the server's replay still accepts it. Test.
 Keep sight radii, speed and scoring rules as they are; keep every other test passing.
+
+## Task 47: tests after Task 46
+
+1. tests/e2e/board.spec.ts:215 "a reload during a run resumes at the level it was on with the score so far, and the server accepts the run": response.json() timed out at line 240 (the server's reply to the resumed run's post). Check that the resumed run posts the whole session's inputs (all levels, including the ones before the reload) so the server's replay can score it, and that the server answers (no hang) on a run it rejects.
+2. tests/e2e/booth.spec.ts:171 "operator keys > Shift+R twice returns to attract from any screen": expected state 'intro', got 'play' (Task 46 changed the flow; check whether the test or the code is wrong).
+3. tests/e2e/live.spec.ts:149 "/board in another browser shows the chase through the server": got 7 live updates where 14 were expected (the game posts its live state at most 10 a second; check Task 46 did not slow it or the server relay).
+4. tests/e2e/booth.spec.ts:453 "level 1's intro is one line": 2911104-g2-2325-blaber-pit shows two lines where the card should say only "Follow the gold trail. Get out unseen." (Task 43.5's waiting line probably adds itself on level 1; level 1 must stay one line).
+5. Level 1's pool now has only 2 levels after Task 46.2 (arrival within 25 s): the rule keeps at least 3 by relaxing a second at a time to 30 s; check why it stopped at 2 (scripts/arrow.mjs prints "level 1's pool: 2 levels") and fix daily.ts and its tests.
+6. tests/server.test.ts "the staff counts (/staff)": medianS 89 where 90 was expected, in both the JSON and the CSV: the median run length must not depend on the machine's clock speed (compute it from the runs' own recorded durations, rounded the same way everywhere).
+7. tests/engine.test.ts "the walking distance to the goal is built in under 50 ms on a whole open map": 51.8 ms on a loaded machine. Keep the check but measure the best of 5 builds.
