@@ -82,23 +82,26 @@ export class LiveSender {
   }
 }
 
-// the game's messages to the server: one POST at a time; a message due while one is on its way waits, and a newer one
-// takes its place, so the board always gets the latest state and the server never more than LiveSender sends. After a
-// failure it rests RELAY_REST_MS and drops what came meanwhile.
+// the game's messages to the server: at most RELAY_IN_FLIGHT POSTs on their way; a message due while they are waits,
+// and a newer one takes its place, so the board always gets the latest state and the server never more than
+// LiveSender sends. Task 47.3: with one POST at a time a round trip over 100 ms (a busy test server, a venue's Wi-Fi)
+// cut the ten a second to 7 in 2 s; the board drops a message that arrives after a newer one (LiveView, by seq).
+// After a failure it rests RELAY_REST_MS and drops what came meanwhile.
+export const RELAY_IN_FLIGHT = 3;
 export type Send = (body: string) => Promise<boolean>;
 export class ServerRelay implements Post {
-  private busy = false;
+  private inFlight = 0;
   private waiting: LiveMessage | null = null;
   private restUntil = -Infinity;
   constructor(private send: Send, private now: () => number) {}
   postMessage(m: LiveMessage) {
     if (this.now() < this.restUntil) return;
-    if (this.busy) { this.waiting = m; return; }
-    this.busy = true;
+    if (this.inFlight >= RELAY_IN_FLIGHT) { this.waiting = m; return; }
+    this.inFlight++;
     this.send(JSON.stringify(m)).catch(() => false).then(ok => this.done(ok));
   }
   private done(ok: boolean) {
-    this.busy = false;
+    this.inFlight--;
     const next = this.waiting;
     this.waiting = null;
     if (!ok) this.restUntil = this.now() + RELAY_REST_MS;

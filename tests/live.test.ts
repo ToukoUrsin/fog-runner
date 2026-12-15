@@ -1,8 +1,9 @@
 // Task 28.5: the live chase on the second monitor. The game sends at most ten messages a second and says "no run" once;
 // /board keeps the last run while it is fresh and ignores anything that is not a live message.
-// Task 35.4: the same messages go to the server one POST at a time; /board takes each once and follows one game.
+// Task 35.4: the same messages go to the server, a few POSTs at a time (Task 47.3); /board takes each once and follows
+// one game.
 import { describe, it, expect } from 'vitest';
-import { LiveSender, LiveView, LiveMessage, LiveRun, ServerRelay, allOf, LIVE_EVERY_MS, LIVE_STALE_MS, RELAY_REST_MS } from '../web/src/live';
+import { LiveSender, LiveView, LiveMessage, LiveRun, ServerRelay, allOf, LIVE_EVERY_MS, LIVE_STALE_MS, RELAY_REST_MS, RELAY_IN_FLIGHT } from '../web/src/live';
 
 const RUN = { id: 'lvl', runner: [100, 200], enemies: [] } as unknown as LiveRun;
 const OTHER = { id: 'lvl', runner: [900, 900], enemies: [] } as unknown as LiveRun;
@@ -114,25 +115,40 @@ describe('the relay through the server', () => {
     r.postMessage(msg(1, RUN));
     expect(bodies.map(b => JSON.parse(b))).toEqual([msg(1, RUN)]);
   });
-  it('keeps one POST on its way, then sends the newest message that waited', async () => {
+  it('keeps RELAY_IN_FLIGHT POSTs on their way, then sends the newest message that waited', async () => {
     const { r, bodies, answer } = relay();
-    r.postMessage(msg(1, RUN));
-    r.postMessage(msg(2, RUN));
-    r.postMessage(msg(3, null));
-    expect(bodies.length).toBe(1);
+    const n = RELAY_IN_FLIGHT;
+    for (let seq = 1; seq <= n + 2; seq++) r.postMessage(msg(seq, RUN));
+    expect(bodies.length).toBe(n);
     await answer(true);
-    expect(bodies.map(b => JSON.parse(b).seq)).toEqual([1, 3]);
+    expect(bodies.map(b => JSON.parse(b).seq)).toEqual([...Array(n).keys()].map(i => i + 1).concat(n + 2));
+  });
+  it('keeps ten a second when each POST takes 300 ms to answer', async () => {
+    const sent: number[] = [];
+    const r = new ServerRelay(body => {
+      sent.push(JSON.parse(body).seq);
+      return new Promise(res => setTimeout(() => res(true), 300));
+    }, () => 0);
+    for (let seq = 1; seq <= 20; seq++) { r.postMessage(msg(seq, RUN)); await new Promise(res => setTimeout(res, LIVE_EVERY_MS)); }
+    expect(sent.length).toBeGreaterThanOrEqual(18);
   });
   it('rests RELAY_REST_MS after a failure (no server), then tries again', async () => {
     const { r, bodies, answer, at } = relay();
     r.postMessage(msg(1, RUN));
-    r.postMessage(msg(2, RUN));
     await answer(false);
+    at(RELAY_REST_MS - 1); r.postMessage(msg(2, RUN));
     expect(bodies.length).toBe(1);
-    at(RELAY_REST_MS - 1); r.postMessage(msg(3, RUN));
-    expect(bodies.length).toBe(1);
-    at(RELAY_REST_MS); r.postMessage(msg(4, RUN));
-    expect(bodies.map(b => JSON.parse(b).seq)).toEqual([1, 4]);
+    at(RELAY_REST_MS); r.postMessage(msg(3, RUN));
+    expect(bodies.map(b => JSON.parse(b).seq)).toEqual([1, 3]);
+  });
+  it('drops the message that waited when a POST fails', async () => {
+    const { r, bodies, answer, at } = relay();
+    for (let seq = 1; seq <= RELAY_IN_FLIGHT + 1; seq++) r.postMessage(msg(seq, RUN));
+    await answer(false);
+    for (let i = 1; i < RELAY_IN_FLIGHT; i++) await answer(true);
+    expect(bodies.length).toBe(RELAY_IN_FLIGHT);
+    at(RELAY_REST_MS); r.postMessage(msg(9, RUN));
+    expect(JSON.parse(bodies[bodies.length - 1]).seq).toBe(9);
   });
   it('treats a POST that throws (offline) as a failure', async () => {
     let now = 0, calls = 0;
