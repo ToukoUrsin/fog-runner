@@ -165,6 +165,21 @@ describe("the goal's name", () => {
   it('off the screen: no name', () => {
     expect(placeGoal('HOME TOWER', 960, -300, -340, -260, 200, H, [], SC)).toBeNull();
   });
+  // Task 43.4: at 844x390 the grown match panel (top left) took the spots above and below a goal near it, and the name
+  // hid under the panel
+  it('a goal beside the match panel keeps its name, off the panel, stepping out around the ring', () => {
+    const matchPanel: Box = [39, 36, 579, 300];
+    expect(placeGoal('NORTH PIT', 560, 200, 160, 240, 160, H, [matchPanel], SC)).toBeNull();
+    const p = placeGoal('NORTH PIT', 560, 200, 160, 240, 160, H, [matchPanel], SC, outTo(54, 534, 16))!;
+    expect(p).not.toBeNull();
+    expect(overlaps(p.box, matchPanel)).toBe(false);
+    expect(insideScreen(p.box)).toBe(true);
+    expect(Math.hypot((p.box[0] + p.box[2]) / 2 - 560, (p.box[1] + p.box[3]) / 2 - 200), 'near its ring').toBeLessThan(54 + 534);
+  });
+  it('the spots above and below still come first when one is free', () => {
+    const p = placeGoal('NORTH PIT', 960, 500, 460, 540, 160, H, [], SC, outTo(54, 534, 16))!;
+    expect(p.box[3]).toBeLessThanOrEqual(460);
+  });
 });
 
 describe('who gets a label first', () => {

@@ -61,12 +61,15 @@ export function dotsUnder(dots: { s: string; box: Box; enemy: boolean }[], boxes
 }
 
 // the goal's name above its ring (top: the ring's top on screen), else below it (bottom), each moved inside the screen
-// if it must; nothing when the goal is off the screen or both spots are taken
-export function placeGoal(s: string, x: number, y: number, top: number, bottom: number, w: number, h: number, taken: Box[], sc: Screen): Placed | null {
+// if it must; around: when both are taken (Task 43.4: on a phone the grown match panel took both, and the name hid
+// under it), the spots around its centre at each of these distances, as placeYou steps out; nothing when the goal is
+// off the screen or every spot is taken
+export function placeGoal(s: string, x: number, y: number, top: number, bottom: number, w: number, h: number, taken: Box[], sc: Screen, around: number[] = []): Placed | null {
   if (!onScreen(x, y, sc)) return null;
   const spots = [placed(s, x - w / 2, top - 14, w, h), placed(s, x - w / 2, bottom + 14 + h, w, h)];
+  const out = around.flatMap(d => spotsAt(x, y, d, w, h)).map(([sx, sy]) => keptInside(s, sx, sy, w, h, sc));
   return spots.find(p => inside(p.box, sc) && free(p, taken))
-    ?? spots.map(p => keptInside(s, p.x, p.y, w, h, sc)).find(p => free(p, taken))
+    ?? [...spots.map(p => keptInside(s, p.x, p.y, w, h, sc)), ...out].find(p => free(p, taken))
     ?? null;
 }
 

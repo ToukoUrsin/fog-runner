@@ -1429,10 +1429,12 @@ if (TEST) {
     // the words drawn over the map in the last frame (YOU, the goal's name, name tags), the dots YOU and the tags keep
     // off (s: the actor's tag, or YOU for the light; enemy: an enemy's) and the play HUD's boxes; raised: the enemies'
     // dots drawn again over the HUD (Task 28.4); tagPx: the pros' name tags as last drawn, in CSS px; arrow: the gold
-    // goal arrow's box as last drawn in play (null when not drawn), banner: the goal banner's box (Task 35.6)
+    // goal arrow's box as last drawn in play (null when not drawn), banner: the goal banner's box (Task 35.6); goal:
+    // the goal's name and its centre on the screen (Task 43.4)
     labels: () => ({
       words: drawnLabels(), dots: drawnDotBoxes(), hud: playHud(), raised: raisedDots(), tagPx: drawnTagSize() * cv.getBoundingClientRect().width / W,
       arrow: state === 'play' && shownArrow ? arrowBox(shownArrow) : null, banner: bannerBox(),
+      goal: run ? { s: goalLabel(run.L), at: onScreen(run.L.goal[0], run.L.goal[1]) } : null,
     }),
     // the play HUD's smallest text in CSS px, and the minimap's size in CSS px (0 when hidden)
     hudSizes: () => {

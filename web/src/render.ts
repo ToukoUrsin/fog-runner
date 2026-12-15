@@ -352,13 +352,16 @@ function drawLabels(g: CanvasRenderingContext2D, s: number, L: LevelData, goal: 
   g.textAlign = 'center';
   drawnWords = [...(you ? [you] : []), ...(gp ? [gp] : []), ...placed];
 }
-// over its ring when the goal is on the screen, else beside its edge arrow; its font is left set
+// over its ring when the goal is on the screen (else around it, stepping out up to GOAL_REACH past the ring), else
+// beside its edge arrow; its font is left set
+const GOAL_REACH = 480;
 function placeGoalName(g: CanvasRenderingContext2D, s: number, name: string, goal: GoalOnScreen, arrow: EdgeArrow | null, taken: Box[]) {
   const gs = arrow ? ARROW_LABEL : goalFont(s);
   g.font = `${arrow ? 800 : 700} ${gs}px ${FONT.ui}`;
   const w = g.measureText(name).width;
   if (arrow) return placeArrowLabel(name, arrow.x, arrow.y, arrow.angle, ARROW_LEN / 2 + 14, w, gs, taken, screen);
-  return placeGoal(name, goal.x, goal.y, goal.top, goal.bottom, w, gs, taken, screen);
+  const ring = (goal.bottom - goal.top) / 2 + 14;
+  return placeGoal(name, goal.x, goal.y, goal.top, goal.bottom, w, gs, taken, screen, outTo(ring, ring + GOAL_REACH, 16));
 }
 const goalFont = (s: number) => Math.max(18, 26 * s / 0.135);
 function nameTag(g: CanvasRenderingContext2D, p: Placed) {

@@ -1639,6 +1639,11 @@ for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
             if (d.s !== w.s) expect(overlap(w.box, d.box), `${at}: "${w.s}" on ${d.s}'s dot`).toBe(false);
           }
           if (s.state === 'play') for (const w of s.words) for (const b of s.hud) expect(overlap(w.box, b), `${at}: "${w.s}" on the HUD`).toBe(false);
+          // Task 43.4: a goal on the screen in play keeps its name (at 844x390 "NORTH PIT" hid under the match panel)
+          const [gx, gy] = s.goal.at;
+          if (s.state === 'play' && gx > 40 && gx < 1880 && gy > 40 && gy < 1040) {
+            expect(s.words.some((w: any) => w.s === s.goal.s), `${at}: the goal's name "${s.goal.s}" drawn`).toBe(true);
+          }
           if (s.arrow) {
             arrows++;
             expect(overlap(s.arrow, s.banner), `${at}: the goal arrow on the goal banner`).toBe(false);
