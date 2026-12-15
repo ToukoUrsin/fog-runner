@@ -311,6 +311,12 @@ let tickedMs = 0;   // test builds: the time __fog.tick stepped, so presses a te
 // a press is timed when it was made (the event's own time), not when the page got round to it: keys pressed apart
 // behind one slow frame arrive together, and are still apart
 function pressNow(at = performance.now()) { return at + tickedMs; }
+// test builds: act on the presses, then n frames of 1/fps seconds on a frozen wall clock
+function advance(n: number, fps: number) {
+  actOnPresses();
+  for (let i = 0; i < n; i++) update(1 / fps);
+  tickedMs += n * 1000 / fps;
+}
 function press(code: string, at?: number) {
   const k = DIRK[code];
   if (!k) return;
@@ -1115,6 +1121,11 @@ function playCam(r: Run, span: number): Cam {
 // whether its dome shows on the screen, and its red chevron on the screen's edge while its dot is off the screen
 type ShownSight = Closing & { inView: boolean; mark: SightMark | null };
 let shownSights: ShownSight[] = [];
+// test builds: shownSights as drawPlay would leave them, with the camera aimed but nothing drawn
+function seeSights(r: Run) {
+  slab?.aim(slabCam(), slabTilt, 0);
+  shownSights = sightsShown(r, r.t + Math.min(acc, 1 / FPS));
+}
 function sightsShown(r: Run, t: number): ShownSight[] {
   return closingSights(r.L, t, r.x, r.y).map(c => {
     const [cx, cy, rad] = screenCircle(c.at[0], c.at[1], c.r);
@@ -1424,7 +1435,10 @@ if (TEST) {
     setSpeed: (s: number) => { speed = s; },
     // film capture: freeze the wall clock, then advance n frames of 1/fps seconds and draw once
     manual: (on: boolean) => { manual = on; },
-    tick: (n = 1, fps = 60) => { actOnPresses(); for (let i = 0; i < n; i++) update(1 / fps); tickedMs += n * 1000 / fps; draw(); return state; },
+    tick: (n = 1, fps = 60) => { advance(n, fps); draw(); return state; },
+    // Task 49: the same steps, nothing drawn (a long bot session in a test): the screen counts as shown, and in play
+    // the camera is aimed and the sights on it are worked out as drawPlay would draw them (__fog.sights)
+    step: (n = 1, fps = 60) => { advance(n, fps); shownScreen = screen; if (state === 'play' && run) seeSights(run); return state; },
     // look checks: point the camera at a map spot (map units) and draw once, with the clock frozen (manual)
     view: (cx: number, cy: number, span: number) => { cam = { cx, cy, span }; draw(); },
     // the slab view: whether it is on, and a map point (map units, z up) on the 1920x1080 screen as last drawn

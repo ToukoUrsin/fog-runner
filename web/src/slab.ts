@@ -200,7 +200,8 @@ export class Slab {
     });
   }
 
-  private aim(c: Cam, tilt: number, yaw: number) {
+  // point the camera (and the lights) as render() does, nothing drawn: project() then gives that frame's screen
+  aim(c: Cam, tilt: number, yaw: number) {
     const p = cameraPose(c.cx, c.cy, c.span, tilt, yaw, SLAB_FOV);
     this.camera.position.set(...p.position);
     this.camera.up.set(...p.up);

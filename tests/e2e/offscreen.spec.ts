@@ -1,13 +1,15 @@
 // Task 34: "I was SEEN BY QUAD on level 2 by a sight I never had on screen." The scripted casual bot (scripts/bots.ts)
 // plays the sessions of today and the next 7 days through the booth, at the booth screen and a phone held sideways.
 // Every catch is preceded by at least 1 s in which the catcher's dome was on the screen or marked on its edge.
+// Task 49: the session runs headless in the page (__fog.step: the engine steps and the camera is aimed, nothing drawn),
+// and what would be on the screen comes from the camera's view as drawPlay works it out, so a day takes under 60 s.
 // Runs against the test build (npm run build:test); skips without level data.
 import { test, expect, Page } from '@playwright/test';
 import { existsSync } from 'node:fs';
 
 const DAYS = 8;
 const WARN_S = 1;
-const STEP = 3;   // engine frames (at 30 fps) between the checks, one frame drawn each time
+const STEP = 3;   // engine frames (at 30 fps) between the checks, none drawn
 const SLACK = STEP / 30 + 1e-6;
 
 type Sample = { t: number; shown: string[] };
@@ -18,8 +20,8 @@ async function waitState(page: Page, s: string, ms = 60000) {
 }
 const dayAfter = (k: number) => new Date(Date.now() + k * 86400000).toISOString().slice(0, 10);
 
-// one session of the day's levels, the bot steering; the A press moves past every intro and result. After each drawn
-// frame of play: the run's time and the sights on the screen or marked on its edge
+// one session of the day's levels, the bot steering; the A press moves past every intro and result. After each step
+// of play: the run's time and the sights that would be on the screen or marked on its edge
 async function playSession(page: Page, day: string): Promise<Played[]> {
   await page.evaluate(d => (window as any).__fog.playDay(d), day);
   await waitState(page, 'intro');
@@ -31,9 +33,9 @@ async function playSession(page: Page, day: string): Promise<Played[]> {
     for (let n = 0; n < 100000; n++) {
       const s = f.state().state;
       if (s !== 'intro' && s !== 'play' && s !== 'result') break;
-      if (s !== 'play') { f.padA(); f.tick(step, 30); continue; }
+      if (s !== 'play') { f.padA(); f.step(step, 30); continue; }
       if (!cur) cur = { id: f.run().L.id, samples: [], outcome: null };
-      f.tick(step, 30);
+      f.step(step, 30);
       if (f.state().state === 'play') {
         const shown = f.sights().filter((x: { inView: boolean; mark: unknown }) => x.inView || x.mark).map((x: { name: string }) => x.name);
         cur.samples.push({ t: f.run().t, shown });
@@ -54,7 +56,7 @@ for (const [width, height] of [[1920, 1080], [844, 390]]) {
 
     for (let k = 0; k < DAYS; k++) {
       test(`the casual bot's catches on ${k ? `day +${k}` : 'today'} were on screen or marked for ${WARN_S} s`, async ({ page }) => {
-        test.setTimeout(10 * 60000);
+        test.setTimeout(60000);
         await page.goto('/');
         await waitState(page, 'attract', 30000);
         await page.evaluate(() => (window as any).__fog.bot('casual', 1));
