@@ -9,11 +9,11 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Walk, LevelData, SPEED, FPS } from '../web/src/engine';
+import { Walk, LevelData, Run, SPEED, FPS } from '../web/src/engine';
 import { Route, replayRoute, routeAhead, guideTarget, guide, routeAt, routeNext, ghostAt, ghostWaits, ghostNearGoal, GUIDE_AHEAD_S, GUIDE_GOAL, GUIDE_FAR, WAIT_NEAR, TRAIL_S, GHOST_LEAD_S, GHOST_WAIT_EARLY_S, GHOST_TUNE, GHOST_GOAL } from '../web/src/route';
 import { ghostKeeper, fanBehind, fanLag, ghostWaitPoint, GHOST_BEHIND_S, GHOST_BACK_S } from '../web/src/route';
 import { firstPool, firstRule, couldOpen, DailyEntry, MOVING_MIN } from '../web/src/daily';
-import { arrowRate, ghostRate, ARROW_RATE_MIN, GHOST_RATE_MIN, GHOST_REWIND_MIN } from '../scripts/bots';
+import { arrowRate, ghostRate, ghostSteer, holdToward, ARROW_RATE_MIN, GHOST_RATE_MIN, GHOST_REWIND_MIN, GHOST_REACT_S, GHOST_RELEASE } from '../scripts/bots';
 import { rewindsFor } from '../web/src/record';
 
 // a hand-made route: east along y = 0 in steps of 10, then north along x = 1000, then a wait at its end
@@ -205,6 +205,34 @@ describe('the gold ghost waits for a light that fell behind (Task 52.1)', () => 
   });
   it('does not wait for a light 1.4 s behind that never was further', () => {
     expect(ghostKeeper(TIMED)(Math.round(1.4 * FPS), 0, 0)).toEqual(onClock(Math.round(1.4 * FPS)));
+  });
+});
+
+describe('the ghost follower holds keys like a person (Task 52.2)', () => {
+  const ghost = (at: [number, number], wait = false, thisWay = false) => ({ at, wait, thisWay });
+  it('holds the nearest of the 8 arrows toward the ghost', () => {
+    expect(holdToward(ghost([500, 0]), 0, 0)).toEqual([1, 0]);
+    expect(holdToward(ghost([500, 450]), 0, 0)).toEqual([1, 1]);
+    expect(holdToward(ghost([-20, -500]), 0, 0)).toEqual([0, -1]);
+  });
+  it('follows THIS WAY as it follows the ghost', () => {
+    expect(holdToward(ghost([0, 500], false, true), 0, 0)).toEqual([0, 1]);
+  });
+  it(`releases within ${GHOST_RELEASE} units of the ghost, and holds nothing while it shows WAIT`, () => {
+    expect(GHOST_RELEASE).toBe(40);
+    expect(holdToward(ghost([GHOST_RELEASE, 0]), 0, 0)).toEqual([0, 0]);
+    expect(holdToward(ghost([GHOST_RELEASE + 1, 0]), 0, 0)).toEqual([1, 0]);
+    expect(holdToward(ghost([500, 0], true), 0, 0)).toEqual([0, 0]);
+  });
+  it(`acts every frame on the ghost as the booth showed it ${GHOST_REACT_S} s ago, and on nothing before`, () => {
+    const react = Math.round(GHOST_REACT_S * FPS), seen: unknown[] = [];
+    const steer = ghostSteer(TIMED, GHOST_TUNE, g => seen.push(g));
+    // the light stands still at the start: the ghost walks on east on the clock, far from it
+    const held = Array.from({ length: react + 2 }, (_, frame) => steer({ frame, x: 0, y: 0 } as Run));
+    expect(held.slice(0, react)).toEqual(Array(react).fill([0, 0]));
+    expect(held.slice(react)).toEqual([[1, 0], [1, 0]]);
+    expect(seen.slice(0, react)).toEqual(Array(react).fill(null));
+    expect(seen.slice(react)).toEqual([0, 1].map(f => ({ at: ghostAt(TIMED, f), wait: ghostWaits(TIMED, f), thisWay: false })));
   });
 });
 

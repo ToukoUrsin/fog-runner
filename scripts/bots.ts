@@ -7,8 +7,8 @@
 // Node type stripping imports this file: types only, no TypeScript-only syntax.
 import { Run, SPEED, FPS, RC, RT } from '../web/src/engine.ts';
 import type { LevelData, Walk } from '../web/src/engine.ts';
-import { guide, ghostAt, ghostWaits, WAIT_NEAR, GHOST_TUNE } from '../web/src/route.ts';
-import type { Route, Guide, GhostTune } from '../web/src/route.ts';
+import { guide, ghostKeeper, GHOST_TUNE } from '../web/src/route.ts';
+import type { Route, Guide, GhostTune, Ghost } from '../web/src/route.ts';
 import { ARROW_RATE_MIN, GHOST_RATE_MIN } from '../web/src/daily.ts';
 export { ARROW_RATE_MIN, GHOST_RATE_MIN };
 
@@ -116,34 +116,37 @@ function playBy(L: LevelData, walk: Walk, steer: (run: Run) => Vec, start: Vec, 
   return run;
 }
 
-// Task 50: a fan who only follows level 1's gold ghost (route.ts ghostAt): every DECIDE frames, of the 8 arrows the
-// one nearest the way to the ghost as it was GHOST_REACT_S ago (a person's reaction), held until the next decision;
-// no arrow within WAIT_NEAR of it (they stand on it) or, Task 51.2, while it showed WAIT then (they stop where they are,
-// as the judges did). Without the rewind (Task 50.2) at least daily.ts GHOST_RATE_MIN of the jittered starts get out
-// of every level in level 1's pool (Task 51.3: daily.ts reads it as ghost_rate), with it (level 1's one rewind: the
-// follower plays on from where engine.ts rewind puts it, the ghost with it) GHOST_REWIND_MIN. `tune`: the ghost's lead
-// and early WAIT (ghostTune.ts unless scripts/ghosttune.mjs tries others).
-export const GHOST_REACT_S = 0.3, GHOST_REWIND_MIN = 0.95;
-export function ghostSteer(route: Route, tune: GhostTune = GHOST_TUNE): (run: Run) => Vec {
-  let h: Vec = [0, 0];
+// Task 50: a fan who only follows level 1's gold ghost. Task 52.2: a person holding keys: every engine frame, the
+// nearest of the 8 arrows toward the ghost as the booth showed it GHOST_REACT_S ago (route.ts ghostKeeper, which waits
+// for a light that fell behind; a person's reaction), nothing within GHOST_RELEASE of it, nothing while it showed WAIT
+// then, and nothing before the first GHOST_REACT_S has passed. Without the rewind (Task 50.2) at least daily.ts
+// GHOST_RATE_MIN of the jittered starts get out of every level in level 1's pool (Task 51.3: daily.ts reads it as
+// ghost_rate), with it (level 1's one rewind: the follower plays on from where engine.ts rewind puts it, the ghost with
+// it) GHOST_REWIND_MIN. `tune`: the ghost's lead and early WAIT (ghostTune.ts unless scripts/ghosttune.mjs tries
+// others). `saw`, when given, is told the ghost the fan acts on every frame (null before the first GHOST_REACT_S).
+export const GHOST_REACT_S = 0.3, GHOST_RELEASE = 40, GHOST_REWIND_MIN = 0.95;
+const REACT_FRAMES = Math.round(GHOST_REACT_S * FPS);
+export function ghostSteer(route: Route, tune: GhostTune = GHOST_TUNE, saw?: (g: Ghost | null) => void): (run: Run) => Vec {
+  const keep = ghostKeeper(route, tune), shown: Ghost[] = [];
   return run => {
-    if (run.frame % DECIDE === 0) h = towardGhost(route, seenFrame(run.frame), tune, run.x, run.y);
-    return h;
+    shown.push(keep(run.frame, run.x, run.y));
+    const seen = shown.length > REACT_FRAMES ? shown[shown.length - 1 - REACT_FRAMES] : null;
+    saw?.(seen);
+    return seen ? holdToward(seen, run.x, run.y) : [0, 0];
   };
 }
-// the level clock's frame whose ghost a fan at frame f acts on
-export const seenFrame = (f: number) => f - Math.round(GHOST_REACT_S * FPS);
-function towardGhost(route: Route, f: number, tune: GhostTune, x: number, y: number): Vec {
-  const ghost = ghostAt(route, f, tune);
-  if (ghostWaits(route, f, tune) || Math.hypot(ghost[0] - x, ghost[1] - y) <= WAIT_NEAR) return [0, 0];
-  return nearestArrow(ghost, x, y);
+// the arrow a person holds toward the ghost they see, or none
+export function holdToward(g: Ghost, x: number, y: number): Vec {
+  if (g.wait || Math.hypot(g.at[0] - x, g.at[1] - y) <= GHOST_RELEASE) return [0, 0];
+  return nearestArrow(g.at, x, y);
 }
 export function ghostRate(L: LevelData, walk: Walk, route: Route, rewinds = 0, seed = ARROW_SEED, tune: GhostTune = GHOST_TUNE): number | null {
   return rateFrom(L, walk, seed, s => playByGhost(L, walk, route, s, rewinds, tune));
 }
-// the ghost follower on L from `start` until it is reached, caught or out of time (scripts/ghostcatch.mjs reads its catch)
-export function playByGhost(L: LevelData, walk: Walk, route: Route, start: Vec, rewinds = 0, tune: GhostTune = GHOST_TUNE): Run {
-  return playBy(L, walk, ghostSteer(route, tune), start, rewinds, route);
+// the ghost follower on L from `start` until it is reached, caught or out of time (scripts/ghostcatch.mjs reads its
+// catch, and with `saw` what the fan saw)
+export function playByGhost(L: LevelData, walk: Walk, route: Route, start: Vec, rewinds = 0, tune: GhostTune = GHOST_TUNE, saw?: (g: Ghost | null) => void): Run {
+  return playBy(L, walk, ghostSteer(route, tune, saw), start, rewinds, route);
 }
 
 function decide(kind: BotKind, run: Run, f: number, h: Vec, rand: () => number): Vec {

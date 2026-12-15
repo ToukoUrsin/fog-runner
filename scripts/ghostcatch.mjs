@@ -9,9 +9,9 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { readData, shippedIds } from './checks.ts';
-import { playByGhost, ghostRate, startsNear, random, seenFrame, ARROW_STARTS, ARROW_SEED } from './bots.ts';
+import { playByGhost, ghostRate, startsNear, random, ARROW_STARTS, ARROW_SEED } from './bots.ts';
 import { rewindsFor } from '../web/src/record.ts';
-import { replayRoute, routeAt, ghostAt, ghostWaits, GHOST_TUNE } from '../web/src/route.ts';
+import { replayRoute, routeAt, GHOST_TUNE } from '../web/src/route.ts';
 import { FPS } from '../web/src/engine.ts';
 import { firstPool } from '../web/src/daily.ts';
 
@@ -31,7 +31,7 @@ for (const id of shippedIds(index)) {
   const mark = pool.has(id) ? '*' : ' ';
   if (!route) { console.log(`${mark} ${id}: no route`); continue; }
   const starts = startsNear(L, walk, random(ARROW_SEED), ARROW_STARTS);
-  const runs = starts.map(s => playByGhost(L, walk, route, s, 0, tune));
+  const runs = starts.map(s => playSeeing(L, route, s));
   const catches = runs.filter(r => r.outcome.kind === 'caught').map(r => caughtAt(r, route));
   const rate = starts.length ? runs.filter(r => r.outcome.kind === 'reached').length / starts.length : 0;
   const rewound = ghostRate(L, walk, route, rewindsFor(0), ARROW_SEED, tune) ?? 0;
@@ -40,14 +40,20 @@ for (const id of shippedIds(index)) {
   if (catches.length) console.log(`    first: ${detail(catches[0])}`);
 }
 
+// the ghost follower's run, with the ghost it acted on last (Task 52.2: the booth's ghost, 0.3 s old) as run.saw
+function playSeeing(L, route, start) {
+  let saw = null;
+  const run = playByGhost(L, walk, route, start, 0, tune, g => { saw = g; });
+  return Object.assign(run, { saw });
+}
 // the catch of a caught run, measured against the route
 function caughtAt(run, route) {
-  const o = run.outcome, f = run.frame, seen = seenFrame(f);
+  const o = run.outcome, f = run.frame, g = run.saw;
   const near = nearestFrame(route, o.x, o.y, f + Math.round(tune.lead * FPS));
-  const [rx, ry] = routeAt(route, f), [gx, gy] = ghostAt(route, seen, tune);
+  const [rx, ry] = routeAt(route, f), [gx, gy] = g ? g.at : [o.x, o.y];
   return {
     t: o.t, by: o.by, x: o.x, y: o.y, behind: (f - near) / FPS, off: Math.hypot(rx - o.x, ry - o.y),
-    wait: ghostWaits(route, seen, tune), ghost: Math.hypot(gx - o.x, gy - o.y),
+    wait: g?.wait ?? false, ghost: Math.hypot(gx - o.x, gy - o.y),
   };
 }
 // the route frame up to `last` nearest (x, y)
