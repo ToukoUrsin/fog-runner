@@ -9,6 +9,7 @@
 // a board hearing both ways takes each message once, and follows one game at a time.
 import { Run, Track, RC, RT, GOALR, headingTail } from './engine';
 import { MARK_S } from './pings';
+import type { Pair } from './pairing';
 
 export const LIVE_CHANNEL = 'fog-live';
 export const LIVE_EVERY_MS = 100;     // ten times a second
@@ -28,7 +29,8 @@ export interface LiveRun {
   outcome: 'reached' | 'caught' | 'time' | null; by: string | null;
   tails: [number, number][][];   // Task 46.3: the real path ahead of each enemy the line pinged (pings.ts MARK_S)
 }
-export interface LiveMessage { src: string; seq: number; run: LiveRun | null }
+// pair: the game window's code and secret key (pairing.ts, Task 50.4), on the server's copy only
+export interface LiveMessage { src: string; seq: number; run: LiveRun | null; pair?: Pair }
 
 // where the run stands: level (0-based) of levels; data: the level data folder the board loads the map from; clock:
 // the real game's clock at the run's time

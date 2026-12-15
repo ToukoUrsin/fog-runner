@@ -25,3 +25,39 @@ export function typedCodeState(typed: string | null | undefined): 'ok' | 'none' 
   if (!(typed ?? '').trim()) return 'none';
   return boothCodeFrom(typed) ? 'ok' : 'stale';
 }
+
+// Task 50.4: one code per game window. The window keeps its code and a secret key in sessionStorage (across levels and
+// reloads) and sends both to the server with its live messages (never relayed on); the server takes that code for the
+// window's booth when no other game has it, and gives a reloaded window (a new live src) its booth back only for the
+// right key. The window keeps whatever code the server answers with, so the intro card, /board's QR code and its text
+// show the one code.
+export const PAIR_KEY = 'fog-pair';
+export interface Pair { b: string; key: string }
+type Store = Pick<Storage, 'getItem' | 'setItem'>;
+const SECRET = /^[a-z0-9]{16}$/;
+const SECRET_LENGTH = 16;
+
+export const isPair = (v: unknown): v is Pair =>
+  !!v && typeof v === 'object' && isBoothCode((v as Pair).b) && typeof (v as Pair).key === 'string' && SECRET.test((v as Pair).key);
+
+// this window's pair, made (and kept) the first time it is asked for; pick as for newBoothCode
+export function keptPair(store: Store, pick: (n: number) => number): Pair {
+  const kept = readPair(store);
+  if (kept) return kept;
+  const pair = { b: newBoothCode(pick), key: Array.from({ length: SECRET_LENGTH }, () => pick(36).toString(36)).join('') };
+  store.setItem(PAIR_KEY, JSON.stringify(pair));
+  return pair;
+}
+// the code the server answered with (another game may have had this window's), kept with the same key
+export function keepCode(store: Store, code: string, pick: (n: number) => number) {
+  const pair = keptPair(store, pick);
+  if (isBoothCode(code) && code !== pair.b) store.setItem(PAIR_KEY, JSON.stringify({ ...pair, b: code }));
+}
+function readPair(store: Store): Pair | null {
+  try {
+    const v: unknown = JSON.parse(store.getItem(PAIR_KEY) ?? 'null');
+    return isPair(v) ? v : null;
+  } catch {
+    return null;
+  }
+}

@@ -12,7 +12,7 @@ import { Walk } from '../web/src/engine.ts';
 import { replay, isInput, rewindsFor } from '../web/src/record.ts';
 import { LEVELS_PER_RUN, pickLevels, today } from '../web/src/daily.ts';
 import { topRuns } from '../web/src/rows.ts';
-import { boothCodeFrom, isBoothCode, newBoothCode } from '../web/src/pairing.ts';
+import { boothCodeFrom, isBoothCode, isPair, newBoothCode } from '../web/src/pairing.ts';
 import { callsOpenAt } from '../web/src/calls.ts';
 import { PING_MS, PING_EVERY_MS, MAX_PINGS, isMapSpot } from '../web/src/pings.ts';
 import { asTally, count, lineNow, newHeard, newTally, phoneHeard, runHeard, runnerOut, startRun, summary, tallyCsv } from '../web/src/tally.ts';
@@ -176,6 +176,7 @@ function postLive(req, res) {
     if (!isLive(m)) return send(res, 400, { error: 'bad live message' });
     if (liveLimited(`${ip} ${m.src}`, LIVE_MAX_PER_S)) return send(res, 429, { error: 'slow down' });
     const b = followLive(m, Date.now());
+    delete m.pair;   // the game's secret key goes no further (pairing.ts, Task 50.4)
     pushLive(JSON.stringify(b ? { ...m, b } : m));
     res.writeHead(204, { 'cache-control': 'no-store' }); res.end();
   }, MAX_LIVE_BYTES);
@@ -193,11 +194,13 @@ function liveLimited(key, max) {
 // (its live src, new with each page load) its own code with its first live message, so two visitors never share calls;
 // a code whose game has been quiet for CODE_IDLE_MS is forgotten (looked at with each request, so no timer), and a phone
 // holding it is asked for the code again. With MAX_BOOTHS games already the one quiet longest makes room.
+// Task 50.4: a game window sends the code it keeps with a secret key (m.pair): its booth takes that code when no other
+// game has it, and a reloaded window (a new src) gets its booth back with the right key once the old page is quiet.
 const PAIRING = ['booth', 'game'].includes(process.env.PAIRING) ? process.env.PAIRING : process.env.FLY_APP_NAME ? 'game' : 'booth';
 const CODE_IDLE_MS = 30 * 60000;
 const MAX_BOOTHS = 200;
-// code -> { code, src: its game (PAIRING=game), followed, line, runs, lastSplit, live, pings, pingedAt } (the last three:
-// the line's pings, Task 39.1)
+// code -> { code, key: its game window's secret (Task 50.4), src: its game (PAIRING=game), followed, line, runs,
+// lastSplit, live, pings, pingedAt } (the last three: the line's pings, Task 39.1)
 const booths = new Map();
 const codeOfGame = new Map();   // live src -> code (PAIRING=game)
 const BOOTH_CODE = PAIRING === 'booth' ? boothCodeFrom(process.env.BOOTH_CODE) ?? freshCode() : null;
@@ -208,23 +211,34 @@ function freshCode() {
   do code = newBoothCode(n => crypto.randomInt(n)); while (booths.has(code));
   return code;
 }
-function newBooth(code) {
+function newBooth(code, key = '') {
   return {
-    code, src: '', followed: { src: '', seq: 0, at: -Infinity, place: '' }, line: null, runs: 0, lastSplit: '',
+    code, key, src: '', followed: { src: '', seq: 0, at: -Infinity, place: '' }, line: null, runs: 0, lastSplit: '',
     live: null, pings: [], pingedAt: new Map(),
   };
 }
 // the booth a live message belongs to (null: a game with no run to call has no code yet)
-function boothOf(m) {
+function boothOf(m, now) {
   if (BOOTH_CODE) return booths.get(BOOTH_CODE);
   forgetQuietGames();
   const kept = booths.get(codeOfGame.get(m.src));
   if (kept || !m.run) return kept ?? null;
-  if (booths.size >= MAX_BOOTHS) forgetGame(quietest());
-  const b = newBooth(freshCode());
+  const pair = isPair(m.pair) ? m.pair : null;
+  const b = reclaimed(pair, now) ?? gameBooth(pair);
+  codeOfGame.delete(b.src);
   b.src = m.src;
   booths.set(b.code, b); codeOfGame.set(m.src, b.code);
   return b;
+}
+// the booth of the window that keeps this pair, once its old page has gone quiet (null: none, or another key)
+function reclaimed(pair, now) {
+  const b = pair && booths.get(pair.b);
+  return b && b.key === pair.key && now - b.followed.at >= FOLLOW_STALE_MS ? b : null;
+}
+// a new booth: under the window's own code when no game has it, else a fresh one
+function gameBooth(pair) {
+  if (booths.size >= MAX_BOOTHS) forgetGame(quietest());
+  return newBooth(pair && !booths.has(pair.b) ? pair.b : freshCode(), pair?.key ?? '');
 }
 // the booth a phone names (undefined: no booth has that code now)
 function boothNamed(code) {
@@ -256,7 +270,7 @@ function takesLive(b, m, now) {
 }
 // the booth code of the game that sent m when its booth follows it (the relayed message carries it to /board), or null
 function followLive(m, now) {
-  const b = boothOf(m);
+  const b = boothOf(m, now);
   if (!b) return null;
   if (takesLive(b, m, now) && (!m.run || isPlace(m.run))) follow(b, m, now);
   return b.followed.src === m.src ? b.code : null;

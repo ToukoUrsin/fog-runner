@@ -1532,6 +1532,56 @@ describe('booth codes (Task 39.2)', () => {
       expect((await phoneView(last, 'phone0001')).status).toBe(200);
     });
   });
+
+  // Task 50.4: a game window keeps one code (pairing.ts keptPair) for its whole session, a reload included
+  describe("a game window's own code on the hosted server", () => {
+    let s: Server;
+    beforeAll(async () => { s = await startServer(tempDir('kept'), NOON, SITE.webRoot, { PAIRING: 'game' }); });
+    afterAll(() => s.stop());
+
+    const KEY = '0123456789abcdef';
+    let seq = 0;
+    const intro = { id: IDS[0], level: 0, levels: 3, phase: 'intro', data: 'data/', goalName: 'the goal', runner: [1000, 1000], trail: [], enemies: [], outcome: null };
+    async function live(src: string, pair: unknown) {
+      const body = JSON.stringify({ src, seq: ++seq, run: intro, pair });
+      expect((await fetch(s.url + '/api/live', { method: 'POST', headers: { 'content-type': 'application/json' }, body })).status).toBe(204);
+    }
+    const codeOf = async (src: string): Promise<string | null> => (await (await fetch(s.url + `/api/calls?game=${src}`)).json()).b;
+
+    it("takes the window's code, and relays no key", async () => {
+      const w = watch(s);
+      try {
+        await w.next(1);
+        await live('window1', { b: 'KEPT', key: KEY });
+        expect(await codeOf('window1')).toBe('KEPT');
+        const relayed = await w.nextLive(1);
+        expect(relayed).toMatchObject({ src: 'window1', b: 'KEPT' });
+        expect(relayed).not.toHaveProperty('pair');
+      } finally {
+        w.close();
+      }
+    });
+
+    it('gives another window with the same code but not its key a code of its own', async () => {
+      await s.setClock(`${DAY}T12:00:05.000Z`);
+      await live('stranger', { b: 'KEPT', key: 'fedcba9876543210' });
+      const theirs = await codeOf('stranger');
+      expect(theirs).toMatch(/^[A-HJ-NP-Z]{4}$/);
+      expect(theirs).not.toBe('KEPT');
+    });
+
+    it('gives the reloaded window (a new src, the same key) its code back once the old page is quiet', async () => {
+      await s.setClock(`${DAY}T12:00:10.000Z`);
+      await live('window1-reloaded', { b: 'KEPT', key: KEY });
+      expect(await codeOf('window1-reloaded')).toBe('KEPT');
+      expect(await codeOf('window1')).toBeNull();
+    });
+
+    it('ignores a pair that is not one', async () => {
+      await live('odd', { b: 'abcd', key: 'short' });
+      expect(await codeOf('odd')).toMatch(/^[A-HJ-NP-Z]{4}$/);
+    });
+  });
 });
 
 // ---------- the real levels: the oracle's winning moves, recorded as the game records a fan ----------

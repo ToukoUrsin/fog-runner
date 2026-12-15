@@ -22,7 +22,7 @@ import { introCam, frameAll, introPoints, followCam, blendCam, FOLLOW_SPAN, edge
 import { INTRO_S, INTRO_DEAF_S, WALK_OFF_S, INITIALS_DEAF_S, RESULT_DEAF_S, RESULT_WAIT_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
 import { LIVE_CHANNEL, LIVE_URL, LiveRun, LiveSender, Post, ServerRelay, allOf, liveRun } from './live';
 import { asSplit, calledLine, splitFor } from './line';
-import { isBoothCode } from './pairing';
+import { isBoothCode, keepCode, keptPair } from './pairing';
 import { PING_UNITS, PING_WORD, asPingView, keepPings, markEnemies, pingPulse, pingedEnemy, pingedLine, type HeldPing, type Marked, type Ping } from './pings';
 import type { BotKind } from '../../scripts/bots.ts';
 
@@ -545,10 +545,13 @@ function frame(now: number) {
 function spin(ms: number) { const end = performance.now() + ms; while (performance.now() < end); }
 // the live chase on the second monitor (live.ts, Task 28.5): the intro, play and result of the level being played, sent
 // to /board in another window of this browser and, through the server (Task 35.4), to /board anywhere; nothing on the
-// other screens
+// other screens. Task 50.4: the server's copy carries this window's booth code and key (pairing.ts), the same across
+// levels and reloads
+const pick = (n: number) => crypto.getRandomValues(new Uint32Array(1))[0] % n;
+const paired = (out: Post): Post => ({ postMessage: m => out.postMessage({ ...m, pair: keptPair(sessionStorage, pick) }) });
 const liveOut = new LiveSender(allOf(liveOuts()));
 function liveOuts(): Post[] {
-  const relay = new ServerRelay(postLive, () => performance.now());
+  const relay = paired(new ServerRelay(postLive, () => performance.now()));
   return typeof BroadcastChannel !== 'undefined' ? [new BroadcastChannel(LIVE_CHANNEL), relay] : [relay];
 }
 function postLive(body: string): Promise<boolean> {
@@ -627,7 +630,10 @@ function askCode(now: number) {
   if (state !== 'intro' || codeAsking || now - codeAskedAt < CALLS_ASK_MS) return;
   codeAskedAt = now; codeAsking = true;
   askGame(CALLS_URL)
-    .then(c => { gameCode = isBoothCode(c?.b) ? c.b : null; })
+    .then(c => {
+      gameCode = isBoothCode(c?.b) ? c.b : null;
+      if (gameCode) keepCode(sessionStorage, gameCode, pick);
+    })
     .catch(() => { gameCode = null; })
     .finally(() => { codeAsking = false; });
 }

@@ -1,6 +1,8 @@
 // Task 39.2: booth codes (web/src/pairing.ts), and what /call shows with no code or a stale one (web/src/calls.ts).
 import { describe, it, expect } from 'vitest';
-import { CODE_LETTERS, boothCodeFrom, isBoothCode, newBoothCode, typedCodeState } from '../web/src/pairing';
+import {
+  CODE_LETTERS, PAIR_KEY, boothCodeFrom, isBoothCode, isPair, keepCode, keptPair, newBoothCode, typedCodeState,
+} from '../web/src/pairing';
 import { CALL_GRACE_S, TOO_LATE, callsOpenAt, phoneScreen, type PhoneState, type Split } from '../web/src/calls';
 
 describe('booth codes', () => {
@@ -76,5 +78,42 @@ describe('when a level takes calls', () => {
     expect(callsOpenAt({ phase: 'result', t: 1 })).toBe(false);
     expect(callsOpenAt({ phase: 'play' })).toBe(false);
     expect(callsOpenAt({ phase: 'play', t: -1 })).toBe(false);
+  });
+});
+
+// Task 50.4: one code per game window, kept in sessionStorage across levels and reloads
+describe("a game window's code", () => {
+  const store = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v); } }; };
+  let n = 0;
+  const pick = (k: number) => (n++ * 7) % k;
+
+  it('is made once and kept: asked again (another level, a reload) it is the same code and key', () => {
+    const s = store();
+    const a = keptPair(s, pick);
+    expect(isPair(a)).toBe(true);
+    expect(keptPair(s, pick)).toEqual(a);
+    expect(keptPair({ getItem: s.getItem, setItem: () => { throw new Error('written again'); } }, pick)).toEqual(a);
+  });
+
+  it('two windows (two stores) get their own key', () => {
+    expect(keptPair(store(), pick).key).not.toBe(keptPair(store(), pick).key);
+  });
+
+  it("takes the code the server answered with, keeping its key; anything else leaves it as it was", () => {
+    const s = store();
+    const a = keptPair(s, pick);
+    const other = a.b === 'WXYZ' ? 'ABCD' : 'WXYZ';
+    keepCode(s, other, pick);
+    expect(keptPair(s, pick)).toEqual({ b: other, key: a.key });
+    keepCode(s, 'oops', pick);
+    expect(keptPair(s, pick).b).toBe(other);
+  });
+
+  it('a broken stored value is made again', () => {
+    for (const bad of ['{', 'null', '{"b":"ABCD","key":"short"}', '{"b":"abcd","key":"0123456789abcdef"}']) {
+      const s = store();
+      s.setItem(PAIR_KEY, bad);
+      expect(isPair(keptPair(s, pick))).toBe(true);
+    }
   });
 });
