@@ -962,12 +962,13 @@ function introPromptLine() {
 }
 // The card's lines, the league line with them (Task 28.4: it sat 53 px under the others, on the band's faded edge,
 // over the map by the goal's ring and name): stacked from the top, centred in the layout's text box (card.ts). Across
-// the top each line is shrunk to fit on one line; in a side column a long line wraps at its size instead.
+// the top each line is shrunk to fit on one line; in a side column a long line wraps at its size instead. Level 1's
+// card is one line in either (Task 47.4: wrapped in a side column, it read as two), shrunk to fit.
 const INTRO_GAP = 12;
 function introLines(): { s: string; size: number; color: string; weight: number; x: number; y: number; box: Box }[] {
   const lines = firstCard() ? firstCardLines() : cardLines();
   const [x0, top, x1, bottom] = introLay.text, x = (x0 + x1) / 2;
-  const wrapped = introLay.side === 'top'
+  const wrapped = introLay.side === 'top' || firstCard()
     ? lines.map(l => ({ ...l, size: fitSize(g, l.s, x1 - x0, l.size, l.weight) }))
     : lines.flatMap(l => wrapText(g, l.s, x1 - x0, l.size, l.weight).map(s => ({ ...l, s })));
   const k = stackScale(wrapped.map(l => l.size), top, bottom, INTRO_GAP);
