@@ -10,10 +10,10 @@ export const LEVELS_PER_RUN = 3;
 // the casual bot's wins, map units; start_gap_5s: the smallest gap between the start point, standing still, and any
 // sight edge in the first 5 s, map units (engine.ts startGap); arrow_rate: the share of jittered starts the arrow
 // follower gets out from (scripts/arrow.mjs; null: no route or no start); ghost_rate: the same for the ghost follower,
-// without the rewind (Task 51.3) (all from pipeline/publish.py)
+// without the rewind (Task 51.3); start_gap_6s: start_gap_5s over 6 s (Task 56.7) (all from pipeline/publish.py)
 export type DailyEntry = {
   id: string; tier: number; casual?: number; arrival?: number; route_min_gap_8s?: number | null; close_median?: number | null;
-  start_gap_5s?: number | null; arrow_rate?: number | null; ghost_rate?: number | null;
+  start_gap_5s?: number | null; start_gap_6s?: number | null; arrow_rate?: number | null; ghost_rate?: number | null;
 };
 
 // Task 28: level 1 is fair to a first-timer: the casual bot wins it at least FAIR_CASUAL of the time and a fan who
@@ -45,7 +45,19 @@ export const GHOST_RATE_MIN = 0.8;
 export const GHOST_POOL_MIN = 3;
 
 export function hasQuietStart(l: DailyEntry) {
-  return l.start_gap_5s != null && l.start_gap_5s >= START_GAP_MIN;
+  return l.start_gap_5s != null && l.start_gap_5s >= START_GAP_MIN && startsClear(l);
+}
+
+// Task 56.7: "level 1 starts under four enemy sight domes moving toward the player; holding Down got caught about 5 s
+// in, twice". Level 1 is never a level where a sight comes within START_CLEAR_MIN of the start in its first
+// START_CLEAR_S s (start_gap_6s; null: nothing sees it). Never relaxed: a quiet start needs it, so the ghost pool and
+// every fair start do, and the openers fallback keeps only those that pass while any does. Not measured (an index
+// without start_gap_6s): passes; the shipped index is checked to carry it (tests/daily.test.ts).
+export const START_CLEAR_S = 6;
+export const START_CLEAR_MIN = 300;
+
+export function startsClear(l: DailyEntry) {
+  return l.start_gap_6s === undefined || l.start_gap_6s === null || l.start_gap_6s >= START_CLEAR_MIN;
 }
 
 // the levels level 1 is drawn from by the ghost
@@ -206,7 +218,9 @@ export function firstPool(levels: DailyEntry[], featured: string | null = null):
   const rookie = levels.filter(l => l.tier === 1);
   const quickLimit = openerArrival(levels);
   const quick = rookie.filter(l => isQuick(l, quickLimit)), near = quick.filter(l => isOpener(l, quickLimit));
-  return near.length ? near : quick.length ? quick : rookie.length ? rookie : levels;
+  const pool = near.length ? near : quick.length ? quick : rookie.length ? rookie : levels;
+  const clear = pool.filter(startsClear);
+  return clear.length ? clear : pool;
 }
 
 export function pickLevels(levels: DailyEntry[], featured: string | null, day: string): string[] {

@@ -10,7 +10,7 @@ import {
   OPENERS_MIN, NEAR_GAP, NEAR_CLOSE, FAIR_CASUAL, START_GAP_MIN, isMovingStart, fairArrival, FAIR_ARRIVAL_S,
   FAIR_ARRIVAL_MAX_S, MOVING_MIN, keepsClear, clearGap, ROUTE_GAP_MIN, ROUTE_GAP_FLOOR, CLEAR_MIN, DailyEntry,
   ARROW_RATE_MIN, isGuided, fairCasual, FAIR_CASUAL_RELAXED, GHOST_RATE_MIN, isFollowable, fallbackGhost, ghostPool,
-  hasQuietStart, GHOST_POOL_MIN,
+  hasQuietStart, GHOST_POOL_MIN, startsClear, START_CLEAR_S, START_CLEAR_MIN,
 } from '../web/src/daily';
 import { startGap, LevelData } from '../web/src/engine';
 
@@ -446,6 +446,43 @@ describe('the first level is chosen by the gold ghost', () => {
   });
 });
 
+// Task 56.7: "level 1 starts under four enemy sight domes moving toward the player; holding Down got caught about 5 s
+// in, twice": level 1 never has a sight within START_CLEAR_MIN of its start in its first START_CLEAR_S s, never relaxed
+describe('the first level starts clear of every sight for 6 s', () => {
+  const domed = (l: DailyEntry, start_gap_6s: number | null = 120): DailyEntry => ({ ...l, start_gap_6s });
+
+  it(`calls a start clear from ${START_CLEAR_MIN} units over ${START_CLEAR_S} s, or when nothing sees it or it was not measured`, () => {
+    expect([START_CLEAR_S, START_CLEAR_MIN]).toEqual([6, 300]);
+    expect(startsClear(domed(followed('at', 1), START_CLEAR_MIN))).toBe(true);
+    expect(startsClear(domed(followed('in', 1), START_CLEAR_MIN - 1))).toBe(false);
+    expect(startsClear(domed(followed('unseen', 1), null))).toBe(true);
+    expect(startsClear(followed('unmeasured', 1))).toBe(true);
+    // quiet for 5 s and yet closed in on by 6 s: not a quiet start
+    expect(hasQuietStart(domed(followed('domes', 1, 1, 1000), 299))).toBe(false);
+  });
+
+  it('keeps a level the domes close in on out of the ghost pool, however well the ghost does on it', () => {
+    const ls = [domed(followed('a', 0.9), 1000), domed(followed('b', 0.85, 2), 300), followed('c', 0.82, 3), domed(followed('domes', 0.99))];
+    expect(ghostPool(ls).map(l => l.id)).toEqual(['a', 'b', 'c']);
+    expect(new Set(firstsOf(ls))).toEqual(new Set(['a', 'b', 'c']));
+  });
+
+  it('keeps three by the existing fallback and relaxing, never letting a domed start in', () => {
+    const ls = [followed('a', 0.9), followed('b', 0.85), domed(followed('domes', 0.99)),
+      casualOf('g-a', 0.7), casualOf('g-b', 0.62), domed(casualOf('g-domes', 0.9)), casualOf('g-c', 0.56)];
+    expect(ghostPool(ls).map(l => l.id)).toEqual(['a', 'b']);
+    expect(fairCasual(ls)).toBe(0.55);
+    expect(firstPool(ls).map(l => l.id)).toEqual(['g-a', 'g-b', 'g-c']);
+    expect(firstsOf(ls)).not.toContain('g-domes');
+  });
+
+  it('keeps a domed start out of the openers an older index falls back to, while any other opener is clear', () => {
+    const opener = (id: string): DailyEntry => ({ id, tier: 1, casual: 0.7, arrival: 9, route_min_gap_8s: 100, close_median: 100 });
+    expect(firstPool([opener('o-a'), domed(opener('o-domes')), opener('o-b')]).map(l => l.id)).toEqual(['o-a', 'o-b']);
+    expect(firstPool([domed(opener('o-domes'))]).map(l => l.id)).toEqual(['o-domes']);   // never an empty pool
+  });
+});
+
 type Index = { levels: DailyEntry[]; featured: string | null };
 const readIndex = () => JSON.parse(fs.readFileSync(path.join(DATA, 'index.json'), 'utf8')) as Index;
 const readLevel = (id: string) => JSON.parse(fs.readFileSync(path.join(DATA, 'levels', `${id}.json`), 'utf8')) as LevelData;
@@ -460,6 +497,21 @@ describe('the daily pick on the shipped index', () => {
       if (l.start_gap_5s === null) expect(g, l.id).toBe(Infinity);
       else expect(Math.abs(g - l.start_gap_5s!), l.id).toBeLessThanOrEqual(1);
     }
+  });
+  if (hasIndex) it(`index start gaps over ${START_CLEAR_S} s are the engine's own too (Task 56.7)`, () => {
+    const ix = readIndex();
+    expect(ix.levels.every(l => l.start_gap_6s !== undefined), 'index.json has no start_gap_6s field: cd pipeline && python3 publish.py --index').toBe(true);
+    for (const l of ix.levels) {
+      const g = startGap(readLevel(l.id), START_CLEAR_S);
+      if (l.start_gap_6s === null) expect(g, l.id).toBe(Infinity);
+      else expect(Math.abs(g - l.start_gap_6s!), l.id).toBeLessThanOrEqual(1);
+    }
+  });
+  if (hasIndex) it('keeps at least three levels to open on, each clear of every sight for 6 s', () => {
+    const ix = readIndex();
+    const pool = firstPool(ix.levels, ix.featured);
+    expect(pool.length, pool.map(l => l.id).join(', ')).toBeGreaterThanOrEqual(3);
+    for (const l of pool) expect(startGap(readLevel(l.id), START_CLEAR_S), l.id).toBeGreaterThanOrEqual(START_CLEAR_MIN);
   });
   // Task 54: by docs/ghosttune.txt (lead 0.9 s, no early WAIT) level 1 is 2911104-g1-2337-blaber-pit (98%),
   // 2764759-g3-2820-thanatos-pit (86%), 2842357-g2-2807-vulcan-home (86%) or 2825047-g2-2618-zven-pit (84%); the old
@@ -485,6 +537,7 @@ describe('the daily pick on the shipped index', () => {
       expect(first).not.toBe(ix.featured);
       expect(second, `${first} ${second}`).not.toBe(first);
       expect(startGap(readLevel(first), 5), first).toBeGreaterThanOrEqual(START_GAP_MIN);
+      expect(startGap(readLevel(first), START_CLEAR_S), first).toBeGreaterThanOrEqual(START_CLEAR_MIN);
       if (ix.featured) expect(third).toBe(ix.featured);
       if (i > 0) expect(first).not.toBe(picks[i - 1][0]);
     });

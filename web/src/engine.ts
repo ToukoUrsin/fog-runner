@@ -480,7 +480,7 @@ export function headingTail(tr: Track, t: number, secs = HEADING_S): Vec[] {
 }
 // The smallest gap, map units, from the start point to any living enemy player's or standing enemy tower's sight edge
 // over the first secs s of play, standing still (negative inside); Infinity with nothing to see it. The twin of
-// pipeline/publish.py start_gap, which writes it to the index as start_gap_5s for the daily pick.
+// pipeline/publish.py start_gap, which writes it to the index as start_gap_5s and start_gap_6s for the daily pick.
 export function startGap(L: LevelData, secs: number): number {
   let g = Infinity;
   for (let k = 0; k <= Math.round(secs * FPS); k++) {

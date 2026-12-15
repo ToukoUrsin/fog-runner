@@ -50,7 +50,7 @@ def test_index_refresh_adds_the_daily_fields_and_keeps_the_rest(tmp_path):
     publish.refresh_index(str(tmp_path))
     index = json.loads((tmp_path / 'index.json').read_text())
     assert index['levels'] == [dict(id='easy', tier=1, title='t', casual=0.62, arrival=10.0, route_min_gap_8s=None, close_median=150,
-                                    start_gap_5s=None)]
+                                    start_gap_5s=None, start_gap_6s=None)]
     assert (index['featured'], index['attract']) == ('g5', 'g5')
 
 def test_index_refresh_adds_the_arrow_rate_where_arrow_mjs_measured_it(tmp_path, monkeypatch):
@@ -112,6 +112,8 @@ def test_start_gap_is_the_closest_sight_edge_to_the_start_standing_still_for_5_s
     assert publish.start_gap(route_level([standing(5000, 6400)])) == 250
     # walking toward the start, 100 units a second: by 5 s it is 2500 away, 1350 outside its sight
     assert publish.start_gap(route_level([walking_to(8000, 7000, 5000)])) == 1350
+    # Task 56.7 (start_gap_6s): over 6 s it is 2400 away, 1250 outside its sight
+    assert publish.start_gap(route_level([walking_to(8000, 7000, 5000)]), 6.0) == 1250
     # an enemy tower counts until it falls; an ally does not
     assert publish.start_gap(route_level([standing(5000, 5100, team='fan')], [dict(x=5000, y=6500, team='enemy', falls=None)])) == 400
     assert publish.start_gap(route_level([], [dict(x=5000, y=5100, team='enemy', falls=-1.0)])) is None
