@@ -299,6 +299,49 @@ test.describe('the line calls a real chase', () => {
     }
   });
 
+  // Task 50.4: calls stay open from the intro card until 3 s after GO; a phone tapping 2 s into play is counted
+  test('a phone call made 2 s after GO is counted', async ({ browser }) => {
+    const contexts = await Promise.all([
+      boothContext(browser, booth.url, { width: 1920, height: 1080 }),
+      boothContext(browser, booth.url, { width: 1920, height: 1080 }),
+      boothContext(browser, booth.url, { width: 390, height: 844 }, true),
+    ]);
+    try {
+      const [game, board, phone] = await Promise.all(contexts.map(c => c.newPage()));
+      const errors: string[] = [];
+      for (const p of [game, board, phone]) p.on('pageerror', e => errors.push(String(e)));
+      await board.goto('/board');
+      await board.waitForFunction(() => (window as any).__board?.live() === true, null, { timeout: 10000 });
+      await phone.goto('/call?b=WXYZ');
+
+      await game.goto('/');
+      await waitState(game, 'attract', 30000);
+      await tap(game);
+      await waitState(game, 'play', 15000);
+      // the clock held, then stepped to 2 s after GO (60 frames a second); the game still tells the server it plays
+      await game.evaluate(() => (window as any).__fog.manual(true));
+      const t = await game.evaluate(() => {
+        const f = (window as any).__fog;
+        f.tick(Math.max(0, Math.ceil((2 - f.run().t) * 60)));
+        return f.run().t;
+      });
+      expect(t).toBeGreaterThanOrEqual(2);
+      expect(t).toBeLessThan(2.5);
+      expect(await game.evaluate(() => (window as any).__fog.run().outcome)).toBeNull();
+
+      await phone.waitForFunction(() => (window as any).__call.view().line?.open === true, null, { timeout: 5000, polling: 50 });
+      await expect(phone.locator('#ask')).toBeVisible({ timeout: 5000 });
+      await phone.locator('#caught').tap();
+      await expect(phone.locator('#note')).toHaveText('Your call: CAUGHT');
+      await phone.waitForFunction(() => (window as any).__call.view().line?.caught === 1, null, { timeout: 5000, polling: 50 });
+      await board.waitForFunction(() => (window as any).__board.line().words === 'Line says: 0 MADE IT · 1 CAUGHT', null, { timeout: 5000, polling: 50 });
+      expect(await game.evaluate(() => (window as any).__fog.run().t)).toBe(t);
+      expect(errors).toEqual([]);
+    } finally {
+      await Promise.all(contexts.map(c => c.close()));
+    }
+  });
+
   // Task 39.1: while level 1 plays (its clock held, the game still telling the server it plays), the phone shows the
   // live map; a tap on its middle rings there on the fan's screen and /board, a second tap waits its 4 s, and the
   // result says how many times the line pinged
