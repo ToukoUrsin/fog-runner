@@ -3,19 +3,18 @@
 // Task 42.1: the guide keeps the route's time (route.ts guide, routeNext) and shows WAIT where the route waits.
 // Task 50.1: level 1's gold ghost walks the route GHOST_LEAD_S ahead of its time and waits where it waits; a fan who
 // only follows it (scripts/bots.ts ghostRate) gets out of level 1 from at least GHOST_RATE_MIN of the starts.
-// Task 51: the lead and an early WAIT come from ghostTune.ts; level 1 is drawn only from levels whose ghost_rate in the
-// index reaches daily.ts firstRule's ghost rate (GHOST_RATE_MIN unless fewer than MOVING_MIN levels that could be
-// level 1 reach it), a tier-2 one among them when rookies do not make three.
-// Task 52: the ghost waits for a light that fell behind (route.ts ghostKeeper); the follower holds keys like a person
-// (bots.ts ghostSteer); fewer than three at GHOST_RATE_MIN: level 1 is rookie, at its best three's ghost rate.
+// Task 51: the lead and an early WAIT come from ghostTune.ts. Task 52: the ghost waits for a light that fell behind
+// (route.ts ghostKeeper); the follower holds keys like a person (bots.ts ghostSteer).
+// Task 54: level 1 is chosen by the ghost (daily.ts ghostPool): any level but the featured one whose ghost_rate in the
+// index reaches GHOST_RATE_MIN from a quiet start, at least GHOST_POOL_MIN of them; the arrow rate no longer limits it.
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Walk, LevelData, Run, SPEED, FPS } from '../web/src/engine';
 import { Route, replayRoute, routeAhead, guideTarget, guide, routeAt, routeNext, ghostAt, ghostWaits, ghostNearGoal, GUIDE_AHEAD_S, GUIDE_GOAL, GUIDE_FAR, WAIT_NEAR, TRAIL_S, GHOST_LEAD_S, GHOST_WAIT_EARLY_S, GHOST_TUNE, GHOST_GOAL } from '../web/src/route';
 import { ghostKeeper, fanBehind, fanLag, ghostWaitPoint, GHOST_BEHIND_S, GHOST_BACK_S, GHOST_WAIT_MIN } from '../web/src/route';
-import { firstPool, firstRule, couldOpen, DailyEntry, MOVING_MIN } from '../web/src/daily';
-import { arrowRate, ghostRate, ghostSteer, holdToward, ARROW_RATE_MIN, GHOST_RATE_MIN, GHOST_REWIND_MIN, GHOST_REACT_S, GHOST_RELEASE } from '../scripts/bots';
+import { firstPool, ghostPool, DailyEntry, GHOST_POOL_MIN } from '../web/src/daily';
+import { ghostRate, ghostSteer, holdToward, GHOST_RATE_MIN, GHOST_REWIND_MIN, GHOST_REACT_S, GHOST_RELEASE } from '../scripts/bots';
 import { rewindsFor } from '../web/src/record';
 
 // a hand-made route: east along y = 0 in steps of 10, then north along x = 1000, then a wait at its end
@@ -296,32 +295,30 @@ describe('the ghost follower walks to the ghost and on along the route (Task 53.
 const DATA = path.join(__dirname, '..', 'web', 'public', 'data');
 const hasData = fs.existsSync(path.join(DATA, 'index.json')) && fs.existsSync(path.join(DATA, 'walk.bin'));
 
-describe("the arrow and ghost followers get out of level 1's pool", () => {
+describe("the ghost follower gets out of level 1's pool", () => {
   if (!hasData) it.skip('needs the GRID-derived level data in web/public/data (pipeline/run_data.sh)', () => {});
   const index = hasData ? JSON.parse(fs.readFileSync(path.join(DATA, 'index.json'), 'utf8')) : null;
   const levels: DailyEntry[] = index ? index.levels : [];
-  const pool = firstPool(levels), ids = pool.map(l => l.id), rule = firstRule(levels);
+  const featured: string | null = index ? index.featured : null;
+  const pool = firstPool(levels, featured), ids = pool.map(l => l.id);
   const walk = hasData ? new Walk(new Uint8Array(fs.readFileSync(path.join(DATA, 'walk.bin')))) : null;
   if (hasData) {
     it('the index carries ghost_rate for every level (node scripts/arrow.mjs, then python3 publish.py --index)', () => {
       expect(levels.filter(l => l.ghost_rate === undefined).map(l => l.id)).toEqual([]);
     });
-    it(`level 1 is drawn from at least ${MOVING_MIN} levels when that many could be level 1, each at the ghost rate the rule needs`, () => {
-      if (couldOpen(levels, rule.top).length >= MOVING_MIN) expect(pool.length).toBeGreaterThanOrEqual(MOVING_MIN);
-      for (const l of pool) expect(l.ghost_rate ?? 0, l.id).toBeGreaterThanOrEqual(rule.ghost);
-      for (const l of pool) expect(l.tier, l.id).toBeLessThanOrEqual(rule.top);
+    it(`level 1 is drawn by the ghost from at least ${GHOST_POOL_MIN} levels, each at ${GHOST_RATE_MIN * 100}%, never the featured one`, () => {
+      expect(pool.length).toBeGreaterThanOrEqual(GHOST_POOL_MIN);
+      expect(pool).toEqual(ghostPool(levels, featured));
+      for (const l of pool) expect(l.ghost_rate ?? 0, l.id).toBeGreaterThanOrEqual(GHOST_RATE_MIN);
+      expect(ids).not.toContain(featured);
     });
   }
   for (const id of ids) {
-    it(`${id}: at least ${ARROW_RATE_MIN * 100}% of jittered starts reach the goal unseen`, () => {
+    it(`${id}: the ghost follower gets out from at least ${GHOST_RATE_MIN * 100}% of jittered starts, without the rewind`, () => {
       const L: LevelData = JSON.parse(fs.readFileSync(path.join(DATA, 'levels', id + '.json'), 'utf8'));
       const route = replayRoute(L, walk!);
       expect(route, 'the level ships with a route that reaches the goal').not.toBeNull();
-      expect(arrowRate(L, walk!, route!)).toBeGreaterThanOrEqual(ARROW_RATE_MIN);
-    }, 300_000);
-    it(`${id}: the ghost follower gets out from at least ${GHOST_RATE_MIN * 100}% of jittered starts (or the best three's rate), without the rewind`, () => {
-      const L: LevelData = JSON.parse(fs.readFileSync(path.join(DATA, 'levels', id + '.json'), 'utf8'));
-      expect(ghostRate(L, walk!, replayRoute(L, walk!)!)).toBeGreaterThanOrEqual(Math.min(GHOST_RATE_MIN, rule.ghost));
+      expect(ghostRate(L, walk!, route!)).toBeGreaterThanOrEqual(GHOST_RATE_MIN);
     }, 300_000);
     it(`${id}: the ghost follower gets out from at least ${GHOST_REWIND_MIN * 100}% of jittered starts with level 1's rewind`, () => {
       const L: LevelData = JSON.parse(fs.readFileSync(path.join(DATA, 'levels', id + '.json'), 'utf8'));

@@ -23,7 +23,7 @@ export const FAIR_CASUAL = 0.6;
 export const START_GAP_MIN = 400;
 
 export function isFairStart(l: DailyEntry, casual = FAIR_CASUAL) {
-  return (l.casual ?? 0) >= casual && l.start_gap_5s != null && l.start_gap_5s >= START_GAP_MIN;
+  return (l.casual ?? 0) >= casual && hasQuietStart(l);
 }
 
 // Task 42.2: level 1 is also one the gold arrow leads out of: the arrow follower gets out from at least ARROW_RATE_MIN
@@ -35,41 +35,42 @@ export function isGuided(l: DailyEntry) {
   return l.arrow_rate === undefined || (l.arrow_rate !== null && l.arrow_rate >= ARROW_RATE_MIN);
 }
 
-// Task 51.3: level 1 is also one a fan who follows the gold ghost gets out of: the ghost follower (scripts/bots.ts
-// ghostRate, without the rewind) gets out from at least GHOST_RATE_MIN of its jittered starts. Never relaxed while
-// MOVING_MIN levels that could be level 1 (tiers 1 and 2, couldOpen) reach it: to keep them, the tier rule relaxes
-// first (a tier-2 level may be level 1, FirstRule.top), then the fair-start rules as below. Task 52.4: when fewer reach
-// it, Task 48's rule stands (rookie, fair, moving, clear, guided by the arrow follower) and level 1 is never a level
-// whose ghost rate is under the best MOVING_MIN of the rookie levels that rule could open (FirstRule.ghost: their
-// third-best rate). A level not measured (no ghost_rate) passes, and an index without ghost_rate keeps level 1 rookie.
+// Task 54: level 1 is chosen by the ghost. It is drawn from every shipped level but the featured one, of any tier,
+// whose ghost follower (scripts/bots.ts ghostRate: 0.3 s late, without the rewind; measured, ghost_rate) gets out from
+// at least GHOST_RATE_MIN of its jittered starts and whose start is quiet (nobody sees it for 5 s). The casual,
+// arrival, clear-route and arrow limits do not apply to it. While fewer than GHOST_POOL_MIN levels qualify, Task 48's
+// rule below stands as the fallback (rookie, fair, moving, clear, guided by the arrow), and Task 52.4 keeps it from a
+// level whose ghost rate is under the best MOVING_MIN of the rookie levels it could open (fallbackGhost).
 export const GHOST_RATE_MIN = 0.8;
-export type FirstRule = { top: number; ghost: number };   // the highest tier level 1 may be; the ghost rate it needs
+export const GHOST_POOL_MIN = 3;
+
+export function hasQuietStart(l: DailyEntry) {
+  return l.start_gap_5s != null && l.start_gap_5s >= START_GAP_MIN;
+}
+
+// the levels level 1 is drawn from by the ghost
+export function ghostPool(levels: DailyEntry[], featured: string | null = null): DailyEntry[] {
+  return levels.filter(l => l.id !== featured && l.ghost_rate != null && l.ghost_rate >= GHOST_RATE_MIN && hasQuietStart(l));
+}
 
 export function isFollowable(l: DailyEntry, ghost = GHOST_RATE_MIN) {
   return l.ghost_rate === undefined || (l.ghost_rate !== null && l.ghost_rate >= ghost);
 }
 
-export function firstRule(levels: DailyEntry[]): FirstRule {
-  if (levels.every(l => l.ghost_rate === undefined)) return { top: 1, ghost: GHOST_RATE_MIN };
-  const reach = ghostRates(couldOpen(levels, 2)).filter(r => r >= GHOST_RATE_MIN).length;
-  if (reach < MOVING_MIN) return { top: 1, ghost: ghostRates(couldOpen(levels, 1))[MOVING_MIN - 1] ?? 0 };
-  const strict = levels.filter(l => l.tier === 1 && isGuided(l) && isMovingStart(l) && keepsClear(l) && isFollowable(l));
-  return { top: strict.length >= MOVING_MIN ? 1 : 2, ghost: GHOST_RATE_MIN };
+// the ghost rate the fallback needs: the third best of the rookie levels it could open (not measured: 0; a level not
+// measured passes isFollowable, so an index without ghost_rate keeps Task 48's rule as it was)
+export function fallbackGhost(levels: DailyEntry[]): number {
+  return couldOpen(levels).map(l => l.ghost_rate ?? 0).sort((a, b) => b - a)[MOVING_MIN - 1] ?? 0;
 }
-// these levels' ghost rates, best first (not measured: 0)
-function ghostRates(levels: DailyEntry[]): number[] {
-  return levels.map(l => l.ghost_rate ?? 0).sort((a, b) => b - a);
-}
-// the guided levels up to tier `top` that could be level 1 with every fair-start rule relaxed as far as it goes
-export function couldOpen(levels: DailyEntry[], top: number): DailyEntry[] {
+// the guided rookie levels that could be level 1 with every fair-start rule relaxed as far as it goes
+export function couldOpen(levels: DailyEntry[]): DailyEntry[] {
   const casual = FAIR_CASUAL_RELAXED[FAIR_CASUAL_RELAXED.length - 1];
-  return levels.filter(l => l.tier <= top && isGuided(l) && isMovingStart(l, FAIR_ARRIVAL_MAX_S, casual) && keepsClear(l, ROUTE_GAP_FLOOR));
+  return levels.filter(l => l.tier === 1 && isGuided(l) && isMovingStart(l, FAIR_ARRIVAL_MAX_S, casual) && keepsClear(l, ROUTE_GAP_FLOOR));
 }
 
-// the fair starts level 1 may be (rookie unless the rule relaxed the tier, at the ghost rate it needs) the arrow leads
-// out of, else every one of those fair starts
-function guidedFair(levels: DailyEntry[], casual: number, rule: FirstRule): DailyEntry[] {
-  const fair = levels.filter(l => l.tier <= rule.top && isFairStart(l, casual) && isFollowable(l, rule.ghost));
+// the rookie fair starts at the ghost rate the fallback needs the arrow leads out of, else every one of those
+function guidedFair(levels: DailyEntry[], casual: number, ghost: number): DailyEntry[] {
+  const fair = levels.filter(l => l.tier === 1 && isFairStart(l, casual) && isFollowable(l, ghost));
   const guided = fair.filter(isGuided);
   return guided.length ? guided : fair;
 }
@@ -93,19 +94,19 @@ export function isMovingStart(l: DailyEntry, arrival = FAIR_ARRIVAL_S, casual = 
 export const FAIR_CASUAL_RELAXED = [0.55, 0.5];
 
 // the casual win rate these levels' fair starts need
-export function fairCasual(levels: DailyEntry[], rule = firstRule(levels)): number {
-  const makesThree = (c: number) => clearFair(levels, c, rule).filter(l => isMovingStart(l, FAIR_ARRIVAL_MAX_S, c)).length >= MOVING_MIN;
+export function fairCasual(levels: DailyEntry[], ghost = fallbackGhost(levels)): number {
+  const makesThree = (c: number) => clearFair(levels, c, ghost).filter(l => isMovingStart(l, FAIR_ARRIVAL_MAX_S, c)).length >= MOVING_MIN;
   return [FAIR_CASUAL, ...FAIR_CASUAL_RELAXED].find(makesThree) ?? FAIR_CASUAL;
 }
 
 // the guided fair starts at this casual rate whose route keeps clear at the floor
-function clearFair(levels: DailyEntry[], casual: number, rule: FirstRule): DailyEntry[] {
-  return guidedFair(levels, casual, rule).filter(l => keepsClear(l, ROUTE_GAP_FLOOR));
+function clearFair(levels: DailyEntry[], casual: number, ghost: number): DailyEntry[] {
+  return guidedFair(levels, casual, ghost).filter(l => keepsClear(l, ROUTE_GAP_FLOOR));
 }
 
 // the arrival limit for these levels' fair starts (the guided ones while there are any)
-export function fairArrival(levels: DailyEntry[], rule = firstRule(levels)): number {
-  const casual = fairCasual(levels, rule), fair = clearFair(levels, casual, rule);
+export function fairArrival(levels: DailyEntry[], ghost = fallbackGhost(levels)): number {
+  const casual = fairCasual(levels, ghost), fair = clearFair(levels, casual, ghost);
   let a = FAIR_ARRIVAL_S;
   while (a < FAIR_ARRIVAL_MAX_S && fair.filter(l => isMovingStart(l, a, casual)).length < MOVING_MIN) a++;
   return a;
@@ -125,7 +126,7 @@ export function keepsClear(l: DailyEntry, gap = ROUTE_GAP_MIN) {
 
 // the route gap limit for these levels' fair starts (the guided, moving ones while there are any)
 export function clearGap(levels: DailyEntry[]): number {
-  return gapFor(fairStarts(levels, firstRule(levels)));
+  return gapFor(fairStarts(levels, fallbackGhost(levels)));
 }
 function gapFor(fairs: DailyEntry[]): number {
   let g = ROUTE_GAP_MIN;
@@ -134,9 +135,9 @@ function gapFor(fairs: DailyEntry[]): number {
 }
 
 // the fair starts (the guided ones while there are any) that move, else all of those
-function fairStarts(levels: DailyEntry[], rule: FirstRule): DailyEntry[] {
-  const casual = fairCasual(levels, rule), fair = guidedFair(levels, casual, rule);
-  const limit = fairArrival(levels, rule), moving = fair.filter(l => isMovingStart(l, limit, casual));
+function fairStarts(levels: DailyEntry[], ghost: number): DailyEntry[] {
+  const casual = fairCasual(levels, ghost), fair = guidedFair(levels, casual, ghost);
+  const limit = fairArrival(levels, ghost), moving = fair.filter(l => isMovingStart(l, limit, casual));
   return moving.length ? moving : fair;
 }
 // those of these fair starts that keep clear at their relaxed limit, else all of them
@@ -186,19 +187,21 @@ export function openerArrival(levels: DailyEntry[]): number {
 // those), only those whose route keeps clear when any does; else, for an index without start_gap_5s, the quick ones
 // with a near miss, else the quick ones, else every rookie level; else every level. Task 46.2: no slow level joins to
 // make up a count (Task 42.2 let one in to keep three); Task 48: the casual rate relaxes to keep three (fairCasual),
-// and when even that cannot, the pool may hold two. Task 51.3: only levels the ghost follower gets out of (firstRule),
-// a tier-2 one among them when rookies alone do not make three; Task 52.4: when fewer than three that could be level 1
-// do, the rookie levels Task 48 picks at its best three's ghost rate. In a fixed shuffled order, one step a day: the
-// same on every machine, never the same level two days running while the pool has two or more. Level 2 is never level 1.
-function firstLevel(levels: DailyEntry[], day: string): string {
-  const pool = firstPool(levels).map(l => l.id);
+// and when even that cannot, the pool may hold two. Task 52.4: only those at the rookies' best three's ghost rate
+// (fallbackGhost). Task 54: all of this is the fallback: while GHOST_POOL_MIN levels qualify, level 1 is drawn from
+// ghostPool alone. In a fixed shuffled order, one step a day: the same on every machine, never the same level two days
+// running while the pool has two or more. Level 2 is never level 1.
+function firstLevel(levels: DailyEntry[], featured: string | null, day: string): string {
+  const pool = firstPool(levels, featured).map(l => l.id);
   pool.sort((a, b) => daySeed(a) - daySeed(b) || (a < b ? -1 : 1));
   const n = dayNumber(day) % pool.length;
   return pool[n < 0 ? n + pool.length : n];
 }
 
-export function firstPool(levels: DailyEntry[]): DailyEntry[] {
-  const fairs = fairStarts(levels, firstRule(levels));
+export function firstPool(levels: DailyEntry[], featured: string | null = null): DailyEntry[] {
+  const ghost = ghostPool(levels, featured);
+  if (ghost.length >= GHOST_POOL_MIN) return ghost;
+  const fairs = fairStarts(levels, fallbackGhost(levels));
   if (fairs.length) return clearOnes(fairs);
   const rookie = levels.filter(l => l.tier === 1);
   const quickLimit = openerArrival(levels);
@@ -211,10 +214,11 @@ export function pickLevels(levels: DailyEntry[], featured: string | null, day: s
   let s = daySeed(day);
   for (let tier = 1; tier <= LEVELS_PER_RUN; tier++) {
     if (tier === LEVELS_PER_RUN && featured) { out.push(featured); break; }
-    const pool = levels.filter(l => l.tier === tier && !out.includes(l.id));
-    const p = pool.length ? pool : levels;
+    // Task 54: level 1 may be of any tier, so a tier with no level left draws from the others (a one-level index repeats)
+    const others = levels.filter(l => !out.includes(l.id)), pool = others.filter(l => l.tier === tier);
+    const p = pool.length ? pool : others.length ? others : levels;
     s = Math.imul(s ^ (s >>> 15), 2246822519) >>> 0;
-    out.push(tier === 1 ? firstLevel(levels, day) : p[s % p.length].id);
+    out.push(tier === 1 ? firstLevel(levels, featured, day) : p[s % p.length].id);
   }
   return out;
 }

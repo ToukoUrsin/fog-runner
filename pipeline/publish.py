@@ -158,9 +158,10 @@ def alive_at(changes, t):
     return out
 
 # Task 42.2: scripts/arrow.mjs's output, the share of jittered starts the arrow follower gets out from, by level id
-# (null: no route or no start); web/src/daily.ts draws level 1 only from levels at 80% or more
+# (null: no route or no start); since Task 54 only web/src/daily.ts's fallback for level 1 reads it
 ARROW_RATES = OUT + '/arrow_rates.json'
-# Task 51.3: the same for the ghost follower without the rewind (ghost_rate; daily.ts GHOST_RATE_MIN)
+# Task 51.3: the same for the ghost follower without the rewind (ghost_rate); Task 54: level 1 is drawn from the levels
+# at daily.ts GHOST_RATE_MIN with a quiet start (daily.ts ghostPool)
 GHOST_RATES = OUT + '/ghost_rates.json'
 
 def arrow_rates():

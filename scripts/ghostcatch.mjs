@@ -23,7 +23,7 @@ if (!fs.existsSync(path.join(dir, 'index.json'))) {
 }
 
 const { index, walk, levels } = readData(dir);
-const pool = new Set(firstPool(index.levels).map(l => l.id));
+const pool = new Set(firstPool(index.levels, index.featured).map(l => l.id));
 console.log(`the ghost follower (lead ${tune.lead} s, WAIT ${tune.early} s early), ${ARROW_STARTS} jittered starts, no rewind`);
 console.log('behind: seconds behind the route\'s time at its point nearest the light; off: units from where the route is then');
 for (const id of shippedIds(index)) {

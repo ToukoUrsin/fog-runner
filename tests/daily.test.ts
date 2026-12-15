@@ -1,6 +1,7 @@
-// The daily pick (web/src/daily.ts): level 1 is a level with a fair start (else, for an older index, a quick level),
-// never the same two days running; level 2 is drawn from the date as before; the featured moment stays third. The same
-// file runs in the game, the server and scripts/runlength.mjs, so one pick here is the pick everywhere.
+// The daily pick (web/src/daily.ts): level 1 is a level the ghost follower gets out of from a quiet start (Task 54;
+// else a fair start, else, for an older index, a quick level), never the same two days running; level 2 is drawn from
+// the date as before and is never level 1; the featured moment stays third. The same file runs in the game, the server
+// and scripts/runlength.mjs, so one pick here is the pick everywhere.
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,7 +9,8 @@ import {
   pickLevels, isQuick, isOpener, openerArrival, isFairStart, firstPool, QUICK_ARRIVAL_S, QUICK_ARRIVAL_MAX_S, QUICK_CASUAL,
   OPENERS_MIN, NEAR_GAP, NEAR_CLOSE, FAIR_CASUAL, START_GAP_MIN, isMovingStart, fairArrival, FAIR_ARRIVAL_S,
   FAIR_ARRIVAL_MAX_S, MOVING_MIN, keepsClear, clearGap, ROUTE_GAP_MIN, ROUTE_GAP_FLOOR, CLEAR_MIN, DailyEntry,
-  ARROW_RATE_MIN, isGuided, fairCasual, FAIR_CASUAL_RELAXED, GHOST_RATE_MIN, isFollowable, firstRule,
+  ARROW_RATE_MIN, isGuided, fairCasual, FAIR_CASUAL_RELAXED, GHOST_RATE_MIN, isFollowable, fallbackGhost, ghostPool,
+  hasQuietStart, GHOST_POOL_MIN,
 } from '../web/src/daily';
 import { startGap, LevelData } from '../web/src/engine';
 
@@ -360,13 +362,18 @@ describe('the first level keeps three by relaxing the casual rate', () => {
   });
 });
 
-// Task 51.3: level 1 is one a fan who follows the gold ghost gets out of: ghost_rate at least GHOST_RATE_MIN. To keep
-// three, a tier-2 level that qualifies may be level 1 first, then the fair-start rules relax as before; when fewer than
-// three reach it even then, the best three do.
+// Task 54: level 1 is chosen by the ghost: every level but the featured one, of any tier, whose ghost follower gets
+// out at least GHOST_RATE_MIN of the time and whose start is quiet (start_gap_5s >= START_GAP_MIN); the casual,
+// arrival, clear-route and arrow limits do not apply. With fewer than GHOST_POOL_MIN such levels, Task 48's rule
+// (Task 52.4: at the rookies' best three's ghost rate) is the fallback.
 const ghosted = (id: string, ghost_rate: number | null, tier = 1, casual = 0.7): DailyEntry =>
   ({ ...clearOf(id, 1301, 22, tier), casual, arrow_rate: 1, ghost_rate });
+// a level every old level-1 limit keeps out (casual, arrival, route gap, arrow), with a quiet start
+const followed = (id: string, ghost_rate: number | null, tier = 1, start_gap_5s: number | null = 1000): DailyEntry =>
+  ({ id, tier, casual: 0.1, arrival: 60, route_min_gap_8s: 10, close_median: 900, start_gap_5s, arrow_rate: 0, ghost_rate });
+const firstsOf = (ls: DailyEntry[], featured: string | null = 'feat') => days('2026-12-11', 60).map(d => pickLevels(ls, featured, d)[0]);
 
-describe('the first level is one the gold ghost leads out of', () => {
+describe('the first level is chosen by the gold ghost', () => {
   it('calls a level followable at the limit or beyond, or when it was not measured', () => {
     expect(GHOST_RATE_MIN).toBe(0.8);
     expect(isFollowable(ghosted('at', GHOST_RATE_MIN))).toBe(true);
@@ -375,61 +382,67 @@ describe('the first level is one the gold ghost leads out of', () => {
     expect(isFollowable(clearOf('unmeasured', 3000))).toBe(true);
   });
 
-  it('draws level 1 only from the rookie levels the ghost follower gets out of while three do', () => {
-    const ls = [ghosted('a', 1), ghosted('b', 0.9), ghosted('c', GHOST_RATE_MIN), ghosted('lost', 0.08), ghosted('pro', 1, 2)];
-    expect(firstRule(ls)).toEqual({ top: 1, ghost: GHOST_RATE_MIN });
-    expect(firstPool(ls).map(l => l.id)).toEqual(['a', 'b', 'c']);
+  it(`calls a start quiet when nobody sees it for 5 s from ${START_GAP_MIN} units`, () => {
+    expect(hasQuietStart(followed('at', 1, 1, START_GAP_MIN))).toBe(true);
+    expect(hasQuietStart(followed('loud', 1, 1, START_GAP_MIN - 1))).toBe(false);
+    expect(hasQuietStart(followed('unseen', 1, 1, null))).toBe(false);
   });
 
-  // the judges were caught on 3000378-g2-3235-tactical-pit in 8 of 9 tries; the ghost follower got out 0% of the time
-  it('lets a tier-2 level that qualifies be level 1 before any fair-start rule relaxes', () => {
-    const ls = [ghosted('a', 1), ghosted('b', 0.9), ghosted('tactical', 0), ghosted('casual-55', 1, 1, 0.56), ghosted('pro', 0.85, 2),
-      ghosted('pro-lost', 0.1, 2)];
-    expect(firstRule(ls)).toEqual({ top: 2, ghost: GHOST_RATE_MIN });
-    expect(fairCasual(ls)).toBe(FAIR_CASUAL);
-    expect(firstPool(ls).map(l => l.id)).toEqual(['a', 'b', 'pro']);
+  // the judges were caught on 3000378-g2-3235-tactical-pit in 8 of 9 tries; the ghost follower got out 0-14% of the time
+  it('draws level 1 from every level of any tier the ghost follower gets out of 80% of the time from a quiet start', () => {
+    const ls = [followed('pro', 0.98, 2), followed('rookie', 0.86), followed('hard', 0.84, 3), followed('at', GHOST_RATE_MIN, 2),
+      followed('under', GHOST_RATE_MIN - 0.01), followed('loud', 0.95, 2, START_GAP_MIN - 1), followed('no-route', null),
+      ghosted('tactical', 0.14)];
+    expect(GHOST_POOL_MIN).toBe(3);
+    expect(ghostPool(ls).map(l => l.id)).toEqual(['pro', 'rookie', 'hard', 'at']);
+    expect(firstPool(ls).map(l => l.id)).toEqual(['pro', 'rookie', 'hard', 'at']);
+    expect(new Set(firstsOf(ls))).toEqual(new Set(['pro', 'rookie', 'hard', 'at']));
   });
 
-  it('then relaxes the fair-start rules as before', () => {
-    const ls = [ghosted('a', 1), ghosted('b', 0.9), ghosted('tactical', 0), ghosted('casual-55', 1, 1, 0.56), ghosted('pro-lost', 0.1, 2)];
-    expect(firstRule(ls)).toEqual({ top: 2, ghost: GHOST_RATE_MIN });
-    expect(fairCasual(ls)).toBe(0.55);
-    expect(firstPool(ls).map(l => l.id)).toEqual(['a', 'b', 'casual-55']);
+  it('never draws the featured level as level 1', () => {
+    const ls = [followed('a', 1), followed('b', 0.9, 2), followed('c', 0.85, 3), followed('feat', 1, 3)];
+    expect(ghostPool(ls, 'feat').map(l => l.id)).toEqual(['a', 'b', 'c']);
+    expect(new Set(firstsOf(ls))).toEqual(new Set(['a', 'b', 'c']));
+    expect(new Set(firstsOf(ls, null))).toEqual(new Set(['a', 'b', 'c', 'feat']));
   });
 
-  // Task 52.4: fewer than three levels that could be level 1 reach the rate: Task 48's rule, at the ghost rate of the
-  // arrow-guided rookie levels' best three
-  it('falls back to rookie levels and their best three ghost rates when fewer than three reach the rate', () => {
+  it('never draws level 1 again as level 2, even when it is the only level of tier 2', () => {
+    const ls = [followed('pro', 1, 2), followed('a', 0.9), followed('b', 0.85, 3), ghosted('r', 0.1)];
+    const picks = days('2026-12-11', 60).map(d => pickLevels(ls, 'feat', d));
+    expect(new Set(picks.map(p => p[0]))).toEqual(new Set(['pro', 'a', 'b']));
+    for (const p of picks) {
+      expect(p[1], p.join(' ')).not.toBe(p[0]);
+      expect(new Set(p).size, p.join(' ')).toBe(3);
+    }
+  });
+
+  // Task 52.4 as the fallback: Task 48's rule, at the ghost rate of the arrow-guided rookie levels' best three
+  it('falls back to rookie levels and their best three ghost rates when fewer than three qualify by the ghost', () => {
     const unguided = { ...ghosted('unguided', 1), arrow_rate: ARROW_RATE_MIN - 0.1 };
     const ls = [ghosted('a', 0.9), ghosted('b', 0.5), ghosted('c', 0.4), ghosted('d', 0.1), ghosted('pro', 0.7, 2), unguided];
-    expect(firstRule(ls)).toEqual({ top: 1, ghost: 0.4 });
+    expect(ghostPool(ls).map(l => l.id)).toEqual(['a', 'unguided']);
+    expect(fallbackGhost(ls)).toBe(0.4);
     expect(firstPool(ls).map(l => l.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('falls back when the featured level is the third that qualifies', () => {
+    const ls = [followed('x', 1, 2), followed('y', 0.9, 3), followed('feat', 1, 3), ghosted('a', 0.7), ghosted('b', 0.6), ghosted('c', 0.5)];
+    expect(firstPool(ls).map(l => l.id)).toEqual(['x', 'y', 'feat']);
+    expect(firstPool(ls, 'feat').map(l => l.id)).toEqual(['a', 'b', 'c']);
+    expect(new Set(firstsOf(ls))).toEqual(new Set(['a', 'b', 'c']));
   });
 
   it("falls back to Task 48's casual rate relaxing to keep three, never taking a level under the best three's ghost rate", () => {
     const ls = [ghosted('a', 0.9), ghosted('b', 0.6), ghosted('casual-55', 0.5, 1, 0.56), ghosted('d', 0.1), ghosted('pro', 0.85, 2)];
-    expect(firstRule(ls)).toEqual({ top: 1, ghost: 0.5 });
+    expect(fallbackGhost(ls)).toBe(0.5);
     expect(fairCasual(ls)).toBe(0.55);
     expect(firstPool(ls).map(l => l.id)).toEqual(['a', 'b', 'casual-55']);
   });
 
-  it('uses the ghost rule once three levels that could be level 1 reach the rate, a tier-2 one among them', () => {
-    const ls = [ghosted('a', 0.9), ghosted('b', 0.5), ghosted('c', 0.4), ghosted('pro', 0.85, 2), ghosted('pro-2', 0.8, 2)];
-    expect(firstRule(ls)).toEqual({ top: 2, ghost: GHOST_RATE_MIN });
-    expect(firstPool(ls).map(l => l.id)).toEqual(['a', 'pro', 'pro-2']);
-  });
-
-  it('keeps level 1 rookie for an index without ghost_rate', () => {
+  it('keeps the fallback rule as it was for an index without ghost_rate', () => {
     const ls = [casualOf('g-a', 0.69), casualOf('g-b', 0.62), { ...clearOf('pro', 1301, 22, 2), arrow_rate: 1 }];
-    expect(firstRule(ls)).toEqual({ top: 1, ghost: GHOST_RATE_MIN });
+    expect(ghostPool(ls)).toEqual([]);
     expect(firstPool(ls).map(l => l.id)).toEqual(['g-a', 'g-b']);
-  });
-
-  it('never draws a tier-2 level 1 again as level 2', () => {
-    const ls = [ghosted('a', 1), ghosted('b', 0.9), ghosted('pro', 0.85, 2), ghosted('pro-lost', 0.1, 2)];
-    const picks = days('2026-12-11', 60).map(d => pickLevels(ls, 'feat', d));
-    expect(new Set(picks.map(p => p[0]))).toEqual(new Set(['a', 'b', 'pro']));
-    for (const p of picks) expect(new Set(p).size, p.join(' ')).toBe(3);
   });
 });
 
@@ -448,56 +461,32 @@ describe('the daily pick on the shipped index', () => {
       else expect(Math.abs(g - l.start_gap_5s!), l.id).toBeLessThanOrEqual(1);
     }
   });
-  if (hasIndex) it('opens 60 consecutive days on a fair start, never the same level two days running, the featured level third', () => {
+  // Task 54: by docs/ghosttune.txt (lead 0.9 s, no early WAIT) level 1 is 2911104-g1-2337-blaber-pit (98%),
+  // 2764759-g3-2820-thanatos-pit (86%), 2842357-g2-2807-vulcan-home (86%) or 2825047-g2-2618-zven-pit (84%); the old
+  // pool (2825044-g4-2404, 2911104-g2-2325, 3000378-g2-3235) got 10-24% and is out
+  if (hasIndex) it('chooses level 1 by the ghost: at least three levels the ghost follower gets out of 80% of the time', () => {
+    const ix = readIndex();
+    const refresh = 'node scripts/arrow.mjs && cd pipeline && python3 publish.py --index';
+    expect(ix.levels.some(l => l.ghost_rate != null), `index.json has no measured ghost_rate: ${refresh}`).toBe(true);
+    const pool = ghostPool(ix.levels, ix.featured);
+    expect(pool.length, pool.map(l => `${l.id} ${l.ghost_rate}`).join(', ')).toBeGreaterThanOrEqual(GHOST_POOL_MIN);
+    expect(firstPool(ix.levels, ix.featured)).toEqual(pool);
+  });
+  if (hasIndex) it('opens 60 consecutive days on a level from that pool, never the same two days running, level 2 another, the featured level third', () => {
     const ix = readIndex();
     const byId = new Map(ix.levels.map(l => [l.id, l]));
+    const pool = firstPool(ix.levels, ix.featured);
     const picks = days('2026-12-11', 60).map(d => pickLevels(ix.levels, ix.featured, d));
-    const casual = fairCasual(ix.levels);
-    expect(firstPool(ix.levels).length).toBeGreaterThanOrEqual(MOVING_MIN);
-    expect(casual).toBeGreaterThanOrEqual(FAIR_CASUAL_RELAXED[FAIR_CASUAL_RELAXED.length - 1]);
-    picks.forEach(([first, , third], i) => {
+    expect(new Set(picks.map(p => p[0]))).toEqual(new Set(pool.map(l => l.id)));
+    picks.forEach(([first, second, third], i) => {
       const l = byId.get(first)!;
-      expect(isFairStart(l, casual), first).toBe(true);
-      expect(l.casual!, first).toBeGreaterThanOrEqual(casual);
+      expect(l.ghost_rate ?? 0, first).toBeGreaterThanOrEqual(GHOST_RATE_MIN);
+      expect(hasQuietStart(l), first).toBe(true);
+      expect(first).not.toBe(ix.featured);
+      expect(second, `${first} ${second}`).not.toBe(first);
       expect(startGap(readLevel(first), 5), first).toBeGreaterThanOrEqual(START_GAP_MIN);
       if (ix.featured) expect(third).toBe(ix.featured);
       if (i > 0) expect(first).not.toBe(picks[i - 1][0]);
     });
-  });
-  // Task 46.2: a fast first win. On the shipped index level 1 is 2825044-g4-2404-thanatos-pit (22 s),
-  // 2911104-g2-2325-blaber-pit (22.2 s) or, since Task 48, 3000378-g2-3235-tactical-pit (22.9 s);
-  // 2764759-g3-2820-thanatos-pit (45 s), let in by Task 42.2 to keep three, is out
-  if (hasIndex) it('opens every day on a fair start whose proven route arrives within 25 s (30 s at most), never a slower one', () => {
-    const ix = readIndex();
-    const limit = fairArrival(ix.levels), pool = firstPool(ix.levels), casual = fairCasual(ix.levels), rule = firstRule(ix.levels);
-    expect(limit).toBeLessThanOrEqual(FAIR_ARRIVAL_MAX_S);
-    const counted = ix.levels.filter(l => l.tier <= rule.top && isGuided(l) && isFollowable(l, rule.ghost) && keepsClear(l, ROUTE_GAP_FLOOR)
-      && isMovingStart(l, limit, casual));
-    if (counted.length < MOVING_MIN) expect(limit).toBe(FAIR_ARRIVAL_MAX_S);
-    for (const l of pool) expect(l.arrival!, l.id).toBeLessThanOrEqual(limit);
-    const firsts = new Set(days('2026-12-11', 60).map(d => pickLevels(ix.levels, ix.featured, d)[0]));
-    expect(firsts).toEqual(new Set(pool.map(l => l.id)));
-  });
-  // Task 46.2: the third guided fair start within 25 s (2796218-g1-3351-thanatos-home) passes 136 units from a sight,
-  // under the route gap floor, and slower ones no longer join; no other guided fair start that keeps clear arrives
-  // within 30 s at a casual rate of 0.6 (2825047-g3-2113-blaber-pit, 28.6 s: the arrow gets out 2% of the time). Task 48:
-  // at 0.55, 3000378-g2-3235-tactical-pit (casual 0.56, 22.9 s, arrow 100%) makes three
-  if (hasIndex) it('opens every day on a level the arrow follower gets out of 80% of the time, from at least three', () => {
-    const ix = readIndex();
-    expect(ix.levels.every(l => l.arrow_rate !== undefined), 'index.json has no arrow_rate field: node scripts/arrow.mjs && cd pipeline && python3 publish.py --index').toBe(true);
-    const pool = firstPool(ix.levels);
-    expect(pool.length).toBeGreaterThanOrEqual(MOVING_MIN);
-    for (const l of pool) expect(l.arrow_rate!, l.id).toBeGreaterThanOrEqual(ARROW_RATE_MIN);
-  });
-  // Task 39.3: on the shipped index 2825044-g4-2404-thanatos-pit, 2911104-g2-2325-blaber-pit and
-  // 3000378-g2-3235-tactical-pit keep 300 units clear; 2796218-g1-3351-thanatos-home (136) is no longer a level 1
-  if (hasIndex) it('opens every day on a fair start whose route keeps 300 units clear (150 at most relaxed), from at least three', () => {
-    const ix = readIndex();
-    const gap = clearGap(ix.levels), pool = firstPool(ix.levels);
-    expect(gap).toBeGreaterThanOrEqual(ROUTE_GAP_FLOOR);
-    expect(pool.length).toBeGreaterThanOrEqual(CLEAR_MIN);
-    expect(pool.every(l => keepsClear(l, gap)), pool.map(l => `${l.id} ${l.route_min_gap_8s}`).join(', ')).toBe(true);
-    const firsts = new Set(days('2026-12-11', 60).map(d => pickLevels(ix.levels, ix.featured, d)[0]));
-    expect(firsts).toEqual(new Set(pool.map(l => l.id)));
   });
 });

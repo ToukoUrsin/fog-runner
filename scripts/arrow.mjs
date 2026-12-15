@@ -1,6 +1,6 @@
 // Task 41.1: does the gold arrow lead out? On every shipped level, the arrow follower (scripts/bots.ts arrowRate) plays
-// from ARROW_STARTS jittered starts; prints, per level, how many reached the goal unseen, a * on level 1's pool (where
-// at least ARROW_RATE_MIN must), then that pool's lowest rate.
+// from ARROW_STARTS jittered starts; prints, per level, how many reached the goal unseen, a * on level 1's pool, then
+// that pool's lowest rate.
 // Task 42.2: writes the rates to pipeline/out/arrow_rates.json ({ id: rate, null without a route or a start }), which
 // pipeline/publish.py writes into the index as arrow_rate; level 1's pool shown is the one those rates give
 // (daily.ts firstPool), so it is what the booth draws from after `python3 publish.py --index`.
@@ -9,12 +9,13 @@
 // with level 1's one rewind, which every pool level needs GHOST_REWIND_MIN of.
 // Task 51.3: the ghost follower without the rewind plays every shipped level (the ghost as web/src/ghostTune.ts sets
 // it); its rates go to pipeline/out/ghost_rates.json, which publish.py writes into the index as ghost_rate, and level
-// 1's pool shown is the one both rates give.
+// 1's pool shown is the one both rates give. Task 54: level 1 is chosen by the ghost (daily.ts ghostPool), so the
+// arrow rate no longer limits it; the pool's lowest arrow rate is printed for reference only.
 // usage: node scripts/arrow.mjs [web/public/data]   (Node 22.18+, which strips the engine files' types)
 import fs from 'node:fs';
 import path from 'node:path';
 import { readData, shippedIds } from './checks.ts';
-import { arrowRate, ghostRate, ARROW_STARTS, ARROW_RATE_MIN, GHOST_RATE_MIN, GHOST_REWIND_MIN } from './bots.ts';
+import { arrowRate, ghostRate, ARROW_STARTS, GHOST_RATE_MIN, GHOST_REWIND_MIN } from './bots.ts';
 import { rewindsFor } from '../web/src/record.ts';
 import { replayRoute } from '../web/src/route.ts';
 import { firstPool } from '../web/src/daily.ts';
@@ -39,9 +40,9 @@ fs.writeFileSync(RATES_FILE, JSON.stringify(rates, null, 1) + '\n');
 fs.writeFileSync(GHOST_FILE, JSON.stringify(ghosts, null, 1) + '\n');
 
 const measured = index.levels.map(l => ({ ...l, arrow_rate: rates[l.id], ghost_rate: ghosts[l.id] }));
-const pool = new Set(firstPool(measured).map(l => l.id));
+const pool = new Set(firstPool(measured, index.featured).map(l => l.id));
 let lowest = 1, lowestGhost = 1, lowestRewound = 1;
-console.log(`the arrow follower from ${ARROW_STARTS} jittered starts; * level 1's pool, which needs ${ARROW_RATE_MIN * 100}%`);
+console.log(`the arrow follower from ${ARROW_STARTS} jittered starts; * level 1's pool`);
 console.log(`  then on the pool the ghost follower without the rewind, which needs ${GHOST_RATE_MIN * 100}%,`);
 console.log(`  and with level 1's rewind, which needs ${GHOST_REWIND_MIN * 100}%`);
 for (const [id, rate] of Object.entries(rates)) {
@@ -57,7 +58,7 @@ for (const [id, rate] of Object.entries(rates)) {
   const shown = rate === null ? 'no route' : percent(rate);
   console.log(`${pool.has(id) ? '*' : ' '} ${id.padEnd(40)} ${shown}${ghost}`);
 }
-console.log(`level 1's pool: ${pool.size} levels, lowest ${Math.round(lowest * 100)}%`);
+console.log(`level 1's pool: ${pool.size} levels, lowest arrow rate ${Math.round(lowest * 100)}% (not a limit since Task 54)`);
 const ghostOk = lowestGhost >= GHOST_RATE_MIN ? 'ok' : `UNDER ${GHOST_RATE_MIN * 100}%`;
 console.log(`the ghost follower on level 1's pool, without the rewind: lowest ${Math.round(lowestGhost * 100)}% (${ghostOk})`);
 const rewoundOk = lowestRewound >= GHOST_REWIND_MIN ? 'ok' : `UNDER ${GHOST_REWIND_MIN * 100}%`;
