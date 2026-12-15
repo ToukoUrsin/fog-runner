@@ -9,6 +9,7 @@ import { PING_UNITS, PING_WORD, pingPulse, type HeldPing } from './pings';
 export const LIVE_MAP = { x: 1030, y: 180, size: 850 };   // the map's square (1920x1080 canvas units)
 export const LIVE_BOARD_X = 500;                          // the board's centre while the chase shows beside it
 const SIGHT_FILL = 'rgba(255,42,31,0.2)', SIGHT_EDGE = 'rgba(255,42,31,0.75)';
+const RUNNER_HALO = 34;   // the runner's light on the square; a ping never draws inside it (Task 46.3)
 
 // the map art and the walls, once, from the data folder the game plays from
 let loadingMap: Promise<void> | null = null;
@@ -43,14 +44,16 @@ export function drawLiveMap(g: CanvasRenderingContext2D, r: LiveRun, pings: Held
   g.save();
   g.beginPath(); g.rect(x0, y0, size, size); g.clip();
   drawSights(g, r);
+  drawMarked(g, r.tails ?? []);   // isLiveRun checks a message loosely: one without tails has none
   drawGoal(g, r);
   drawTrail(g, r.trail);
   for (const a of r.allies) dot(g, a.x, a.y, 7, COL.ally);
   for (const e of r.enemies) dot(g, e.x, e.y, 9, COL.enemy);
   drawRunner(g, r);
+  const keepOff: [number, number, number] = [...at(r.runner[0], r.runner[1]), RUNNER_HALO];
   for (const p of pings) {
     const [sx, sy] = at(p.x, p.y);
-    drawPing(g, sx, sy, Math.max(30, scale(PING_UNITS)), PING_WORD, pingPulse(now - p.at));
+    drawPing(g, sx, sy, Math.max(30, scale(PING_UNITS)), PING_WORD, pingPulse(now - p.at), keepOff);
   }
   g.restore();
 }
@@ -77,6 +80,17 @@ function circle(g: CanvasRenderingContext2D, x: number, y: number, rad: number) 
   const [sx, sy] = at(x, y);
   g.beginPath(); g.arc(sx, sy, scale(rad), 0, Math.PI * 2); g.fill(); g.stroke();
 }
+// Task 46.3: the path ahead of each enemy the line pinged, as the game's tail draws it: bright, fading to its end
+function drawMarked(g: CanvasRenderingContext2D, tails: [number, number][][]) {
+  g.lineWidth = 6; g.lineCap = 'round';
+  for (const pts of tails) {
+    for (let i = 1; i < pts.length; i++) {
+      g.strokeStyle = `rgba(255,120,90,${(1 - i / pts.length).toFixed(3)})`;
+      const [ax, ay] = at(pts[i - 1][0], pts[i - 1][1]), [bx, by] = at(pts[i][0], pts[i][1]);
+      g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke();
+    }
+  }
+}
 function drawGoal(g: CanvasRenderingContext2D, r: LiveRun) {
   const [gx, gy] = at(r.goal[0], r.goal[1]);
   g.strokeStyle = COL.goal; g.lineWidth = 4;
@@ -91,9 +105,9 @@ function drawTrail(g: CanvasRenderingContext2D, trail: [number, number][]) {
 }
 function drawRunner(g: CanvasRenderingContext2D, r: LiveRun) {
   const [sx, sy] = at(r.runner[0], r.runner[1]);
-  const halo = g.createRadialGradient(sx, sy, 0, sx, sy, 34);
+  const halo = g.createRadialGradient(sx, sy, 0, sx, sy, RUNNER_HALO);
   halo.addColorStop(0, 'rgba(255,230,200,0.95)'); halo.addColorStop(0.3, COL.fanGlow + '0.6)'); halo.addColorStop(1, COL.fanGlow + '0)');
-  g.fillStyle = halo; g.beginPath(); g.arc(sx, sy, 34, 0, Math.PI * 2); g.fill();
+  g.fillStyle = halo; g.beginPath(); g.arc(sx, sy, RUNNER_HALO, 0, Math.PI * 2); g.fill();
   dot(g, r.runner[0], r.runner[1], 10, COL.gold);
 }
 function dot(g: CanvasRenderingContext2D, x: number, y: number, rad: number, color: string) {

@@ -323,7 +323,8 @@ if (import.meta.env.VITE_TEST === '1') {
     // chase's and the line's boxes (canvas units; the line's null while its panel is not shown)
     chase: () => {
       const r = chase.current(performance.now());
-      return r && { id: r.id, phase: r.phase, level: r.level, clock: r.clock, t: r.t, runner: r.runner, enemies: r.enemies.length, verdict: liveVerdict(r)[0], map: liveMapReady() };
+      // tails: the real paths ahead the chase draws for the enemies the line pinged (Task 46.3)
+      return r && { id: r.id, phase: r.phase, level: r.level, clock: r.clock, t: r.t, runner: r.runner, enemies: r.enemies.length, verdict: liveVerdict(r)[0], map: liveMapReady(), tails: (r.tails ?? []).length };
     },
     heard: () => chase.heard,
     follow: (src: string) => { gameSrc = src; chase = new LiveView(); },

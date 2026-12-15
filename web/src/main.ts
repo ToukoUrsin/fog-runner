@@ -22,7 +22,7 @@ import { INTRO_S, INTRO_DEAF_S, WALK_OFF_S, INITIALS_DEAF_S, RESULT_DEAF_S, RESU
 import { LIVE_CHANNEL, LIVE_URL, LiveRun, LiveSender, Post, ServerRelay, allOf, liveRun } from './live';
 import { asSplit, calledLine, splitFor } from './line';
 import { isBoothCode } from './pairing';
-import { PING_UNITS, PING_WORD, asPingView, keepPings, pingPulse, pingedLine, type HeldPing } from './pings';
+import { PING_UNITS, PING_WORD, asPingView, keepPings, markEnemies, pingPulse, pingedEnemy, pingedLine, type HeldPing, type Marked, type Ping } from './pings';
 import type { BotKind } from '../../scripts/bots.ts';
 
 type IndexEntry = DailyEntry & { title: string };
@@ -274,7 +274,7 @@ function frameIntro(r: Run): Cam {
 const introClock = () => (countFrom === null ? 0 : stateT - countFrom);
 function go(s: State) {
   if (state !== 'loading') screen++;   // a press on the loading screen is meant for attract: it starts the run (Task 22)
-  state = s; stateT = 0; idleT = 0; introIdleT = 0; asking = false; lineCalled = null; linePinged = null; heldPings = []; resultHeardAt = 0;
+  state = s; stateT = 0; idleT = 0; introIdleT = 0; asking = false; lineCalled = null; linePinged = null; heldPings = []; marked = []; resultHeardAt = 0;
   if (s !== 'result') slab?.setPaths(null);
   if (s === 'play') { startDrone(); sfx.start(); }
   if (s === 'result') { stopDrone(); }
@@ -571,10 +571,30 @@ function askPings(now: number) {
   askGame(PINGS_URL)
     .then(v => {
       const p = asPingView(v);
-      if (screen === on && p.id === id) heldPings = keepPings(heldPings, p.pings, performance.now());
+      if (screen === on && p.id === id) hearPings(p.pings, performance.now());
     })
     .catch(() => {})
     .finally(() => { pingsAsking = false; });
+}
+// Task 46.3: each new ping on an enemy's dot or dome marks that enemy (pings.ts), whose real path ahead the fan's
+// screen and /board then draw. Tested where the enemies stand as the game hears it (at most PINGS_ASK_MS late, well
+// inside a dome).
+let marked: Marked[] = [];
+function hearPings(heard: Ping[], now: number) {
+  const known = new Set(heldPings.map(p => p.id));
+  heldPings = keepPings(heldPings, heard, now);
+  const dots = enemyDots(run!, run!.t);
+  const hits = heldPings.filter(p => !known.has(p.id)).map(p => ({ name: pingedEnemy(dots, p.x, p.y, RC), at: p.at }));
+  marked = markEnemies(marked, hits, now);
+}
+const markedNow = () => markEnemies(marked, [], performance.now()).map(m => m.name);
+function enemyDots(r: Run, t: number) {
+  const out: { name: string; x: number; y: number }[] = [];
+  for (const e of r.enemies) {
+    const [x, y] = e.tr.at(t);
+    if (e.tr.isAlive(t) && !Number.isNaN(x)) out.push({ name: e.name, x, y });
+  }
+  return out;
 }
 // Task 41.4: while an intro shows, the game asks once a second for the booth code its server gave it, and the intro
 // card prints it, so a /board opened away from this game window can be told which game to show (null: no server, or
@@ -590,18 +610,19 @@ function askCode(now: number) {
     .catch(() => { gameCode = null; })
     .finally(() => { codeAsking = false; });
 }
-function drawPings() {
+function drawPings(r: Run) {
   const now = performance.now(), size = Math.max(36, PING_UNITS * H / cam.span);
+  const keepOff: [number, number, number] = [...runnerLight(r), RUNNER_HALO];
   for (const p of heldPings) {
     const [x, y] = onScreen(p.x, p.y);
-    drawPing(g, x, y, size, PING_WORD, pingPulse(now - p.at));
+    drawPing(g, x, y, size, PING_WORD, pingPulse(now - p.at), keepOff);
   }
 }
 function liveNow(): LiveRun | null {
   const phase = state === 'intro' || state === 'play' || state === 'result' ? state : null;
   if (!phase || !run || !session) return null;
   const clock = clockAt(run.L, run.outcome?.t ?? run.t);
-  return liveRun(run, { level: session.i, levels: session.levels.length, phase, data: dataDir, goalName: goalLabel(run.L), clock });
+  return liveRun(run, { level: session.i, levels: session.levels.length, phase, data: dataDir, goalName: goalLabel(run.L), clock }, markedNow());
 }
 function update(dt: number) {
   stateT += dt; idleT += dt;
@@ -1020,17 +1041,17 @@ function drawPlay() {
   if (slab) {
     drawSlab(slabCam(), slabTilt, 0, r, t, true, [r.x, r.y], t);
     drawTrail(r);
-    drawSlabOverlay(g, onSlab, H / cam.span, r, t, PUCK_H, hud, [r.x, r.y], t, arrow, warning);
+    drawSlabOverlay(g, onSlab, H / cam.span, r, t, PUCK_H, hud, [r.x, r.y], t, arrow, warning, [], [], markedNow());
     drawBump(g, cam, bump, t, onSlab);
   } else {
     drawMap(g, cam);
     drawTrail(r);
-    drawWorld(g, cam, r, t, { runner: [r.x, r.y], avoid: hud, arrow, warning });
+    drawWorld(g, cam, r, t, { runner: [r.x, r.y], avoid: hud, arrow, warning, marked: markedNow() });
     drawBump(g, cam, bump, t);
   }
   vignette(g, dangerEdge(r), vignetteStrength(r.t));
   if (closeAt >= 0) drawClose(g, ...runnerOnScreen(r), t - closeAt);
-  drawPings();
+  drawPings(r);
   if (guideNow(r)?.wait) drawWait(g, ...runnerOnScreen(r), t);
   if (arrow) drawGoalArrow(g, arrow);
   shownSights = sightsShown(r, t);
@@ -1158,8 +1179,10 @@ function goalWay(r: Run): [number, number] | null {
   return [to[0] - from[0], to[1] - from[1]];
 }
 function onScreen(x: number, y: number) { return slab ? onSlab(x, y, 0) : toScreen(cam, x, y); }
+// the runner's light on the screen (the slab draws it RUNNER_Z high)
+const runnerLight = (r: Run) => (slab ? onSlab(r.x, r.y, RUNNER_Z) : toScreen(cam, r.x, r.y));
 function runnerLightBox(r: Run): Box {
-  const [x, y] = slab ? onSlab(r.x, r.y, RUNNER_Z) : toScreen(cam, r.x, r.y);
+  const [x, y] = runnerLight(r);
   return [x - RUNNER_HALO, y - RUNNER_HALO, x + RUNNER_HALO, y + RUNNER_HALO];
 }
 // frozen at the end of the level: every actor where it stood, the paths up to that moment
@@ -1420,6 +1443,19 @@ if (TEST) {
     code: () => gameCode,
     // the line's pings ringing in play now (Task 39.1), in map units
     pings: () => keepPings(heldPings, [], performance.now()).map(p => [p.x, p.y]),
+    // Task 46.3: the enemies the line's pings mark now, and how many bytes of the runner's light as drawn the pings
+    // change (drawn once without them, once with; 0: they never cover it)
+    marked: () => markedNow(),
+    lightCovered: () => {
+      if (!run) return 0;
+      const k = cv.width / W, [x0, y0, x1, y1] = runnerLightBox(run).map(v => Math.round(v * k));
+      const pixels = () => g.getImageData(x0, y0, x1 - x0, y1 - y0).data;
+      const held = heldPings;
+      heldPings = []; draw();
+      const bare = pixels();
+      heldPings = held; draw();
+      return pixels().reduce((n, v, i) => n + (v === bare[i] ? 0 : 1), 0);
+    },
     // the screen direction the gold goal arrow points (also while the goal is on screen and the arrow is not drawn)
     goalWay: () => (run ? goalWay(run) : null),
     // Task 42.1: the guide shows WAIT on the light now (the route waits there)

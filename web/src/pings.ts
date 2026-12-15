@@ -11,6 +11,11 @@ export const PING_EVERY_MS = 4000;
 export const MAX_PINGS = 3;
 export const PING_WORD = 'LINE';
 export const PING_UNITS = 500;   // a ping ring's radius in map units
+// Task 46.3: the line changes the run. A ping on an enemy's dot or sight dome marks that enemy for MARK_MS: the fan's
+// screen and /board draw its real path MARK_S ahead (engine.ts headingTail), a brighter, longer tail, so the line can
+// warn the fan of where it goes next.
+export const MARK_MS = 3000;
+export const MARK_S = 3;
 
 // a ping as the server sends it: its id (unique on that server), the spot in map units, and its age in ms
 export interface Ping { id: number; x: number; y: number; age: number }
@@ -44,6 +49,25 @@ export function keepPings(held: HeldPing[], heard: Ping[], now: number): HeldPin
   const known = new Set(held.map(p => p.id));
   const fresh = heard.filter(p => !known.has(p.id)).map(p => ({ id: p.id, x: p.x, y: p.y, at: now - p.age }));
   return [...held, ...fresh].filter(p => now - p.at < PING_MS).sort((a, b) => a.at - b.at).slice(-MAX_PINGS);
+}
+
+// an enemy marked by a ping until local time until (ms)
+export interface Marked { name: string; until: number }
+// the enemy a ping at (x, y) is on: the nearest whose dot or sight dome (radius sightR) holds the spot, or null
+export function pingedEnemy(dots: { name: string; x: number; y: number }[], x: number, y: number, sightR: number): string | null {
+  let best: string | null = null, bestD = sightR;
+  for (const d of dots) {
+    const k = Math.hypot(d.x - x, d.y - y);
+    if (k <= bestD) { best = d.name; bestD = k; }
+  }
+  return best;
+}
+// the enemies marked at local time now: those still marked, and the one each new ping hit (name: pingedEnemy's answer,
+// at: the local ms the ping was made), each until MARK_MS after its newest ping
+export function markEnemies(marked: Marked[], hits: { name: string | null; at: number }[], now: number): Marked[] {
+  const out = new Map(marked.map(m => [m.name, m.until]));
+  for (const h of hits) if (h.name) out.set(h.name, Math.max(out.get(h.name) ?? 0, h.at + MARK_MS));
+  return [...out].filter(([, until]) => until > now).map(([name, until]) => ({ name, until }));
 }
 
 // the ring at age ms: two pulses a second growing from 0.4 to 1 of its size, fading out over the last half second

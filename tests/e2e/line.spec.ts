@@ -359,6 +359,52 @@ test.describe('the line calls a real chase', () => {
       await Promise.all(contexts.map(c => c.close()));
     }
   });
+
+  // Task 46.3: the line changes the run. A ping on an enemy shows that enemy's real path for the next 3 s on the fan's
+  // screen and /board; a ping on the runner rings around it and never covers the light.
+  test("a ping on an enemy shows its path ahead on the game and /board; a ping on the runner never covers it", async ({ browser }) => {
+    const contexts = await Promise.all([0, 1].map(() => boothContext(browser, booth.url, { width: 1920, height: 1080 })));
+    try {
+      const [game, board] = await Promise.all(contexts.map(c => c.newPage()));
+      const errors: string[] = [];
+      for (const p of [game, board]) p.on('pageerror', e => errors.push(String(e)));
+      await board.goto('/board');
+      await board.waitForFunction(() => (window as any).__board?.live() === true, null, { timeout: 10000 });
+      await game.goto('/');
+      await waitState(game, 'attract', 30000);
+      await tap(game);
+      await waitState(game, 'play', 15000);
+      await game.evaluate(() => (window as any).__fog.manual(true));
+      await board.waitForFunction(() => (window as any).__board.chase()?.phase === 'play', null, { timeout: 5000, polling: 50 });
+
+      const spots = await game.evaluate(() => {
+        const r = (window as any).__fog.run();
+        const e = r.enemies.find((a: any) => a.tr.isAlive(r.t) && !Number.isNaN(a.tr.at(r.t)[0]));
+        return { enemy: e && { name: e.name, at: e.tr.at(r.t) }, runner: [r.x, r.y] };
+      });
+      expect(spots.enemy, 'an enemy alive as level 1 plays').toBeTruthy();
+      const ping = async (phone: string, [x, y]: number[]) => {
+        const { run, level } = await (await game.request.get('/api/pings?b=WXYZ')).json();
+        const r = await game.request.post('/api/pings', { data: { b: 'WXYZ', phone, run, level, x, y } });
+        expect(r.status()).toBe(200);
+      };
+      expect(await game.evaluate(() => (window as any).__fog.marked())).toEqual([]);
+      await ping('markphone0001', spots.enemy!.at);
+      await game.waitForFunction(n => (window as any).__fog.marked().includes(n), spots.enemy!.name, { timeout: 2000, polling: 50 });
+      await board.waitForFunction(() => (window as any).__board.chase()?.tails >= 1, null, { timeout: 2000, polling: 50 });
+
+      await ping('markphone0002', spots.runner);
+      await game.waitForFunction(() => (window as any).__fog.pings().length === 2, null, { timeout: 1800, polling: 50 });
+      expect(await game.evaluate(() => (window as any).__fog.lightCovered()), 'the rings leave the light as it was').toBe(0);
+
+      // marked for 3 s from the ping, then the tail is the short one again
+      await game.waitForFunction(() => (window as any).__fog.marked().length === 0, null, { timeout: 5000, polling: 100 });
+      await board.waitForFunction(() => (window as any).__board.chase()?.tails === 0, null, { timeout: 2000, polling: 50 });
+      expect(errors).toEqual([]);
+    } finally {
+      await Promise.all(contexts.map(c => c.close()));
+    }
+  });
 });
 
 test.describe('the hosted server pairs each game with its own code', () => {

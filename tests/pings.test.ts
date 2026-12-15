@@ -1,6 +1,6 @@
 // Task 39.1: the line's pings, the pure part (web/src/pings.ts): what a screen keeps, how the ring pulses, the result line.
 import { describe, it, expect } from 'vitest';
-import { asPingView, keepPings, pingPulse, pingedLine, pingNote, isMapSpot, PING_MS, MAX_PINGS } from '../web/src/pings';
+import { asPingView, keepPings, pingPulse, pingedLine, pingNote, isMapSpot, pingedEnemy, markEnemies, PING_MS, MAX_PINGS, MARK_MS } from '../web/src/pings';
 import { LIVE_MAP, fromLiveMap } from '../web/src/livemap';
 
 describe('asPingView', () => {
@@ -77,6 +77,36 @@ describe("fromLiveMap (a tap on /call's map)", () => {
   it('is null off the square (its frame)', () => {
     expect(fromLiveMap(x - 4, y + 10)).toBeNull();
     expect(fromLiveMap(x + 10, y + size + 4)).toBeNull();
+  });
+});
+
+// Task 46.3: a ping on an enemy's dot or dome marks that enemy for MARK_MS
+describe('pingedEnemy', () => {
+  const dots = [{ name: 'Busio', x: 1000, y: 1000 }, { name: 'Quid', x: 2000, y: 1000 }];
+  it('is the enemy whose dot or dome holds the spot, the nearer of two', () => {
+    expect(pingedEnemy(dots, 1000, 1000, 600)).toBe('Busio');
+    expect(pingedEnemy(dots, 1590, 1000, 600)).toBe('Quid');
+    expect(pingedEnemy(dots, 1400, 1000, 600)).toBe('Busio');
+    expect(pingedEnemy(dots, 1000, 1600, 600)).toBe('Busio');
+  });
+  it('is null off every dome, or with no enemy alive', () => {
+    expect(pingedEnemy(dots, 1000, 1601, 600)).toBeNull();
+    expect(pingedEnemy([], 1000, 1000, 600)).toBeNull();
+  });
+});
+
+describe('markEnemies', () => {
+  it(`marks the enemy a ping hit for ${MARK_MS} ms from the ping, and drops it then`, () => {
+    const marked = markEnemies([], [{ name: 'Busio', at: 1000 }, { name: null, at: 1000 }], 1200);
+    expect(marked).toEqual([{ name: 'Busio', until: 1000 + MARK_MS }]);
+    expect(markEnemies(marked, [], 1000 + MARK_MS - 1)).toEqual(marked);
+    expect(markEnemies(marked, [], 1000 + MARK_MS)).toEqual([]);
+  });
+  it('a newer ping on the same enemy keeps it marked longer; an older one never shortens it', () => {
+    const marked = [{ name: 'Busio', until: 4000 }];
+    expect(markEnemies(marked, [{ name: 'Busio', at: 2500 }], 3000)).toEqual([{ name: 'Busio', until: 2500 + MARK_MS }]);
+    expect(markEnemies(marked, [{ name: 'Busio', at: 0 }], 3000)).toEqual(marked);
+    expect(markEnemies(marked, [{ name: 'Quid', at: 2900 }], 3000).map(m => m.name)).toEqual(['Busio', 'Quid']);
   });
 });
 

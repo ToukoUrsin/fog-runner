@@ -461,13 +461,13 @@ export function closingSights(L: LevelData, t: number, x: number, y: number): Cl
   }
   return out.sort((a, b) => a.reachIn - b.reachIn);
 }
-// Where an enemy is heading (display only): its real path from t to HEADING_S s later, one point per engine frame, from
-// the same Track positions the rules use. It ends early where the enemy dies or blinks (recall, flash), so it never
-// draws a line across the map; empty when the enemy is not alive at t.
+// Where an enemy is heading (display only): its real path from t to secs (HEADING_S) s later, one point per engine frame,
+// from the same Track positions the rules use. It ends early where the enemy dies or blinks (recall, flash), so it never
+// draws a line across the map; empty when the enemy is not alive at t. An enemy the line pinged gets a longer one.
 export const HEADING_S = 1.0;
-export function headingTail(tr: Track, t: number): Vec[] {
+export function headingTail(tr: Track, t: number, secs = HEADING_S): Vec[] {
   const out: Vec[] = [];
-  for (let k = 0; k <= Math.round(HEADING_S * FPS); k++) {
+  for (let k = 0; k <= Math.round(secs * FPS); k++) {
     const s = t + k / FPS;
     if (!tr.isAlive(s)) break;
     const p = tr.at(s), last = out[out.length - 1];

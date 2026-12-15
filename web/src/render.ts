@@ -1,4 +1,5 @@
-import { LevelData, Run, RC, RT, MAPN, GOALR, NWC, Threat, Alert, warns, headingTail } from './engine';
+import { LevelData, Run, RC, RT, MAPN, GOALR, NWC, Threat, Alert, warns, headingTail, HEADING_S } from './engine';
+import { MARK_S } from './pings';
 import { wallContours, Loop } from './walls';
 import { Bump, bumpAge } from './bump';
 import { Box, Placed, Screen, Seg, Tag, placeYou, outTo, placeGoal, placeArrowLabel, placeTags, byPriority, dotBox, dotsUnder } from './labels';
@@ -201,17 +202,23 @@ const warned = (w: Warning | null | undefined) => !!w && w.alert > 0;
 
 // Where each living enemy is heading (engine.ts headingTail): a short red tail on the ground from the enemy to where its
 // real path puts it HEADING_S s later, fading out toward that end. Both views draw it, under the name tags (and under
-// the dots in the flat view).
-const TAIL_ALPHA = 0.7, TAIL_WIDTH = 5;
-function drawTails(g: CanvasRenderingContext2D, run: Run, t: number, project: Project) {
-  g.lineWidth = TAIL_WIDTH; g.lineCap = 'round'; g.setLineDash([]);
-  for (const e of run.enemies) tail(g, headingTail(e.tr, t).map(([x, y]) => project(x, y, 0)));
+// the dots in the flat view). Task 46.3: an enemy the line pinged (marked, pings.ts) shows MARK_S s of it, brighter
+// and wider, so the fan sees where the line warned it goes.
+const TAIL_ALPHA = 0.7, TAIL_WIDTH = 5, TAIL_RGB = '255,42,31';
+const MARK_ALPHA = 1, MARK_WIDTH = 9, MARK_RGB = '255,120,90';
+function drawTails(g: CanvasRenderingContext2D, run: Run, t: number, project: Project, marked: string[]) {
+  g.lineCap = 'round'; g.setLineDash([]);
+  for (const e of run.enemies) {
+    const on = marked.includes(e.name);
+    g.lineWidth = on ? MARK_WIDTH : TAIL_WIDTH;
+    tail(g, headingTail(e.tr, t, on ? MARK_S : HEADING_S).map(([x, y]) => project(x, y, 0)), on ? MARK_RGB : TAIL_RGB, on ? MARK_ALPHA : TAIL_ALPHA);
+  }
   g.lineCap = 'butt';
 }
 // one segment per engine frame, each fainter than the last
-function tail(g: CanvasRenderingContext2D, pts: [number, number][]) {
+function tail(g: CanvasRenderingContext2D, pts: [number, number][], rgb: string, alpha: number) {
   for (let i = 1; i < pts.length; i++) {
-    g.strokeStyle = `rgba(255,42,31,${(TAIL_ALPHA * (1 - i / pts.length)).toFixed(3)})`;
+    g.strokeStyle = `rgba(${rgb},${(alpha * (1 - i / pts.length)).toFixed(3)})`;
     g.beginPath(); g.moveTo(pts[i - 1][0], pts[i - 1][1]); g.lineTo(pts[i][0], pts[i][1]); g.stroke();
   }
 }
@@ -225,8 +232,8 @@ export function goalRingRadius(s: number) { return Math.max(GOAL_LINE / 2, GOALR
 // intro card's text) that words must stay off; opts.arrow: the goal's edge arrow, when the goal is off the screen;
 // opts.warning: the danger warning (drawWarning); opts.lines: the result screen's route lines on screen, kept clear
 // of name tags where a free spot allows; named: words already drawn elsewhere (the result screen's line tags), whose
-// pro gets no second tag (Task 35.1)
-export interface WorldOpts { circles?: boolean; labels?: boolean; fan?: boolean; pulse?: number; runner?: [number, number]; avoid?: Box[]; arrow?: EdgeArrow | null; warning?: Warning | null; lines?: Seg[]; named?: string[] }
+// pro gets no second tag (Task 35.1); marked: the enemies the line pinged, drawn with a longer tail (Task 46.3)
+export interface WorldOpts { circles?: boolean; labels?: boolean; fan?: boolean; pulse?: number; runner?: [number, number]; avoid?: Box[]; arrow?: EdgeArrow | null; warning?: Warning | null; lines?: Seg[]; named?: string[]; marked?: string[] }
 export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: number, opts: WorldOpts = {}) {
   const s = H / c.span;
   const L = run.L;
@@ -272,7 +279,7 @@ export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: numb
       sightRing(g, x, y, RC * s, runner);
     }
     drawWarning(g, opts.warning ?? null, opts.pulse ?? t, (x, y) => toScreen(c, x, y));
-    drawTails(g, run, t, (x, y) => toScreen(c, x, y));
+    drawTails(g, run, t, (x, y) => toScreen(c, x, y), opts.marked ?? []);
   }
   for (const w of run.towers) {
     if (w.falls !== null && w.falls <= t) continue;
@@ -309,9 +316,9 @@ function proTag(name: string, fan: boolean) { return name + (fan ? ' (real)' : '
 // the camera's target). runner: the light (map units), or null when there is none; arrow, warning, lines, named: as in
 // drawWorld.
 export type Project = (x: number, y: number, z?: number) => [number, number];
-export function drawSlabOverlay(g: CanvasRenderingContext2D, project: Project, s: number, run: Run, t: number, tagZ: number, avoid: Box[], runner: [number, number] | null, pulse: number, arrow: EdgeArrow | null = null, warning: Warning | null = null, lines: Seg[] = [], named: string[] = []) {
+export function drawSlabOverlay(g: CanvasRenderingContext2D, project: Project, s: number, run: Run, t: number, tagZ: number, avoid: Box[], runner: [number, number] | null, pulse: number, arrow: EdgeArrow | null = null, warning: Warning | null = null, lines: Seg[] = [], named: string[] = [], marked: string[] = []) {
   drawWarning(g, warning, pulse, project);
-  drawTails(g, run, t, project);
+  drawTails(g, run, t, project, marked);
   const L = run.L;
   const [gx, gy] = project(L.goal[0], L.goal[1]);
   const goal = { x: gx, y: gy, top: project(L.goal[0], L.goal[1] + GOALR)[1], bottom: project(L.goal[0], L.goal[1] - GOALR)[1] };
@@ -462,10 +469,13 @@ export function drawWait(g: CanvasRenderingContext2D, sx: number, sy: number, t:
 }
 
 // the line's ping (Task 39.1): a gold ring at (sx, sy) on screen pulsing out to `size` px, a still inner ring and the
-// word above it, outlined dark to read on any ground; pulse: pings.ts pingPulse at the ping's age
+// word above it, outlined dark to read on any ground; pulse: pings.ts pingPulse at the ping's age. Task 46.3: only
+// outlines, and nothing inside keepOff (the runner's light: x, y, radius on screen), so a ping never hides the runner.
 const PING_FONT = 34;
-export function drawPing(g: CanvasRenderingContext2D, sx: number, sy: number, size: number, word: string, pulse: { grow: number; alpha: number }) {
+export function drawPing(g: CanvasRenderingContext2D, sx: number, sy: number, size: number, word: string, pulse: { grow: number; alpha: number }, keepOff: [number, number, number] | null = null) {
   if (pulse.alpha <= 0) return;
+  g.save();
+  if (keepOff) clipOut(g, keepOff);
   g.globalAlpha = pulse.alpha;
   g.lineWidth = 10; g.strokeStyle = 'rgba(3,6,12,0.75)';
   g.beginPath(); g.arc(sx, sy, size * pulse.grow, 0, Math.PI * 2); g.stroke();
@@ -475,7 +485,11 @@ export function drawPing(g: CanvasRenderingContext2D, sx: number, sy: number, si
   g.lineJoin = 'round'; g.lineWidth = 8; g.strokeStyle = 'rgba(3,6,12,0.9)';
   g.strokeText(word, sx, sy - size - 12);
   g.fillStyle = COL.gold; g.fillText(word, sx, sy - size - 12);
-  g.globalAlpha = 1;
+  g.restore();
+}
+// everything but the circle (x, y, r) on the 1920x1080 canvas
+function clipOut(g: CanvasRenderingContext2D, [x, y, r]: [number, number, number]) {
+  g.beginPath(); g.rect(0, 0, W, H); g.arc(x, y, r, 0, Math.PI * 2, true); g.clip('evenodd');
 }
 
 function drawFan(g: CanvasRenderingContext2D, c: Cam, run: Run, x: number, y: number, t: number, amber: boolean) {

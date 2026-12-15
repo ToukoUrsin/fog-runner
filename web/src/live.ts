@@ -7,7 +7,8 @@
 // /board over its event stream and keeps nothing, so a board in another browser or on another machine shows the chase;
 // the BroadcastChannel stays for a booth with no server. Each message names its game window (src) and counts (seq):
 // a board hearing both ways takes each message once, and follows one game at a time.
-import { Run, RC, RT, GOALR } from './engine';
+import { Run, Track, RC, RT, GOALR, headingTail } from './engine';
+import { MARK_S } from './pings';
 
 export const LIVE_CHANNEL = 'fog-live';
 export const LIVE_EVERY_MS = 100;     // ten times a second
@@ -25,13 +26,15 @@ export interface LiveRun {
   enemies: LiveDot[]; allies: LiveDot[]; towers: [number, number][];
   sightR: number; towerR: number; goalR: number;
   outcome: 'reached' | 'caught' | 'time' | null; by: string | null;
+  tails: [number, number][][];   // Task 46.3: the real path ahead of each enemy the line pinged (pings.ts MARK_S)
 }
 export interface LiveMessage { src: string; seq: number; run: LiveRun | null }
 
 // where the run stands: level (0-based) of levels; data: the level data folder the board loads the map from; clock:
 // the real game's clock at the run's time
 export interface LivePlace { level: number; levels: number; phase: Phase; data: string; goalName: string; clock: string }
-export function liveRun(r: Run, place: LivePlace): LiveRun {
+// marked: the enemies the line pinged (pings.ts markEnemies), whose path ahead the board draws
+export function liveRun(r: Run, place: LivePlace, marked: string[] = []): LiveRun {
   const t = r.outcome?.t ?? r.t;
   return {
     ...place, id: r.L.id, t, dur: r.L.dur,
@@ -40,8 +43,12 @@ export function liveRun(r: Run, place: LivePlace): LiveRun {
     towers: r.enemyTowersAt(t).map(w => point(w.x, w.y)),
     sightR: RC, towerR: RT, goalR: GOALR,
     outcome: r.outcome?.kind ?? null, by: r.outcome?.kind === 'caught' ? r.outcome.by : null,
+    tails: r.enemies.filter(e => marked.includes(e.name)).map(e => tailAhead(e.tr, t)).filter(p => p.length > 1),
   };
 }
+// one point every 0.1 s (every third engine frame), as the trail keeps
+const tailAhead = (tr: Track, t: number) =>
+  headingTail(tr, t, MARK_S).filter((_, i) => i % 3 === 0).map(([x, y]) => point(x, y));
 function dotsAt(actors: Run['enemies'], t: number): LiveDot[] {
   const out: LiveDot[] = [];
   for (const a of actors) {
