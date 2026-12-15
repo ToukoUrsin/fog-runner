@@ -1592,10 +1592,15 @@ test.describe('touch', () => {
       cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] } as any);
     const runner = await page.evaluate(() => { const f = (window as any).__fog, r = f.run(); return f.project(r.x, r.y) as [number, number]; });
     const [rx, ry] = [box.x + runner[0] * box.width / 1920, box.y + runner[1] * box.height / 1080];
-    await finger('touchStart', rx + 60, ry + 40);   // the thumb goes down near the runner and slides onto it
+    // the thumb goes down near the runner, on the side toward the screen's centre (the closer play camera draws the
+    // runner low on a phone, so a point below it can be off the screen), and slides onto it
+    const [x0, y0] = [rx + (runner[0] < 960 ? 60 : -60), ry + (runner[1] < 540 ? 40 : -40)];
+    expect(x0 > box.x && x0 < box.x + box.width && y0 > box.y && y0 < box.y + box.height, 'the thumb goes down on the screen').toBe(true);
+    await finger('touchStart', x0, y0);
     await finger('touchMove', rx, ry);
-    const s = await page.evaluate(() => { const f = (window as any).__fog; f.tick(1); return f.stick(); });
+    const [s, state] = await page.evaluate(() => { const f = (window as any).__fog; f.tick(1); return [f.stick(), f.state().state]; });
     await finger('touchEnd', rx, ry);
+    expect(state, 'still playing when the stick is read').toBe('play');
     expect(s, 'the stick is drawn').not.toBeNull();
     const knobEdgePx = (Math.hypot(s.knob[0] - s.runner[0], s.knob[1] - s.runner[1]) - 46) * box.width / 1920;
     expect(knobEdgePx).toBeGreaterThanOrEqual(80 - 0.5);
