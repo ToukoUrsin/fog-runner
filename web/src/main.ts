@@ -1008,7 +1008,9 @@ function introLines(): { s: string; size: number; color: string; weight: number;
 }
 // Task 46.2: a fast first win. Level 1's card is one line, then the booth code when a line can call (the phones need
 // it). The featured level keeps its rescue card even when a test plays it first (a fan's session has it third).
-const FIRST_LINE = 'Follow the gold ghost. Get out unseen.';   // Task 50.1
+// Task 53.2: it says only what is true: the ghost walks the proven route (a way out), not that following it gets a fan
+// out (re-measured at 0a6f509, the ghost follower got out from 0% of starts on every level)
+const FIRST_LINE = 'The gold ghost shows a way out. Get out unseen.';
 const firstCard = () => session!.i === 0 && run!.L.id !== featured;
 const boothCodeLine = () => (gameCode ? [{ s: `BOOTH CODE ${gameCode}`, size: 26, color: COL.dim, weight: 700 }] : []);
 function firstCardLines() {
@@ -1024,7 +1026,7 @@ function cardLines() {
     { s: `LEVEL ${session!.i + 1} / ${LEVELS_PER_RUN} · ${tier}`, size: 36, color: COL.goal, weight: 800 },
     { s: `${L.teams} · Game ${L.game} · ${L.date}`, size: 44, color: COL.text, weight: 800 },
     { s: task, size: 40, color: COL.text, weight: 600 },
-    ...(trailShown() ? [{ s: 'Follow the gold ghost.', size: 36, color: COL.gold, weight: 800 }] : []),
+    ...(trailShown() ? [{ s: 'The gold ghost shows a way out.', size: 36, color: COL.gold, weight: 800 }] : []),
     ...(wait ? [{ s: wait, size: 34, color: COL.gold, weight: 700 }] : []),
     ...(who ? [{ s: who, size: 34, color: COL.gold, weight: 600 }] : []),
     ...(L.event ? [{ s: L.event.replace(' - ', ' · '), size: 26, color: COL.dim, weight: 600 }] : []),

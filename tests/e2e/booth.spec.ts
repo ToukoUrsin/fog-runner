@@ -508,7 +508,8 @@ test.describe("level 1's intro is one line", () => {
   test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
   test.use({ viewport: { width: 1920, height: 1080 } });
 
-  test('the card says only "Follow the gold ghost. Get out unseen."', async ({ page }) => {
+  // Task 53.2: not "Follow the gold ghost": until the remote re-measure shows a follower gets out, it promises no more
+  test('the card says only "The gold ghost shows a way out. Get out unseen."', async ({ page }) => {
     await page.goto('/');
     await waitState(page, 'attract', 30000);
     const days = Array.from({ length: 8 }, (_, k) => new Date(Date.now() + k * 86400000).toISOString().slice(0, 10));
@@ -517,7 +518,7 @@ test.describe("level 1's intro is one line", () => {
       await page.evaluate(x => (window as any).__fog.playFirst(x), id);
       await page.waitForFunction(x => { const f = (window as any).__fog; return f.state().state === 'intro' && f.run()?.L.id === x; }, id, { timeout: 30000, polling: 100 });
       const lines: string[] = await page.evaluate(() => (window as any).__fog.intro().lines.map((l: { s: string }) => l.s));
-      expect(lines.filter(s => !s.startsWith('BOOTH CODE')), id).toEqual(['Follow the gold ghost. Get out unseen.']);
+      expect(lines.filter(s => !s.startsWith('BOOTH CODE')), id).toEqual(['The gold ghost shows a way out. Get out unseen.']);
     }
   });
 
