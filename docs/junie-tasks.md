@@ -601,3 +601,14 @@ AssertionError: expected undefined to be 'caught' // Object.is equality
 * 2825047-g2-2618-zven-pit: 84% out (84% with the rewind), 8 caught of 50
 * 2842357-g2-2807-vulcan-home: 86% out (86% with the rewind), 0 caught of 50
 Find whether Task 51.1's change (the rewind goes back to the last moment the light was clear of every sight for 3 s) broke the one-rewind rule or the test's setup, and fix whichever is wrong.
+
+## Task 56: seven things two judges hit after Task 55
+
+1. "The result screen does not wait for a press if the arrow is still held when you get caught: 'SEEN BY PALAFOX' and its lesson moved on to the level 2 intro in about 2 s with Up still held." The result waits for a new press (a key going down after the result appeared and after 0.8 s); a held key never leaves it. And "on the level 2 intro the first quick press 2 s after release was ignored": the intro takes the first new press after it appears. Playwright tests with real keyboard down/up timing.
+2. "Off-screen danger markers collide: 'BVOY', 'CONTRACTZ' and 'FUDGE' stacked into an unreadable blob on top of the 'Loki' name tag (1280x720)." Edge markers that would overlap merge into one marker with a count ("3 closing") or spread along the edge so none overlaps another or a name tag; test at 1280x720, 1920x1080, 844x390 on today's levels and the next 7 days.
+3. "A run that scored 396 (above today's best) was thrown away: I moved the cursor but changed no letter, and after 30 s it said 'Gives up'." A run whose score would make today's top 10 is always kept: if the fan leaves the initials untouched it signs as "???" (or the letters shown), never discarded. Test.
+4. "The scoring rewards drifting: blind alternating taps earned 288-396 points without ever nearing a goal, enough to top the day's board." Points for a level that is not made come only from progress along the proven route toward the goal (and close calls made while progressing); standing or wandering earns nothing. A made-it level always outscores any not-made level. Server replay scores the same. Tests.
+5. "/call on a 390x844 phone during level 1's call window: the live-map canvas is drawn over the MADE IT button and CAUGHT is hidden." Lay out /call so the buttons are always visible above the map. Test at 390x844 and 360x640.
+6. "Level 1 calls close 3 s into play and level 1 starts on the fan's first press, so a phone that scans as the run starts gets no time." Calls for a level stay open until 8 s into play (level 1 included). Update tests.
+7. "Level 1 starts under four enemy sight domes moving toward the player; holding Down got caught about 5 s in, twice." Level 1 must not be a level where a sight reaches within 300 units of the start in its first 6 s (use the index's start_gap or compute it); keep at least 3 levels in the pool by the existing relaxing.
+Keep sight radii and speed as they are; keep every other test passing.
