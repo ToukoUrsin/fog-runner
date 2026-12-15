@@ -13,8 +13,9 @@ export const WALK_OFF_S = 45;     // an intro waiting for its press with no pres
                                   // "Still playing?"; only no answer to that lets the run go (Task 39.3)
 export const INITIALS_DEAF_S = 0.5;   // the initials screen ignores presses this long after it opens
 export const RESULT_DEAF_S = 0.8;  // the result screen ignores presses this long after it opens, and this long after any
-                                  // arrow it ignored or saw held (its prompt shows then): taps or a hold that go on
-                                  // across the end of a level never skip it (Task 46.3)
+                                  // arrow it ignored or saw let go (its prompt shows then): taps or a hold that go on
+                                  // across the end of a level never skip it (Task 46.3); a held arrow is never a
+                                  // press, only a new one leaves it (Task 56.1)
 export const RESULT_PRESS_S = 3;  // a fan presses for the next level about 3 s into the result screen
 export const RESULT_WAIT_S = 20;  // the result waits for a press, or this long with no input (a fan who walked off)
 export const FINAL_WAIT_S = 6;    // YOUR RUN waits for a press, or this long (a fan who walked off), before the initials

@@ -371,17 +371,31 @@ function startNow(k: Press) {
   nudge = k === 'a' ? null : k;
   go('play');
 }
-function release(code: string) { const k = DIRK[code]; if (k) keys.delete(k); }
+function release(code: string) {
+  downCodes.delete(code);
+  const k = DIRK[code];
+  if (!k) return;
+  keys.delete(k);
+  letGo();
+}
+// Task 56.1: a key that goes down while it is already down is the keyboard repeating a held key, even when the event
+// does not say so (some keyboards and remote desktops send repeats without the flag): never a new press
+const downCodes = new Set<string>();
+function repeated(e: KeyboardEvent) {
+  const again = e.repeat || downCodes.has(e.code);
+  downCodes.add(e.code);
+  return again;
+}
 window.addEventListener('keydown', e => {
   if (DIRK[e.code]) e.preventDefault();
-  if (e.repeat) return;
+  if (repeated(e)) return;
   if (e.code === 'KeyR' && e.shiftKey) operatorR(performance.now());
   else if (e.code === 'KeyL' && e.shiftKey) loadAllLevels();
   else if (DIRK[e.code]) press(e.code, e.timeStamp || undefined);
   else if (asking) queuePress('a');   // "Still playing? Press any key": any key at all
 });
 window.addEventListener('keyup', e => { if (e.code === 'KeyR' || e.key === 'Shift') operatorRelease(); release(e.code); });
-window.addEventListener('blur', () => { keys.clear(); touchCancel(); operatorRelease(); });
+window.addEventListener('blur', () => { keys.clear(); downCodes.clear(); touchCancel(); operatorRelease(); });
 
 // the pad is polled every PAD_POLL_MS, more often than a slow frame, so a short tap is never missed between two
 // readings; a new direction or A is a press, a held stick or d-pad steers like a held arrow
@@ -393,6 +407,7 @@ function pollPad() {
   const now = readPads(navigator.getGamepads?.() ?? []);
   const fresh = padPresses(pad, now);
   if ((now.connected && !pad.connected) || fresh.length) words = 'pad';
+  if ([...pad.dirs].some(d => !now.dirs.has(d))) letGo();
   pad = now;
   for (const p of fresh) queuePress(p);
 }
@@ -684,7 +699,6 @@ function update(dt: number) {
       showResult(run);
     }
   }
-  if (state === 'result' && ALL_DIRS.some(rawHeld)) resultHeardAt = stateT;
   // the result waits for the fan; only one who walked off (no press for RESULT_WAIT_S) is moved on
   if (state === 'result' && !asking && idleT > RESULT_WAIT_S) next();
   // nobody touched anything for a whole level, or an intro waited WALK_OFF_S: ask, then free the booth
@@ -769,10 +783,13 @@ function showResult(r: Run) {
   cam = fitResult(r, resultView.box);
   slab?.setPaths({ gold: goldPath(r), white: realPath(r), green: shownRoute?.route.pts ?? null, span: cam.span });
 }
-// Task 46.3: the result takes a press only after RESULT_DEAF_S with no arrow. A press inside that, or an arrow held
-// (update), starts it again, so taps or a hold that go on across the level's end never skip the result.
-let resultHeardAt = 0;   // stateT when the result last heard an arrow it did not take
+// Task 46.3: the result takes a press only after RESULT_DEAF_S with no arrow. A press inside that, or an arrow let go,
+// starts it again, so taps or a hold that go on across the level's end never skip the result. Task 56.1: only a new
+// press leaves it: an arrow held down makes no press however long it is held (keydown skips repeats), so a hold
+// never leaves the result, and a new arrow pressed while another is held still does once the wait is over.
+let resultHeardAt = 0;   // stateT when the result last heard an arrow it did not take, or one let go
 const resultOpen = () => stateT - resultHeardAt > RESULT_DEAF_S;
+function letGo() { if (state === 'result') resultHeardAt = stateT; }
 function resultPress() {
   if (asking) { asking = false; stateT = RESULT_DEAF_S; resultHeardAt = 0; sfx.blip(); return; }   // the run goes on where it was
   if (resultOpen()) next();   // "ARROW KEY FOR NEXT" shows, and works, from then on

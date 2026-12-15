@@ -1070,6 +1070,72 @@ test.describe('no input bleed', () => {
     expect(s.next.state, 'a press 0.9 s after the last arrow leaves it').toBe('intro');
     expect(s.next.counting).toBe(false);
   });
+
+  // Task 56.1: "SEEN BY PALAFOX moved on to the level 2 intro in about 2 s with Up still held", and "the first quick
+  // press 2 s after release was ignored". The real keyboard on the real clock: level 1 played holding a real arrow
+  // toward the goal until it ends; null when that arrow was walled in from the start (no move: "Still playing?")
+  async function holdToResult(page: Page) {
+    await toPlay(page);
+    await page.evaluate(() => (window as any).__fog.lite());   // the slab project: frames short enough for the real clock
+    const key: string = await page.evaluate(() => {
+      const r = (window as any).__fog.run();
+      const [gx, gy] = [r.L.goal[0] - r.x, r.L.goal[1] - r.y];
+      return Math.abs(gx) > Math.abs(gy) ? (gx > 0 ? 'ArrowRight' : 'ArrowLeft') : (gy > 0 ? 'ArrowUp' : 'ArrowDown');
+    });
+    await page.keyboard.down(key);
+    const s = await page.evaluate(() => {
+      const f = (window as any).__fog;
+      for (let guard = 0; guard < 2000 && f.state().state === 'play'; guard++) f.tick(15);
+      f.manual(false);
+      return f.state();
+    });
+    expect(s.state).toBe('result');
+    return s.asking ? null : key;
+  }
+  const quickPress = async (page: Page, key: string) => { await page.keyboard.down(key); await page.waitForTimeout(40); await page.keyboard.up(key); };
+
+  test('real keys: an arrow held across the end, repeating, never leaves the result; a new press does, and the next intro takes the first quick press', async ({ page }) => {
+    const key = await holdToResult(page);
+    test.skip(!key, 'the held arrow was walled in from the start: no move, "Still playing?"');
+    // the keyboard repeats the held arrow through 2.5 s of the result: repeats flagged as such, and repeats some
+    // keyboards and remote desktops send without the flag
+    for (let n = 0; (await st(page)).stateT < 2.5 && n < 600; n++) {
+      if (n % 2) await page.keyboard.down(key!);
+      else await page.evaluate(k => window.dispatchEvent(new KeyboardEvent('keydown', { code: k, key: k })), key!);
+      await page.waitForTimeout(33);
+    }
+    const held = await st(page);
+    await page.keyboard.up(key!);
+    const letGo = (await st(page)).stateT;
+    await page.waitForFunction(t => (window as any).__fog.state().stateT > t + 0.9, letGo);
+    const read = await st(page);
+    await quickPress(page, 'ArrowUp');
+    await waitState(page, 'intro', 5000);
+    const intro = await st(page);
+    await page.waitForFunction(() => (window as any).__fog.state().stateT > 2);   // 2 s after the arrow was let go
+    const waiting = await st(page);
+    await quickPress(page, 'ArrowUp');
+    await page.waitForFunction(() => (window as any).__fog.state().counting, null, { timeout: 5000 });
+    expect([held.state, held.level], 'a held, repeating arrow never leaves the result').toEqual(['result', 0]);
+    expect(held.stateT).toBeGreaterThanOrEqual(2.5);
+    expect(read.state, 'letting go is not a press').toBe('result');
+    expect([intro.level, intro.counting], 'a new press leaves it; the intro waits for its own').toEqual([1, false]);
+    expect([waiting.state, waiting.counting], 'the intro never starts by itself').toEqual(['intro', false]);
+    expect((await st(page)).state, 'its first quick press starts the countdown').toBe('intro');
+  });
+
+  test('real keys: a new arrow pressed while another is still held leaves the result once its 0.8 s are over', async ({ page }) => {
+    const key = await holdToResult(page);
+    test.skip(!key, 'the held arrow was walled in from the start: no move, "Still playing?"');
+    await page.waitForFunction(() => (window as any).__fog.state().stateT > 1.5);
+    const other = key === 'ArrowUp' ? 'ArrowDown' : 'ArrowUp';
+    await quickPress(page, other);
+    await waitState(page, 'intro', 5000);
+    const s = await st(page);
+    await page.keyboard.up(key!);
+    expect([s.level, s.counting], 'the next intro, waiting for its own press').toEqual([1, false]);
+    expect(s.stale.length, 'the arrow still held does not steer there').toBe(1);
+  });
 });
 
 // the intro card is skippable: the first press starts the level, and an arrow tap moves the light even once released
