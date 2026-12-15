@@ -109,8 +109,8 @@ function rateFrom(L: LevelData, walk: Walk, seed: number, play: (start: Vec) => 
   if (!starts.length) return null;
   return starts.filter(s => play(s).outcome?.kind === 'reached').length / starts.length;
 }
-function playBy(L: LevelData, walk: Walk, steer: (run: Run) => Vec, start: Vec): Run {
-  const run = new Run({ ...L, start }, walk);
+function playBy(L: LevelData, walk: Walk, steer: (run: Run) => Vec, start: Vec, rewinds = 0): Run {
+  const run = new Run({ ...L, start }, walk, rewinds);
   while (!run.outcome) { const [dx, dy] = steer(run); run.step(dx, dy); }
   return run;
 }
@@ -118,8 +118,9 @@ function playBy(L: LevelData, walk: Walk, steer: (run: Run) => Vec, start: Vec):
 // Task 50: a fan who only follows level 1's gold ghost (route.ts ghostAt): every DECIDE frames, of the 8 arrows the
 // one nearest the way to the ghost where it was GHOST_REACT_S ago (a person's reaction), held until the next decision;
 // no arrow within WAIT_NEAR of it (they stand on it, as they do while it shows WAIT). Without the rewind (Task 50.2)
-// at least GHOST_RATE_MIN of the jittered starts must get out of every level in level 1's pool.
-export const GHOST_REACT_S = 0.3, GHOST_RATE_MIN = 0.8;
+// at least GHOST_RATE_MIN of the jittered starts must get out of every level in level 1's pool, with it (level 1's
+// one rewind: the follower plays on from 3 s before its first catch, the ghost with it) GHOST_REWIND_MIN.
+export const GHOST_REACT_S = 0.3, GHOST_RATE_MIN = 0.8, GHOST_REWIND_MIN = 0.95;
 export function ghostSteer(route: Route): (run: Run) => Vec {
   let h: Vec = [0, 0];
   return run => {
@@ -130,8 +131,8 @@ export function ghostSteer(route: Route): (run: Run) => Vec {
 function towardGhost(ghost: Vec, x: number, y: number): Vec {
   return Math.hypot(ghost[0] - x, ghost[1] - y) <= WAIT_NEAR ? [0, 0] : nearestArrow(ghost, x, y);
 }
-export function ghostRate(L: LevelData, walk: Walk, route: Route, seed = ARROW_SEED): number | null {
-  return rateFrom(L, walk, seed, s => playBy(L, walk, ghostSteer(route), s));
+export function ghostRate(L: LevelData, walk: Walk, route: Route, rewinds = 0, seed = ARROW_SEED): number | null {
+  return rateFrom(L, walk, seed, s => playBy(L, walk, ghostSteer(route), s, rewinds));
 }
 
 function decide(kind: BotKind, run: Run, f: number, h: Vec, rand: () => number): Vec {

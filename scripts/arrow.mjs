@@ -5,12 +5,14 @@
 // pipeline/publish.py writes into the index as arrow_rate; level 1's pool shown is the one those rates give
 // (daily.ts firstPool), so it is what the booth draws from after `python3 publish.py --index`.
 // Task 50: on level 1's pool, also the ghost follower (scripts/bots.ts ghostRate), a fan who follows the gold ghost with
-// a 0.3 s reaction, from the same starts, without the rewind; every pool level needs GHOST_RATE_MIN.
+// a 0.3 s reaction, from the same starts, without the rewind; every pool level needs GHOST_RATE_MIN. Task 50.2: and
+// with level 1's one rewind, which every pool level needs GHOST_REWIND_MIN of.
 // usage: node scripts/arrow.mjs [web/public/data]   (Node 22.18+, which strips the engine files' types)
 import fs from 'node:fs';
 import path from 'node:path';
 import { readData, shippedIds } from './checks.ts';
-import { arrowRate, ghostRate, ARROW_STARTS, ARROW_RATE_MIN, GHOST_RATE_MIN } from './bots.ts';
+import { arrowRate, ghostRate, ARROW_STARTS, ARROW_RATE_MIN, GHOST_RATE_MIN, GHOST_REWIND_MIN } from './bots.ts';
+import { rewindsFor } from '../web/src/record.ts';
 import { replayRoute } from '../web/src/route.ts';
 import { firstPool } from '../web/src/daily.ts';
 
@@ -31,16 +33,19 @@ fs.mkdirSync(path.dirname(RATES_FILE), { recursive: true });
 fs.writeFileSync(RATES_FILE, JSON.stringify(rates, null, 1) + '\n');
 
 const pool = new Set(firstPool(index.levels.map(l => ({ ...l, arrow_rate: rates[l.id] }))).map(l => l.id));
-let lowest = 1, lowestGhost = 1;
+let lowest = 1, lowestGhost = 1, lowestRewound = 1;
 console.log(`the arrow follower from ${ARROW_STARTS} jittered starts; * level 1's pool, which needs ${ARROW_RATE_MIN * 100}%`);
-console.log(`  then on the pool the ghost follower without the rewind, which needs ${GHOST_RATE_MIN * 100}%`);
+console.log(`  then on the pool the ghost follower without the rewind, which needs ${GHOST_RATE_MIN * 100}%,`);
+console.log(`  and with level 1's rewind, which needs ${GHOST_REWIND_MIN * 100}%`);
 for (const [id, rate] of Object.entries(rates)) {
   let ghost = '';
   if (pool.has(id)) {
-    const L = levels.get(id), g = ghostRate(L, walk, replayRoute(L, walk)) ?? 0;
+    const L = levels.get(id), route = replayRoute(L, walk);
+    const g = ghostRate(L, walk, route) ?? 0, gr = ghostRate(L, walk, route, rewindsFor(0)) ?? 0;
     lowest = Math.min(lowest, rate ?? 0);
     lowestGhost = Math.min(lowestGhost, g);
-    ghost = `  ghost ${percent(g)}`;
+    lowestRewound = Math.min(lowestRewound, gr);
+    ghost = `  ghost ${percent(g)}  with the rewind ${percent(gr)}`;
   }
   const shown = rate === null ? 'no route' : percent(rate);
   console.log(`${pool.has(id) ? '*' : ' '} ${id.padEnd(40)} ${shown}${ghost}`);
@@ -48,6 +53,8 @@ for (const [id, rate] of Object.entries(rates)) {
 console.log(`level 1's pool: ${pool.size} levels, lowest ${Math.round(lowest * 100)}%`);
 const ghostOk = lowestGhost >= GHOST_RATE_MIN ? 'ok' : `UNDER ${GHOST_RATE_MIN * 100}%`;
 console.log(`the ghost follower on level 1's pool, without the rewind: lowest ${Math.round(lowestGhost * 100)}% (${ghostOk})`);
+const rewoundOk = lowestRewound >= GHOST_REWIND_MIN ? 'ok' : `UNDER ${GHOST_REWIND_MIN * 100}%`;
+console.log(`the ghost follower on level 1's pool, with the rewind: lowest ${Math.round(lowestRewound * 100)}% (${rewoundOk})`);
 console.log(`wrote ${RATES_FILE}`);
 
 function percent(rate) {

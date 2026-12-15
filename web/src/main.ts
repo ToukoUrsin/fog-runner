@@ -1,4 +1,4 @@
-import { LevelData, Run, Walk, FPS, RC, MAPN, GOALR, downhill, wayPath, danger, alertLevel, closingSights, Closing } from './engine';
+import { LevelData, Run, Walk, FPS, RC, MAPN, GOALR, REWIND_S, downhill, wayPath, danger, alertLevel, closingSights, Closing } from './engine';
 import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, RUNNER_Z, RUNNER_HALO, drawMap, drawWorld, drawBump, drawClose, drawWait, drawGhost, drawGhostWait, ghostWaitBox, drawPing, drawSlabOverlay, drawGoalArrow, arrowFootprint, arrowBox, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN, drawDotsOver, raisedDots, drawSightMark } from './render';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, miniScale, tagMin, resultScale, HUD_SMALLEST, MINI_SIZE } from './hud';
 import { Placed, Tag, placeTags } from './labels';
@@ -10,7 +10,7 @@ import { Dir, PadInput, readPads } from './pad';
 import { Press, PressQueue, SeenPress, Chords, pressedOn, padPresses } from './presses';
 import { touchDirs, touchEnd, stickKnob, keepClear } from './touch';
 import { LEVELS_PER_RUN, pickLevels as pickDaily, today, DailyEntry } from './daily';
-import { Recorder } from './record';
+import { Recorder, rewindsFor } from './record';
 import { Bump, nextBump } from './bump';
 import { Route, replayRoute, guide, Guide, routeNext, TRAIL_S, ghostAt, ghostWaits, ghostNearGoal } from './route';
 import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, mergeSigned, rankOf } from './scores';
@@ -79,6 +79,7 @@ let shownRoute: { route: Route; label: string } | null = null;
 let playRoute: Route | null = null;
 let bump: Bump | null = null;   // the last time a wall stopped the light (see bump.ts)
 let closeAt = -1;   // the level time the last near miss was counted (engine.ts), -1 if none: "CLOSE!" shows from then
+let rewoundAt = -1;   // Task 50.2: stateT when level 1's rewind took the run back, -1 if it has not
 let resultView: ResultView | null = null;   // the result panel, laid out once when the level ends
 let asking = false;   // "Still playing?": the level ended with no move input after its first second, or an intro waited WALK_OFF_S
 let askedAt = 0;      // the stateT "Still playing?" opened at
@@ -250,7 +251,7 @@ async function newSession(ids = pickLevels(), inputs: string[] = []) {
 // the run so far, kept for a reload in this tab: the levels and each finished level's input (resume.ts)
 function keepSession() { if (session) keepRun(sessionStorage, { day: today(), ids: session.ids, inputs: session.inputs }); }
 function startLevel() {
-  run = new Run(session!.levels[session!.i], walk);
+  run = new Run(session!.levels[session!.i], walk, rewindsFor(session!.i));
   playRoute = replayRoute(run.L, walk);
   recorder = new Recorder();
   touched = false;
@@ -259,6 +260,7 @@ function startLevel() {
   shownRoute = null;
   bump = null;
   closeAt = -1;
+  rewoundAt = -1;
   countFrom = session!.i === 0 ? 0 : null;
   stale.clear();
   if (session!.i > 0) for (const k of ALL_DIRS) if (rawHeld(k)) stale.add(k);
@@ -650,7 +652,7 @@ function update(dt: number) {
   watchIntroIdle(dt);
   if (state === 'intro' && countFrom !== null && stateT - countFrom > INTRO_S) go('play');
   if (state === 'play' && run) {
-    acc += dt;
+    acc = rewindHeld() ? 0 : acc + dt;
     while (acc >= 1 / FPS && !run.outcome) {
       acc -= 1 / FPS;
       const [dx, dy] = botDrive ? botDrive(run) : [(steer('r') ? 1 : 0) - (steer('l') ? 1 : 0), (steer('u') ? 1 : 0) - (steer('d') ? 1 : 0)];
@@ -663,6 +665,7 @@ function update(dt: number) {
       if (run.nearMisses.length > near) { closeAt = run.t; sfx.close(); }
       const b = nextBump(bump, run.blocked, run.t, run.x, run.y, dx, dy);
       if (b) { bump = b; sfx.bump(); }
+      if (run.rewound && rewoundAt < 0) noteRewind();
     }
     sfx.danger(warningsOn(run.t, moved) ? nearestMargin(run) : Infinity, dt);
     sfx.tick(!run.outcome && shownWarning(run).alert === 2, dt);
@@ -689,6 +692,15 @@ function update(dt: number) {
   if (state === 'play') cam = blendCam(cam, playCam(run!, viewSpan(FOLLOW_SPAN)), 1 - Math.pow(0.02, dt));
   if (state === 'play' && slab) easeSlabCam(run!, dt);
 }
+// Task 50.2: level 1's first catch (engine.ts rewind) holds the game REWIND_HOLD_S on the run as it was REWIND_S s
+// before, under the rewind's note, then play goes on from there
+const REWIND_HOLD_S = 1.2;
+function noteRewind() {
+  rewoundAt = stateT; acc = 0; closeAt = -1; bump = null;
+  sfx.caught();
+}
+const rewindHeld = () => rewoundAt >= 0 && stateT - rewoundAt < REWIND_HOLD_S;
+const rewindNote = () => (state === 'play' && rewindHeld() ? `SEEN — TRY FROM ${REWIND_S} S AGO` : '');
 // Task 39.3: an intro card never drops a run. One waiting for its press asks "Still playing?" after WALK_OFF_S with no
 // press, held arrow or finger, as a level played with no move input does; only no answer in STILL_S frees the booth.
 // Play has its own clock, the countdown ends in play, and the result moves on by itself (RESULT_WAIT_S).
@@ -1090,6 +1102,16 @@ function drawPlay() {
   if (hudMini) hudAt(0, H, () => minimap(g, r, t, r.x, r.y, MINI.x, MINI.y, MINI.size, hudLegend, miniWay(r)), 0, miniK);
   drawDotsOver(g, hud);
   if (finger) drawStick(stickView(finger));
+  drawRewindNote();
+}
+// over the top third, clear of the runner the camera keeps in the middle
+function drawRewindNote() {
+  const s = rewindNote();
+  if (!s) return;
+  hudAt(W / 2, 0, () => {
+    panel(g, W / 2 - 520, 230, 1040, 130, 0.9);
+    text(g, s, W / 2, 318, 64, COL.enemy, 800, 'center');
+  });
 }
 const runnerOnScreen = (r: Run): [number, number] => (slab ? onSlab(r.x, r.y, PUCK_H) : toScreen(cam, r.x, r.y));
 // Task 42.1: what the gold arrow shows now: where the route is a second on, or WAIT (route.ts guide); null for a
@@ -1514,6 +1536,8 @@ if (TEST) {
     goalWay: () => (run ? goalWay(run) : null),
     // Task 42.1: the guide shows WAIT on the light now (the route waits there)
     guideWait: () => !!(run && guideNow(run)?.wait),
+    // Task 50.2: the rewind's note as drawn in play ('' when none shows), and the catch the rewind took back
+    rewind: () => ({ note: rewindNote(), rewound: run?.rewound ?? null }),
     // Task 50.1: level 1's gold ghost as last drawn in play (screen point, WAIT shown) and whether it is within
     // GHOST_GOAL of the goal (the goal marker may show); null on the other levels
     ghost: () => (state === 'play' && run && shownGhost ? { ...shownGhost, nearGoal: ghostNearGoal(playRoute!, run.L.goal, run.frame) } : null),

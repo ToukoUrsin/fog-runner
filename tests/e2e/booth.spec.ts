@@ -261,6 +261,57 @@ test.describe('the route that existed', () => {
   });
 });
 
+// Task 50.2: level 1's first catch is taken back 3 s under "SEEN — TRY FROM 3 S AGO", held 1.2 s; the second ends it
+test.describe('the rewind on level 1', () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+
+  test('the first catch rewinds 3 s under its note, the second catch ends the level', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    const first: string = await page.evaluate(() => (window as any).__fog.levels()[0]);
+    await page.evaluate(x => (window as any).__fog.playFirst(x), first);
+    await waitState(page, 'intro');
+    // on the film clock at 30 fps (one engine frame a tick), the arrows toward the nearest live enemy held each frame
+    const r = await page.evaluate(() => {
+      const f = (window as any).__fog;
+      const toEnemy = () => {
+        const run = f.run();
+        const seen = run.enemies.filter((e: any) => e.tr.isAlive(run.t)).map((e: any) => e.tr.at(run.t)).filter((p: number[]) => !Number.isNaN(p[0]));
+        if (!seen.length) return;
+        const [ex, ey] = seen.reduce((a: number[], b: number[]) => Math.hypot(b[0] - run.x, b[1] - run.y) < Math.hypot(a[0] - run.x, a[1] - run.y) ? b : a);
+        const want: Record<string, boolean> = { ArrowRight: ex > run.x + 40, ArrowLeft: ex < run.x - 40, ArrowUp: ey > run.y + 40, ArrowDown: ey < run.y - 40 };
+        for (const [code, on] of Object.entries(want)) if (on) f.press(code); else f.release(code);
+      };
+      const all = () => ['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown'].forEach(k => f.release(k));
+      f.manual(true);
+      f.tick(60);
+      f.padA();
+      while (f.state().state === 'play' && !f.rewind().rewound) { toEnemy(); f.tick(1, 30); }
+      all();
+      const rewound = f.rewind().rewound, at = { note: f.rewind().note, t: f.run().t, state: f.state().state };
+      f.tick(30, 30);
+      const held = { note: f.rewind().note, t: f.run().t };
+      f.tick(10, 30);
+      const after = { note: f.rewind().note, t: f.run().t, state: f.state().state };
+      while (f.state().state === 'play') { toEnemy(); f.tick(1, 30); }
+      all();
+      return { rewound, at, held, after, end: f.state() };
+    });
+    expect(r.rewound, 'level 1 was seen once and rewound').not.toBeNull();
+    expect(r.at).toMatchObject({ note: 'SEEN \u2014 TRY FROM 3 S AGO', state: 'play' });
+    expect(r.at.t).toBeCloseTo(Math.max(0, r.rewound.t - 3), 5);
+    expect(r.held, 'the game holds while the note shows').toEqual({ note: 'SEEN \u2014 TRY FROM 3 S AGO', t: r.at.t });
+    expect(r.after.note, 'the note is gone after 1.2 s').toBe('');
+    expect(r.after.state).toBe('play');
+    expect(r.after.t, 'play goes on from 3 s before the catch').toBeGreaterThan(r.at.t);
+    expect(r.end.state).toBe('result');
+    expect(r.end.outcome.kind, 'a second catch ends the level').toBe('caught');
+    expect(errors).toEqual([]);
+  });
+});
+
 // the result screen on the booth's smaller screens: the panel's words wrap (no ellipsis), the panel stays off the
 // gold path, the canvas fits the window, and the prompt for the next level works within 1 s
 async function playToResult(page: Page) {

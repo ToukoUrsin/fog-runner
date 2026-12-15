@@ -9,7 +9,8 @@ import path from 'node:path';
 import { Walk, LevelData, SPEED, FPS } from '../web/src/engine';
 import { Route, replayRoute, routeAhead, guideTarget, guide, routeAt, routeNext, ghostAt, ghostWaits, ghostNearGoal, GUIDE_AHEAD_S, GUIDE_GOAL, GUIDE_FAR, WAIT_NEAR, TRAIL_S, GHOST_LEAD_S, GHOST_GOAL } from '../web/src/route';
 import { firstPool, DailyEntry } from '../web/src/daily';
-import { arrowRate, ghostRate, ARROW_RATE_MIN, GHOST_RATE_MIN } from '../scripts/bots';
+import { arrowRate, ghostRate, ARROW_RATE_MIN, GHOST_RATE_MIN, GHOST_REWIND_MIN } from '../scripts/bots';
+import { rewindsFor } from '../web/src/record';
 
 // a hand-made route: east along y = 0 in steps of 10, then north along x = 1000, then a wait at its end
 const STEP = 10;
@@ -158,6 +159,10 @@ describe("the arrow and ghost followers get out of level 1's pool", () => {
     it(`${id}: the ghost follower gets out from at least ${GHOST_RATE_MIN * 100}% of jittered starts, without the rewind`, () => {
       const L: LevelData = JSON.parse(fs.readFileSync(path.join(DATA, 'levels', id + '.json'), 'utf8'));
       expect(ghostRate(L, walk!, replayRoute(L, walk!)!)).toBeGreaterThanOrEqual(GHOST_RATE_MIN);
+    }, 300_000);
+    it(`${id}: the ghost follower gets out from at least ${GHOST_REWIND_MIN * 100}% of jittered starts with level 1's rewind`, () => {
+      const L: LevelData = JSON.parse(fs.readFileSync(path.join(DATA, 'levels', id + '.json'), 'utf8'));
+      expect(ghostRate(L, walk!, replayRoute(L, walk!)!, rewindsFor(0))).toBeGreaterThanOrEqual(GHOST_REWIND_MIN);
     }, 300_000);
   }
 });
