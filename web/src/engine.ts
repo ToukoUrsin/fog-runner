@@ -14,12 +14,14 @@ export const WC = 100;         // walk-mask cell
 export const NWC = 150;
 export const LOOK = 8;         // steps of open floor compared on each side when a wall turns the light
 export const AROUND = 35;      // steps looked across, on each side, for a way past an obstacle (4 walk cells)
+export const REACHED_POINTS = 1000;   // a level made, at the last moment (each second to spare adds 20)
 export const PROGRESS_POINTS = 600;   // the whole way along the level's route from the start to the goal
-export const ROUTE_NEAR = 600;        // progress counts only within this far of the route (routeMarks)
+export const ROUTE_NEAR = 600;        // progress counts only within this far of the route, this far on (routeMarks)
 export const NEAR = 60;               // a near miss: within this far outside an enemy player's sight edge
 export const NEAR_HOLD = 15;          // engine frames (0.5 s) the light must then stay unseen for it to count
 export const NEAR_POINTS = 25;        // per near miss
 export const NEAR_MAX = 5;            // near misses counted per level
+export const NEAR_GAIN = 200;         // units along the route gained since the last near miss for the next to count
 
 export interface Sample { t: number; x: number; y: number }
 export interface PlayerData { name: string; team: 'ally' | 'enemy'; fan: boolean; samples: [number, number, number][]; alive: [number, boolean][] }
@@ -495,8 +497,8 @@ export function alertLevel(threats: Threat[]): Alert {
 export type Outcome = { kind: 'reached'; t: number } | { kind: 'caught'; t: number; by: string; x: number; y: number } | { kind: 'time'; t: number };
 export type Catch = Extract<Outcome, { kind: 'caught' }>;
 // one enemy player passed close: t is the time of the pass, k the enemy's index in Run.enemies, gap the units outside
-// its sight edge then (the result screen's closest call, lesson.ts)
-export type NearMiss = { k: number; name: string; t: number; frame: number; gap: number };
+// its sight edge then (the result screen's closest call, lesson.ts), along the units of the route gained by then
+export type NearMiss = { k: number; name: string; t: number; frame: number; gap: number; along: number };
 // Task 50.2: a run given a rewind (record.ts rewindsFor: level 1's, once a session) is not ended by its first catch.
 // Task 51.1: it goes back to a real second chance, not 3 s before the catch (often a catch already certain, and a fan
 // who follows the gold ghost walked into it again): to the latest frame, before the catch and at least REWIND_S s before
@@ -519,6 +521,7 @@ export class Run {
   towers: TowerData[];
   path: [number, number, number][] = [];
   marks: Mark[] | null = null;   // the route progress is measured along (routeMarks), built when first asked for
+  gainedTo: [number, number] = [0, 0];   // the route gained over path[0 .. n): [n, units] (gained)
   moved = false;       // the light ever left its start
   blocked = false;     // this frame an arrow was held and the light could not move at all
   across: Vec = [0, 0]; // the step across slide() took last frame to go around an obstacle; [0, 0] after the arrows change
@@ -589,6 +592,7 @@ export class Run {
     this.x = x; this.y = y; this.across = [0, 0]; this.arrows = [0, 0]; this.blocked = false;
     const later = this.path.findIndex(([t]) => t > this.t);
     if (later > 0) this.path.length = later;
+    this.gainedTo = [0, 0];
     this.nearMisses = this.nearMisses.filter(n => n.frame + NEAR_HOLD <= f); this.nearPending = [];
   }
   // the latest frame before now and REWIND_S s before the route arrives at which the route stays clear (clearFrom), else 0
@@ -602,15 +606,23 @@ export class Run {
     for (let k = 0; k <= REWIND_FRAMES; k++) if (this.seenBy(x, y, (f + k) / FPS, REWIND_GAP)) return false;
     return true;
   }
-  // the first pass of each live enemy player within NEAR outside its sight edge (this frame is unseen)
+  // the first pass of each live enemy player within NEAR outside its sight edge (this frame is unseen), made while
+  // progressing: the light has gained NEAR_GAIN along the route since the last pass noted (or the start), so standing
+  // or wandering beside a sight pays nothing (Task 56.4)
   noteNearMisses() {
     if (this.frame <= this.quietUntil) return;
     this.enemies.forEach((e, k) => {
       if (this.nearMisses.some(n => n.k === k) || this.nearPending.some(n => n.k === k) || !e.tr.isAlive(this.t)) return;
       const [ex, ey] = e.tr.at(this.t);
       const d = Math.hypot(this.x - ex, this.y - ey);
-      if (d >= RC && d < RC + NEAR) this.nearPending.push({ k, name: e.name, t: this.t, frame: this.frame, gap: d - RC });
+      if (d < RC || d >= RC + NEAR) return;
+      const along = this.gained();
+      if (along < this.lastNearAlong() + NEAR_GAIN) return;
+      this.nearPending.push({ k, name: e.name, t: this.t, frame: this.frame, gap: d - RC, along });
     });
+  }
+  lastNearAlong(): number {
+    return Math.max(0, ...this.nearMisses.map(n => n.along), ...this.nearPending.map(n => n.along));
   }
   // a pass counts once the light has stayed unseen NEAR_HOLD frames since, or the level ended unseen; at most NEAR_MAX
   countNearMisses(endedUnseen: boolean) {
@@ -618,23 +630,31 @@ export class Run {
     this.nearPending = this.nearPending.filter(n => !due.includes(n));
     for (const n of due) if (this.nearMisses.length < NEAR_MAX) this.nearMisses.push(n);
   }
-  // progress 0..1 toward the goal along the level's route: the most of it the light ever gained, at any point of its
-  // path or where it is now; standing still adds nothing
-  progress() {
+  // the units of the level's route the light has gained: its path walked in order, then where it is now (gainAt);
+  // standing still or wandering off the way on adds nothing
+  gained(): number {
     const marks = this.marks ??= routeMarks(this.L, this.walk);
-    const left = this.path.reduce((m, [, x, y]) => Math.min(m, leftAlong(marks, x, y)), leftAlong(marks, this.x, this.y));
-    return Math.max(0, Math.min(1, 1 - left / marks[0][2]));
+    let [n, best] = this.gainedTo;
+    for (; n < this.path.length; n++) best = gainAt(marks, this.path[n][1], this.path[n][2], best);
+    this.gainedTo = [n, best];
+    return gainAt(marks, this.x, this.y, best);
+  }
+  // progress 0..1 toward the goal along the level's route
+  progress() {
+    const length = routeLength(this.marks ??= routeMarks(this.L, this.walk));
+    return length > 0 ? Math.min(1, this.gained() / length) : 0;
   }
   // a light that never left its start scores nothing; caught or out of time pays for the most of the route it gained,
   // the same either way, so hiding until the time runs out never beats trying (Task 41.2); each counted near miss adds
-  // NEAR_POINTS on top (a caught run keeps those counted before it was seen)
+  // NEAR_POINTS on top (a caught run keeps those counted before it was seen). Task 56.4: short of the goal, at most
+  // PROGRESS_POINTS + NEAR_MAX * NEAR_POINTS, under REACHED_POINTS, so a level made always outscores one not made.
   score(): number {
     const o = this.outcome;
     if (!o || !this.moved) return 0;
     return this.outcomePoints(o) + NEAR_POINTS * this.nearMisses.length;
   }
   outcomePoints(o: Outcome): number {
-    if (o.kind === 'reached') return 1000 + Math.round((this.L.dur - o.t) * 20);
+    if (o.kind === 'reached') return REACHED_POINTS + Math.round((this.L.dur - o.t) * 20);
     return Math.round(PROGRESS_POINTS * this.progress());
   }
   // a copy that plays on from here on its own (the tracks, walk and field are shared, they never change)
@@ -664,35 +684,36 @@ export function replayRoute(L: LevelData, walk: Walk): Route | null {
   return r.outcome?.kind === 'reached' ? { pts, arrival: r.outcome.t } : null;
 }
 
-// Task 41.2: how far the light still has to go, measured along the route: the route's marks are its point at every
-// oracle move and its end (the straight line from the start to the goal, marked as often, on a level with no route
-// that replays). From a point, the straight way to a mark within ROUTE_NEAR of it plus the route's length on from that
-// mark, the least over those marks; Infinity (nothing gained) farther from the route than that. The first mark is the
-// start, with the route's whole length.
-type Mark = [number, number, number];   // x, y, the route's length on from there to its end
+// Task 41.2: how far the light has got, measured along the route: the route's marks are its point at every oracle
+// move and its end (the straight line from the start to the goal, marked as often, on a level with no route that
+// replays). Task 56.4: the route is gained in order, never by wandering near a stretch of it far ahead (a route that
+// turns back past its start paid a light drifting about there): a point claims the route's length up to a mark, less
+// the straight way to that mark, for marks within ROUTE_NEAR of it and at most ROUTE_NEAR on from the best so far.
+type Mark = [number, number, number];   // x, y, the route's length from its start to there
 const MARK_STEP = SPEED * ORACLE_STEP / FPS;
 function routeMarks(L: LevelData, walk: Walk): Mark[] {
   const route = replayRoute(L, walk)?.pts.filter((_, f, all) => f % ORACLE_STEP === 0 || f === all.length - 1);
   const pts = route ?? straightMarks(L.start, L.goal);
-  const marks: Mark[] = [];
-  let left = 0;
-  for (let i = pts.length - 1; i >= 0; i--) {
-    if (i < pts.length - 1) left += Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
-    marks.push([pts[i][0], pts[i][1], left]);
-  }
-  return marks.reverse();
+  let along = 0;
+  return pts.map(([x, y], i): Mark => {
+    if (i > 0) along += Math.hypot(x - pts[i - 1][0], y - pts[i - 1][1]);
+    return [x, y, along];
+  });
 }
+const routeLength = (marks: Mark[]) => marks[marks.length - 1][2];
 function straightMarks([sx, sy]: Vec, [gx, gy]: Vec): Vec[] {
   const n = Math.max(1, Math.ceil(Math.hypot(gx - sx, gy - sy) / MARK_STEP));
   return Array.from({ length: n + 1 }, (_, k): Vec => [sx + (gx - sx) * k / n, sy + (gy - sy) * k / n]);
 }
-function leftAlong(marks: Mark[], x: number, y: number): number {
-  let least = Infinity;
-  for (const [mx, my, left] of marks) {
+function gainAt(marks: Mark[], x: number, y: number, best: number): number {
+  const reach = best + ROUTE_NEAR;
+  let gain = best;
+  for (const [mx, my, along] of marks) {
+    if (along > reach) break;
     const d = Math.hypot(x - mx, y - my);
-    if (d <= ROUTE_NEAR) least = Math.min(least, d + left);
+    if (d <= ROUTE_NEAR) gain = Math.max(gain, along - d);
   }
-  return least;
+  return gain;
 }
 
 // The hold player (pipeline/lib.py hold() is the twin): one of the 8 arrows held for t seconds, then another of the 8
