@@ -3,7 +3,7 @@
 // the level, the goal or the verdict, and the real game's clock. Readable from five metres, like the board.
 import { MAPN } from './engine';
 import { LiveRun } from './live';
-import { W, COL, FONT, text, drawMapSquare, drawPing, setMap, setWalls, type Box } from './render';
+import { W, COL, FONT, text, drawMapSquare, drawPing, setMap, setWalls, ringRadius, type Box } from './render';
 import { PING_UNITS, PING_WORD, pingPulse, type HeldPing } from './pings';
 
 export const LIVE_MAP = { x: 1030, y: 180, size: 850 };   // the map's square (1920x1080 canvas units)
@@ -70,6 +70,9 @@ export function fromLiveMap(sx: number, sy: number): [number, number] | null {
   return fx >= 0 && fx <= 1 && fy >= 0 && fy <= 1 ? [Math.round(fx * MAPN), Math.round((1 - fy) * MAPN)] : null;
 }
 const scale = (d: number) => d / MAPN * LIVE_MAP.size;
+// the goal ring on the square: a LIVE_GOAL_LINE wide stroke whose outer edge is the goal radius (Task 50.3)
+export const LIVE_GOAL_LINE = 4;
+export const liveGoalRadius = (goalR: number) => ringRadius(scale(goalR), LIVE_GOAL_LINE);
 
 function drawSights(g: CanvasRenderingContext2D, r: LiveRun) {
   g.fillStyle = SIGHT_FILL; g.strokeStyle = SIGHT_EDGE; g.lineWidth = 2;
@@ -93,8 +96,8 @@ function drawMarked(g: CanvasRenderingContext2D, tails: [number, number][][]) {
 }
 function drawGoal(g: CanvasRenderingContext2D, r: LiveRun) {
   const [gx, gy] = at(r.goal[0], r.goal[1]);
-  g.strokeStyle = COL.goal; g.lineWidth = 4;
-  g.beginPath(); g.arc(gx, gy, Math.max(12, scale(r.goalR)), 0, Math.PI * 2); g.stroke();
+  g.strokeStyle = COL.goal; g.lineWidth = LIVE_GOAL_LINE;
+  g.beginPath(); g.arc(gx, gy, liveGoalRadius(r.goalR), 0, Math.PI * 2); g.stroke();
 }
 function drawTrail(g: CanvasRenderingContext2D, trail: [number, number][]) {
   if (trail.length < 2) return;

@@ -6,7 +6,7 @@
 // low play camera.
 import { ShapeUtils, Vector2 } from 'three';
 import { smoothContours, Loop, Pt } from './walls';
-import { Run, Track, RC, RT, WC } from './engine';
+import { Run, Track, RC, RT, WC, GOALR } from './engine';
 import { W, H } from './render';
 
 export const WALL_H = 220;          // stone height, map units
@@ -16,6 +16,13 @@ const BEVEL_STEPS = 3;              // rings in the rounded edge, the top's own 
 export const DOME_SEGMENTS = 64;    // around a sight dome
 export const SIMPLIFY = 0.04;       // walk cells: drop outline points closer than this to the line of their neighbours
 const RUN_MAX = 48;                 // outline points merged into one straight piece at most
+// the goal ring: GOAL_RING_W wide inside the engine's goal radius, at the runner's height, so seen from any tilt the
+// runner is inside the drawn ring exactly when the engine has it inside the goal (on the floor, the tilted camera's
+// parallax showed the raised runner inside the ring while it was still outside). Task 50.3: its mint light, GOAL_LIGHT_Z
+// over the goal, falls to nothing at GOAL_LIGHT_RANGE, so the table it lights stays inside the ring
+export const GOAL_RING_W = 45;
+export const GOAL_LIGHT_Z = 120, GOAL_LIGHT_RANGE = GOALR;
+export function slabGoalRing(): [number, number] { return [GOALR - GOAL_RING_W, GOALR]; }
 
 export interface Geo { position: Float32Array; normal: Float32Array; uv: Float32Array; index: Uint32Array }
 type V3 = [number, number, number];

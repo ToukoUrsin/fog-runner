@@ -13,11 +13,13 @@ import {
   CircleGeometry, RingGeometry, PlaneGeometry, Matrix4, Color, Vector2, Vector3, AdditiveBlending, DoubleSide, Object3D,
   ACESFilmicToneMapping, PCFSoftShadowMap, WebGLRenderTarget, HalfFloatType, Material, Texture,
 } from 'three';
-import { Run, NWC, GOALR } from './engine';
+import { Run, NWC } from './engine';
 import { W, H, COL, Cam, RUNNER_Z } from './render';
 import { Pt } from './walls';
 import { Tier, slabPixelRatio } from './speed';
-import { boardGeometry, ribbon, cameraPose, sightCircles, alive, Geo, DOME_SEGMENTS, SLAB_FOV } from './slabgeo';
+import {
+  boardGeometry, ribbon, cameraPose, sightCircles, alive, slabGoalRing, Geo, DOME_SEGMENTS, SLAB_FOV, GOAL_LIGHT_Z, GOAL_LIGHT_RANGE,
+} from './slabgeo';
 
 export const PUCK_H = 70;            // map units; name tags sit on top of the puck
 export const PATH_Z = 12;            // the result paths, just above the floor (drawn over the walls)
@@ -35,11 +37,7 @@ const GRAPHITE = '#111215';
 // play span the pearl (55 radius) is about 42 px across at 1080p and the halo (HALO units across) about 100, as the
 // 2D view draws them (render.ts RUNNER_R, HALO_K)
 const LIGHT_Z = 170, LIGHT_RANGE = 900, LIGHT_I = 3e4, HALO = 260;
-const GOAL_Z = 120, GOAL_RANGE = 900, GOAL_I = 2e4;
-// the goal ring: GOAL_RING_W wide inside the engine's goal radius, at the runner's height, so seen from any tilt the
-// runner is inside the drawn ring exactly when the engine has it inside the goal (on the floor, the tilted camera's
-// parallax showed the raised runner inside the ring while it was still outside)
-export const GOAL_RING_W = 45;
+const GOAL_I = 2e4;   // the goal's mint light; its height and reach: slabgeo.ts GOAL_LIGHT_Z, GOAL_LIGHT_RANGE
 // the focus: sharp on the runner's row, softest FOCUS_PX (1080p pixels) away from it
 const FOCUS_PX = 7;
 const NOWHERE = -1e7;
@@ -109,8 +107,8 @@ export class Slab {
     this.halo.renderOrder = 3;
     this.light = new PointLight(WARM, LIGHT_I, LIGHT_RANGE, 2);
     this.goalLook = new MeshBasicMaterial({ color: MINT, transparent: true, blending: AdditiveBlending, depthWrite: false });
-    this.goal = new Mesh(new RingGeometry(GOALR - GOAL_RING_W, GOALR, 96), this.goalLook);
-    this.goalLight = new PointLight(MINT, GOAL_I, GOAL_RANGE, 2);
+    this.goal = new Mesh(new RingGeometry(...slabGoalRing(), 96), this.goalLook);
+    this.goalLight = new PointLight(MINT, GOAL_I, GOAL_LIGHT_RANGE, 2);
     this.paths = [COL.gold, '#ffffff', COL.goal].map((c, i) => {
       const p = new Mesh(new BufferGeometry(), ribbonMaterial(c, i === 2 ? GREEN_CORE_PX / GREEN_PX : PATH_CORE_PX / PATH_PX));
       p.renderOrder = 10 + i; p.visible = false; p.frustumCulled = false;
@@ -275,7 +273,7 @@ export class Slab {
     const beat = 0.5 + 0.5 * Math.sin(pulse * 4);
     this.goal.position.set(run.L.goal[0], run.L.goal[1], RUNNER_Z);
     this.goalLook.opacity = 0.6 + 0.4 * beat;
-    this.goalLight.position.set(run.L.goal[0], run.L.goal[1], GOAL_Z);
+    this.goalLight.position.set(run.L.goal[0], run.L.goal[1], GOAL_LIGHT_Z);
     this.goalLight.intensity = GOAL_I * (0.75 + 0.25 * beat);
   }
 }

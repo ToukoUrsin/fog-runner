@@ -223,10 +223,16 @@ function tail(g: CanvasRenderingContext2D, pts: [number, number][], rgb: string,
   }
 }
 
+// Task 50.3: every view draws the goal ring at the arrival radius: a `line` wide stroke whose outer edge is r (the
+// goal radius on the screen, pixels) has its centre this far out
+export function ringRadius(r: number, line: number) { return Math.max(line / 2, r - line / 2); }
 // the flat view's goal ring (s: screen pixels per map unit): a GOAL_LINE wide stroke whose outer edge is GOALR, so a
 // light inside the drawn ring is a light that has reached the goal
 export const GOAL_LINE = 4;
-export function goalRingRadius(s: number) { return Math.max(GOAL_LINE / 2, GOALR * s - GOAL_LINE / 2); }
+export function goalRingRadius(s: number) { return ringRadius(GOALR * s, GOAL_LINE); }
+// the minimap's goal ring (size: the map square's side, pixels), drawn the same way
+export const MINI_GOAL_LINE = 3;
+export function miniGoalRadius(size: number) { return ringRadius(GOALR / MAPN * size, MINI_GOAL_LINE); }
 
 // opts.runner: the fan's light (map units), drawn with "YOU"; opts.avoid: screen boxes (HUD panels, the minimap, the
 // intro card's text) that words must stay off; opts.arrow: the goal's edge arrow, when the goal is off the screen;
@@ -616,7 +622,7 @@ export function minimap(g: CanvasRenderingContext2D, run: Run, t: number, fx: nu
   const m = (x: number, y: number): [number, number] => [x0 + x / MAPN * size, y0 + (1 - y / MAPN) * size];
   if (way.length) miniWay(g, [m(fx, fy), ...way.map(([x, y]) => m(x, y))]);
   const [gx, gy] = m(run.L.goal[0], run.L.goal[1]);
-  g.strokeStyle = COL.goal; g.lineWidth = 3; g.beginPath(); g.arc(gx, gy, 9, 0, Math.PI * 2); g.stroke();
+  g.strokeStyle = COL.goal; g.lineWidth = MINI_GOAL_LINE; g.beginPath(); g.arc(gx, gy, miniGoalRadius(size), 0, Math.PI * 2); g.stroke();
   miniDomes(g, run, t, m, size / MAPN);
   for (const e of run.enemies) { if (!e.tr.isAlive(t)) continue; const [a, b] = e.tr.at(t); if (Number.isNaN(a)) continue; const [x, y] = m(a, b); g.fillStyle = COL.enemy; g.beginPath(); g.arc(x, y, 5, 0, Math.PI * 2); g.fill(); }
   for (const e of run.allies) { if (!e.tr.isAlive(t)) continue; const [a, b] = e.tr.at(t); if (Number.isNaN(a)) continue; const [x, y] = m(a, b); g.fillStyle = COL.ally; g.beginPath(); g.arc(x, y, 4, 0, Math.PI * 2); g.fill(); }

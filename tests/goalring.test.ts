@@ -1,9 +1,13 @@
 // Task 22: "once the runner looked visually inside the drawn pit ring but the level did not finish". In both views a
 // light drawn inside the goal ring is a light the engine has inside the goal (goalDist < GOALR), and the other way round.
 import { describe, it, expect } from 'vitest';
-import { GOALR } from '../web/src/engine';
-import { goalRingRadius, GOAL_LINE, RUNNER_Z, toScreen, H } from '../web/src/render';
-import { cameraPose, screenPoint, SLAB_FOV, FILM_TILT, FAIR_TILT_MIN } from '../web/src/slabgeo';
+import { GOALR, MAPN } from '../web/src/engine';
+import { goalRingRadius, miniGoalRadius, GOAL_LINE, MINI_GOAL_LINE, RUNNER_Z, toScreen, H } from '../web/src/render';
+import { liveGoalRadius, LIVE_GOAL_LINE, LIVE_MAP } from '../web/src/livemap';
+import { MINI_SIZE } from '../web/src/hud';
+import {
+  cameraPose, screenPoint, slabGoalRing, SLAB_FOV, FILM_TILT, FAIR_TILT_MIN, GOAL_LIGHT_Z, GOAL_LIGHT_RANGE,
+} from '../web/src/slabgeo';
 
 type P = [number, number];
 const GOAL: P = [7000, 7000];
@@ -57,5 +61,27 @@ describe('the slab goal ring', () => {
 
   it('on the floor, the tilted camera would show the raised runner inside the ring too early (the reported case)', () => {
     expect(check(FILM_TILT, 0).length).toBeGreaterThan(0);
+  });
+});
+
+// Task 50.3: "the drawn goal ring looks larger than the actual arrival radius". Every view's ring has its outer edge
+// at GOALR, and nothing mint reaches past it.
+describe('the goal ring in every view', () => {
+  it("the minimap's ring has its outer edge at the goal radius, at every size it is drawn", () => {
+    for (const size of [MINI_SIZE * 0.6, MINI_SIZE, MINI_SIZE * 1.5]) {
+      expect(miniGoalRadius(size) + MINI_GOAL_LINE / 2).toBeCloseTo(GOALR / MAPN * size, 9);
+    }
+  });
+
+  it("the live chase's ring has its outer edge at the goal radius", () => {
+    expect(liveGoalRadius(GOALR) + LIVE_GOAL_LINE / 2).toBeCloseTo(GOALR / MAPN * LIVE_MAP.size, 9);
+  });
+
+  it("the slab's ring ends at the goal radius, and its light lights no table outside it", () => {
+    const [inner, outer] = slabGoalRing();
+    expect(outer).toBe(GOALR);
+    expect(inner).toBeGreaterThan(0);
+    expect(inner).toBeLessThan(outer);
+    expect(Math.sqrt(Math.max(0, GOAL_LIGHT_RANGE ** 2 - GOAL_LIGHT_Z ** 2))).toBeLessThanOrEqual(GOALR);
   });
 });
