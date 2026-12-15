@@ -1,7 +1,7 @@
 // Where to go: the intro shows the runner and the goal together, then lands on the follow camera; the arrow sits on
 // the screen's edge and points at an off-screen goal; the vignette is light at level start.
 import { describe, it, expect } from 'vitest';
-import { introCam, frameBoth, frameAll, introPoints, followCam, blendCam, edgeArrow, arrowRunBox, ARROW_CLEAR, clearOfSight, boxInCircle, Arrow, Circle, vignetteStrength, warningsOn, CALM_WARN_S, FRAME_BOX, FRAME_S, EASE_S, CARD_FADE_S, cardAlpha, ARROW_BOX, FOLLOW_SPAN, introLayout, sideLayout, ontoMap, TOP_LAYOUT, IntroLayout } from '../web/src/guide';
+import { introCam, frameBoth, frameAll, introPoints, followCam, blendCam, edgeArrow, arrowRunBox, ARROW_CLEAR, clearOfSight, boxInCircle, Arrow, Circle, vignetteStrength, warningsOn, CALM_WARN_S, FRAME_BOX, FRAME_S, EASE_S, CARD_FADE_S, cardAlpha, ARROW_BOX, FOLLOW_SPAN, INTRO_MIN_SPAN, introLayout, sideLayout, ontoMap, TOP_LAYOUT, IntroLayout } from '../web/src/guide';
 import { toScreen, W, H, Box, RUNNER_HALO } from '../web/src/render';
 import { INTRO_S } from '../web/src/session';
 import { GOALR, MAPN } from '../web/src/engine';
@@ -28,8 +28,10 @@ describe('the intro camera', () => {
     expect(inside(toScreen(c, ...b), FRAME_BOX, 1e-3)).toBe(true);
   });
 
-  it('never zooms in closer than the play camera, even when the goal is next to the runner', () => {
-    expect(frameBoth(runner, [2100, 2600]).span).toBe(FOLLOW_SPAN);
+  // Task 46.1: play is closer now; the intro still frames the pair at the old play span or wider
+  it('never zooms in closer than INTRO_MIN_SPAN, even when the goal is next to the runner', () => {
+    expect(frameBoth(runner, [2100, 2600]).span).toBe(INTRO_MIN_SPAN);
+    expect(INTRO_MIN_SPAN).toBeGreaterThan(FOLLOW_SPAN);
   });
 
   it('then lands on the follow camera before the level starts, and eases there without jumps', () => {

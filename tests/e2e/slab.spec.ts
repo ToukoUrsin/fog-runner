@@ -81,7 +81,7 @@ test("the slab view draws a dome's ground circle within one cell of the engine r
     const e = r.enemies.map((x: any) => x.tr).find((tr: any) => tr.isAlive(r.t) && !Number.isNaN(tr.at(r.t)[0]));
     if (!e) return null;
     const [ex, ey] = e.at(r.t);
-    f.view(ex, ey, 7600);   // camera on the enemy, the play view's span and tilt
+    f.view(ex, ey, 7600);   // camera on the enemy at the play tilt, the old wider play span (Task 46.1 plays closer)
     // one frame with nothing on the slab canvas but this enemy's ground circle (no board, pieces, shell or other
     // domes; the 2D overlay is a separate canvas), so the only red edge is the one the player reads as "seen"
     f.ring(ex, ey);

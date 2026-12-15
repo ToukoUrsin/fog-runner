@@ -10,10 +10,10 @@ type Pt = [number, number];
 // the play camera: map units across the screen height. Task 46.1: close enough to read from 3 m, a third of the map's
 // width across the 16:9 screen (the minimap shows the rest)
 export const FOLLOW_SPAN = MAPN / 3 * H / W;
-const INTRO_MIN_SPAN = 7600;               // the intro frames no closer than this (the play span before Task 46)
+export const INTRO_MIN_SPAN = 7600;        // the intro frames no closer than this (the play span before Task 46)
 // screen area the intro frames the runner and the goal's ring in: below its text band (to y 460) and above its prompt
 // (from y 930) by the goal's name (about 50 px) either way, so the name fits above the ring or below it (Task 26.1),
-// and by the runner's halo (render.ts RUNNER_HALO, 54 px), so its light keeps off the band's faded edge (Task 35.3)
+// and by the runner's halo (render.ts RUNNER_HALO, 55 px), so its light keeps off the band's faded edge (Task 35.3)
 export const FRAME_BOX: Box = [200, 520, W - 200, 870];
 export const FRAME_S = 1.9;                // intro seconds with both in frame
 export const CARD_FADE_S = 0.3;            // the card fades out over the last of them, before the camera moves

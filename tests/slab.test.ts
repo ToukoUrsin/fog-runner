@@ -341,7 +341,7 @@ describe('the flat play camera matches the slab play camera', () => {
   }
 
   it('moves the light as far across the screen in one second in both views, at the film tilt and at 30 degrees', () => {
-    for (const span of [FOLLOW_SPAN, FOLLOW_SPAN * 0.85]) for (const tilt of [FILM_TILT, FAIR_TILT_MIN]) {
+    for (const span of [FOLLOW_SPAN, 7600]) for (const tilt of [FILM_TILT, FAIR_TILT_MIN]) {
       for (const dx of [SPEED, -SPEED]) expect(flatPx(runnerSpan(span, tilt), dx, 0)).toBeCloseTo(slabPx(span, tilt, dx, 0), 1);
     }
   });

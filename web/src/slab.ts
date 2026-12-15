@@ -31,8 +31,10 @@ const KEY = new Color(0.75, 0.85, 1.0), KEY_I = 3, KEY_DIR = new Vector3(0.45, 0
 const RIM = new Color(1.0, 0.72, 0.45), RIM_I = 1.1, RIM_DIR = new Vector3(-0.55, 0.7, 0.45).normalize();
 const WARM = new Color(1.0, 0.62, 0.22), MINT = new Color(0.25, 1.0, 0.8), SIGHT = new Color(1.0, 0.1, 0.07);
 const GRAPHITE = '#111215';
-// the runner: a pearl with a warm light that lights the table around it, and a small halo
-const LIGHT_Z = 170, LIGHT_RANGE = 900, LIGHT_I = 3e4, HALO = 520;
+// the runner: a pearl with a warm light that lights the table around it, and a small halo. Task 46.1: at the closer
+// play span the pearl (55 radius) is about 42 px across at 1080p and the halo (HALO units across) about 100, as the
+// 2D view draws them (render.ts RUNNER_R, HALO_K)
+const LIGHT_Z = 170, LIGHT_RANGE = 900, LIGHT_I = 3e4, HALO = 260;
 const GOAL_Z = 120, GOAL_RANGE = 900, GOAL_I = 2e4;
 // the goal ring: GOAL_RING_W wide inside the engine's goal radius, at the runner's height, so seen from any tilt the
 // runner is inside the drawn ring exactly when the engine has it inside the goal (on the floor, the tilted camera's
