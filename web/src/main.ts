@@ -1,5 +1,5 @@
 import { LevelData, Run, Walk, FPS, RC, MAPN, GOALR, downhill, wayPath, danger, alertLevel, closingSights, Closing } from './engine';
-import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, RUNNER_Z, RUNNER_HALO, drawMap, drawWorld, drawBump, drawClose, drawWait, drawGhost, drawGhostWord, ghostWordBox, GHOST_WAIT, GHOST_THIS_WAY, drawPing, drawSlabOverlay, drawGoalArrow, arrowFootprint, arrowBox, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN, drawDotsOver, raisedDots, drawSightMark } from './render';
+import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, RUNNER_Z, RUNNER_HALO, drawMap, drawWorld, drawBump, drawClose, drawWait, drawGhost, drawGhostWord, ghostWordBox, GHOST_WAIT, GHOST_THIS_WAY, drawPing, drawSlabOverlay, drawGoalArrow, arrowFootprint, arrowBox, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN, drawDotsOver, raisedDots, drawSightMark, markNameWidth } from './render';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, miniScale, tagMin, resultScale, HUD_SMALLEST, MINI_SIZE } from './hud';
 import { Placed, Tag, placeTags } from './labels';
 import { stackLines, stackScale, lineBox } from './card';
@@ -18,7 +18,7 @@ import { cacheForOffline } from './offline';
 import { keepRun, dropRun, keptRun, replayed } from './resume';
 import { lessonIn, countWords, reallyLine, clockAt, whoLine, taskLine, madeItLine, waitLine, callsPhrase } from './lesson';
 import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
-import { introCam, frameAll, introPoints, followCam, blendCam, FOLLOW_SPAN, edgeArrow, arrowRunBox, clearOfSight, Circle, vignetteStrength, warningsOn, introLayout, ontoMap, IntroLayout, TOP_LAYOUT, BAND_FADE, cardAlpha, sightMark, SightMark, sightTarget, widenFor } from './guide';
+import { introCam, frameAll, introPoints, followCam, blendCam, FOLLOW_SPAN, edgeArrow, arrowRunBox, clearOfSight, Circle, vignetteStrength, warningsOn, introLayout, ontoMap, IntroLayout, TOP_LAYOUT, BAND_FADE, cardAlpha, sightMark, SightMark, layMarks, markLabelAt, markBox, sightTarget, widenFor } from './guide';
 import { INTRO_S, INTRO_DEAF_S, WALK_OFF_S, INITIALS_DEAF_S, RESULT_DEAF_S, RESULT_WAIT_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
 import { LIVE_CHANNEL, LIVE_URL, LiveRun, LiveSender, Post, ServerRelay, allOf, liveRun } from './live';
 import { asSplit, calledLine, splitFor } from './line';
@@ -1101,7 +1101,8 @@ function drawPlay() {
   const ghost = ghostNow(r);
   shownGhost = ghost;
   const word = ghost && ghostWord(ghost);
-  const avoid = word ? [...hud, ghostWordBox(g, ...ghost!.at, word)] : hud;
+  seeSights(r);
+  const avoid = [...hud, ...shownMarks.map(m => m.box), ...(word ? [ghostWordBox(g, ...ghost!.at, word)] : [])];
   if (slab) {
     drawSlab(slabCam(), slabTilt, 0, r, t, true, [r.x, r.y], t);
     drawTrail(r);
@@ -1121,8 +1122,7 @@ function drawPlay() {
   if (guideNow(r)?.wait) drawWait(g, ...runnerOnScreen(r), t);
   if (word) drawGhostWord(g, ...ghost!.at, t, word);
   if (arrow) drawGoalArrow(g, arrow, arrowColor());
-  shownSights = sightsShown(r, t);
-  for (const s of shownSights) if (s.mark) drawSightMark(g, s.mark, hudK);
+  for (const m of shownMarks) drawSightMark(g, m.mark, m.label, hudK);
   hudAt(0, 0, () => hudLevel(L, clockAt(L, r.t)));
   hudAt(W, 0, () => hudTime(L.dur - r.t, L.dur));
   hudAt(W / 2, H, () => text(g, `Reach the ${goalLabel(L)} unseen`, W / 2, 1052, 34, COL.goal, 800, 'center'), goalLift());
@@ -1191,10 +1191,20 @@ function playCam(r: Run, span: number): Cam {
 // whether its dome shows on the screen, and its red chevron on the screen's edge while its dot is off the screen
 type ShownSight = Closing & { inView: boolean; mark: SightMark | null };
 let shownSights: ShownSight[] = [];
-// test builds: shownSights as drawPlay would leave them, with the camera aimed but nothing drawn
+// Task 56.2: the chevrons as drawn, overlapping ones merged (guide.ts layMarks): each with its name's centre and
+// what it covers, which the name tags keep off
+type ShownMark = { mark: SightMark; label: [number, number]; box: Box };
+let shownMarks: ShownMark[] = [];
+// shownSights and shownMarks for this frame, with the camera aimed (drawPlay; test builds: nothing drawn)
 function seeSights(r: Run) {
   slab?.aim(slabCam(), slabTilt, 0);
   shownSights = sightsShown(r, r.t + Math.min(acc, 1 / FPS));
+  shownMarks = laidMarks(shownSights);
+}
+function laidMarks(sights: ShownSight[]): ShownMark[] {
+  const width = (s: string) => markNameWidth(g, s, hudK);
+  const marks = layMarks(sights.flatMap(s => (s.mark ? [s.mark] : [])), hudK, width);
+  return marks.map(m => ({ mark: m, label: markLabelAt(m, hudK, width(m.name)), box: markBox(m, hudK, width(m.name)) }));
 }
 function sightsShown(r: Run, t: number): ShownSight[] {
   return closingSights(r.L, t, r.x, r.y).map(c => {
@@ -1616,6 +1626,9 @@ if (TEST) {
     bot: async (kind: string, seed: number) => { const b = await import('../../scripts/bots.ts'); botDrive = b.botSteer(kind as BotKind, b.random(seed)); },
     playDay: (day: string) => newSession(pickLevels(day)),
     sights: () => shownSights.map(s => ({ name: s.name, reachIn: s.reachIn, inView: s.inView, mark: s.mark })),
+    // Task 56.2: the edge chevrons as last drawn in play, overlapping ones merged: the name shown, the players it
+    // stands for, and the box the chevron and its name cover (canvas units)
+    marks: () => (state === 'play' ? shownMarks.map(m => ({ name: m.mark.name, names: m.mark.names, box: m.box })) : []),
   };
 }
 

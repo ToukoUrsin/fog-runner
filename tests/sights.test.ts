@@ -3,7 +3,8 @@
 // camera to keep the nearest one in frame. Made-up levels, no GRID data.
 import { describe, it, expect } from 'vitest';
 import { closingSights, Run, Walk, RC, RT, SPEED, FPS, NWC, MARK_AHEAD, LevelData, PlayerData, TowerData } from '../web/src/engine';
-import { sightMark, sightTarget, widenFor, followCam, ARROW_BOX, MARK_MIN, MARK_MAX, WIDEN_MAX, FOLLOW_SPAN } from '../web/src/guide';
+import { sightMark, sightTarget, widenFor, followCam, layMarks, markBox, closingWord, SightMark, ARROW_BOX, MARK_MIN, MARK_MAX, WIDEN_MAX, FOLLOW_SPAN } from '../web/src/guide';
+import { overlaps } from '../web/src/labels';
 import { toScreen, W, H } from '../web/src/render';
 import { random } from '../scripts/bots';
 
@@ -87,6 +88,50 @@ describe('the edge chevron', () => {
     expect(size(MARK_AHEAD)).toBeCloseTo(MARK_MIN, 6);
     expect(size(0)).toBeCloseTo(MARK_MAX, 6);
     expect(size(1)).toBeGreaterThan(size(2));
+  });
+});
+
+// Task 56.2: "BVOY, CONTRACTZ and FUDGE stacked into an unreadable blob" (1280x720). Marks that would overlap merge
+// into one, "3 CLOSING", where the closest is. A name about 0.6 of its height wide a letter, as the UI font draws it.
+describe('the edge chevrons laid out', () => {
+  const width = (k: number) => (s: string) => s.length * 18 * k;
+  const mark = (x: number, y: number, name: string, reachIn: number) => sightMark([x, y], name, reachIn)!;
+  const apart = (laid: SightMark[], k: number) => laid.every((a, i) => laid.every((b, j) => j <= i
+    || !overlaps(markBox(a, k, width(k)(a.name)), markBox(b, k, width(k)(b.name)))));
+
+  it('merges three stacked on one edge into one "3 CLOSING" where the closest is, at every HUD scale', () => {
+    for (const k of [1, 1.5, 2.2]) {
+      const marks = [mark(-500, 560, 'BVOY', 2), mark(-600, 600, 'CONTRACTZ', 0.5), mark(-450, 520, 'FUDGE', 1.5)];
+      const laid = layMarks(marks, k, width(k));
+      expect(laid, `k ${k}`).toHaveLength(1);
+      expect(laid[0].name).toBe(closingWord(3));
+      expect(laid[0].name).toBe('3 CLOSING');
+      expect([...laid[0].names].sort()).toEqual(['BVOY', 'CONTRACTZ', 'FUDGE']);
+      expect([laid[0].x, laid[0].y, laid[0].size]).toEqual([marks[1].x, marks[1].y, marks[1].size]);
+    }
+  });
+
+  it('keeps marks that do not touch as they are', () => {
+    const marks = [mark(-500, H / 2, 'A', 1), mark(W + 500, H / 2, 'B', 1), mark(W / 2, -500, 'C', 2)];
+    const laid = layMarks(marks, 1, width(1));
+    expect(laid.map(m => m.name).sort()).toEqual(['A', 'B', 'C']);
+    expect(laid.every(m => m.names.length === 1)).toBe(true);
+  });
+
+  it('never leaves two overlapping, and loses no player, for any marks around the screen', () => {
+    const rand = random(56);
+    const names = ['BVOY', 'CONTRACTZ', 'FUDGE', 'LOKI', 'PALAFOX', 'TOWER', 'TOWER'];
+    for (let n = 0; n < 300; n++) {
+      const k = 1 + rand() * 1.5;
+      const marks = names.slice(0, 1 + Math.floor(rand() * names.length)).map(s => {
+        const a = rand() * 2 * Math.PI, d = 1200 + rand() * 600;
+        return mark(W / 2 + d * Math.cos(a), H / 2 + d * Math.sin(a), s, rand() * MARK_AHEAD);
+      });
+      const laid = layMarks(marks, k, width(k));
+      expect(apart(laid, k), `case ${n}`).toBe(true);
+      expect(laid.flatMap(m => m.names).sort()).toEqual(marks.map(m => m.name).sort());
+      for (const m of laid) expect(m.name).toBe(m.names.length > 1 ? closingWord(m.names.length) : m.names[0]);
+    }
   });
 });
 

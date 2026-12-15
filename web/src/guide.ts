@@ -3,8 +3,9 @@
 // the screen, a gold arrow at the screen's edge points the way the ground goes to it (not the straight line, which
 // may run into a wall). At level start the red vignette is light, so the first
 // frame reads: you, the goal's direction, the walls. Pure: main.ts and render.ts draw what these return.
-import { W, H, Cam, Box } from './render';
+import { W, H, Cam, Box, MARK_LABEL } from './render';
 import { MAPN, GOALR, RC, MARK_AHEAD } from './engine';
+import { overlaps } from './labels';
 
 type Pt = [number, number];
 // the play camera: map units across the screen height. Task 46.1: close enough to read from 3 m, a third of the map's
@@ -132,12 +133,42 @@ export function cardAlpha(t: number) { return smooth((FRAME_S - t) / CARD_FADE_S
 // closingSights) while its enemy's dot is off the screen gets a red chevron on ARROW_BOX's edge, pointing at the
 // enemy, with the player's name; it grows from MARK_MIN to MARK_MAX as the sight closes in.
 export const MARK_MIN = 40, MARK_MAX = 88;   // the chevron's length, canvas units at hudK 1
-export interface SightMark { x: number; y: number; angle: number; size: number; name: string }
+// names: the players the mark stands for (more than one once marks are merged, layMarks)
+export interface SightMark { x: number; y: number; angle: number; size: number; name: string; names: string[] }
 export function sightMark(p: Pt, name: string, reachIn: number, box: Box = ARROW_BOX): SightMark | null {
   const a = edgeArrow(p, box);
   if (!a) return null;
   const close = 1 - Math.max(0, Math.min(1, reachIn / MARK_AHEAD));
-  return { ...a, size: MARK_MIN + (MARK_MAX - MARK_MIN) * close, name };
+  return { ...a, size: MARK_MIN + (MARK_MAX - MARK_MIN) * close, name, names: [name] };
+}
+// the mark's name: MARK_LABEL high (times k, the HUD's scale), w wide, centred just inside the chevron
+export function markLabelAt({ x, y, angle, size }: SightMark, k: number, w: number): Pt {
+  const ux = Math.cos(angle), uy = Math.sin(angle);
+  const off = size * k / 2 + 14 * k + Math.abs(ux) * w / 2 + Math.abs(uy) * MARK_LABEL * k / 2;
+  return [x - ux * off, y - uy * off];
+}
+// what the chevron and its name (w wide) cover on the screen, their dark outline included
+export function markBox(m: SightMark, k: number, w: number): Box {
+  const half = m.size * k / 2 + 3 * k;
+  const [lx, ly] = markLabelAt(m, k, w), lw = w / 2 + 3 * k, lh = MARK_LABEL * k / 2 + 3 * k;
+  return [Math.min(m.x - half, lx - lw), Math.min(m.y - half, ly - lh), Math.max(m.x + half, lx + lw), Math.max(m.y + half, ly + lh)];
+}
+// Task 56.2: marks that would overlap (BVOY, CONTRACTZ and FUDGE stacked into one blob at 1280x720) merge into one
+// mark with a count, "3 CLOSING", where the closest of them is (the largest chevron); the merged mark is checked
+// again, as its name is wider. width: a name's width as drawn at scale k.
+export const closingWord = (n: number) => `${n} CLOSING`;
+export function layMarks(marks: SightMark[], k: number, width: (s: string) => number): SightMark[] {
+  let laid: SightMark[] = [];
+  for (const m of [...marks].sort((a, b) => b.size - a.size)) laid = addMark(laid, m, k, width);
+  return laid;
+}
+function addMark(laid: SightMark[], m: SightMark, k: number, width: (s: string) => number): SightMark[] {
+  const box = markBox(m, k, width(m.name));
+  const hit = laid.findIndex(o => overlaps(markBox(o, k, width(o.name)), box));
+  if (hit < 0) return [...laid, m];
+  const o = laid[hit], names = [...o.names, ...m.names];
+  const merged = { ...(o.size >= m.size ? o : m), names, name: closingWord(names.length) };
+  return addMark(laid.filter((_, i) => i !== hit), merged, k, width);
 }
 // The play camera widens, up to WIDEN_MAX times its span, to keep the nearest closing sight in frame with the runner:
 // the part of its dome SIGHT_DEPTH map units deep on the runner's side, within WIDEN_IN of the screen's half-size

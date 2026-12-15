@@ -586,9 +586,15 @@ export function drawGoalArrow(g: CanvasRenderingContext2D, { x, y, angle }: Edge
 }
 
 // Task 34: an enemy's sight closing in from off the screen (guide.ts sightMark): a red chevron `size` long (times k,
-// the HUD's scale) pointing at the enemy, and the player's name just inside it, both outlined dark to read on any ground
-const MARK_LABEL = 30;
-export function drawSightMark(g: CanvasRenderingContext2D, { x, y, angle, size, name }: SightMark, k = 1) {
+// the HUD's scale) pointing at the enemy, and the player's name at `label` (guide.ts markLabelAt), both outlined dark
+// to read on any ground; the name MARK_LABEL high (times k)
+export const MARK_LABEL = 30;
+const markFont = (k: number) => `800 ${MARK_LABEL * k}px ${FONT.ui}`;
+export function markNameWidth(g: CanvasRenderingContext2D, name: string, k = 1) {
+  g.font = markFont(k);
+  return g.measureText(name).width;
+}
+export function drawSightMark(g: CanvasRenderingContext2D, { x, y, angle, size, name }: SightMark, label: [number, number], k = 1) {
   const len = size * k, wide = len * 0.9, ux = Math.cos(angle), uy = Math.sin(angle);
   g.beginPath();
   g.moveTo(x + ux * len / 2, y + uy * len / 2);
@@ -598,12 +604,10 @@ export function drawSightMark(g: CanvasRenderingContext2D, { x, y, angle, size, 
   g.closePath();
   g.lineJoin = 'round'; g.lineWidth = 6 * k; g.strokeStyle = 'rgba(3,6,12,0.9)'; g.stroke();
   g.fillStyle = COL.enemy; g.fill();
-  const font = MARK_LABEL * k;
-  g.font = `800 ${font}px ${FONT.ui}`;
-  const w = g.measureText(name).width, off = len / 2 + 14 * k + Math.abs(ux) * w / 2 + Math.abs(uy) * font / 2;
+  g.font = markFont(k);
   g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.lineWidth = 6 * k; g.strokeText(name, x - ux * off, y - uy * off);
-  g.fillStyle = COL.enemy; g.fillText(name, x - ux * off, y - uy * off);
+  g.lineWidth = 6 * k; g.strokeText(name, label[0], label[1]);
+  g.fillStyle = COL.enemy; g.fillText(name, label[0], label[1]);
   g.textBaseline = 'alphabetic';
 }
 
