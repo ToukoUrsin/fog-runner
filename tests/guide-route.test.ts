@@ -6,6 +6,8 @@
 // Task 51: the lead and an early WAIT come from ghostTune.ts; level 1 is drawn only from levels whose ghost_rate in the
 // index reaches daily.ts firstRule's ghost rate (GHOST_RATE_MIN unless fewer than MOVING_MIN levels that could be
 // level 1 reach it), a tier-2 one among them when rookies do not make three.
+// Task 52: the ghost waits for a light that fell behind (route.ts ghostKeeper); the follower holds keys like a person
+// (bots.ts ghostSteer); fewer than three at GHOST_RATE_MIN: level 1 is rookie, at its best three's ghost rate.
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -250,7 +252,7 @@ describe("the arrow and ghost followers get out of level 1's pool", () => {
       expect(levels.filter(l => l.ghost_rate === undefined).map(l => l.id)).toEqual([]);
     });
     it(`level 1 is drawn from at least ${MOVING_MIN} levels when that many could be level 1, each at the ghost rate the rule needs`, () => {
-      if (couldOpen(levels, 2).length >= MOVING_MIN) expect(pool.length).toBeGreaterThanOrEqual(MOVING_MIN);
+      if (couldOpen(levels, rule.top).length >= MOVING_MIN) expect(pool.length).toBeGreaterThanOrEqual(MOVING_MIN);
       for (const l of pool) expect(l.ghost_rate ?? 0, l.id).toBeGreaterThanOrEqual(rule.ghost);
       for (const l of pool) expect(l.tier, l.id).toBeLessThanOrEqual(rule.top);
     });

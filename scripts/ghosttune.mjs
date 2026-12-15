@@ -2,9 +2,9 @@
 // before the ghost stops) the ghost follower (scripts/bots.ts ghostRate: 0.3 s reaction, ARROW_STARTS jittered starts,
 // without the rewind) plays every shipped level. Prints a table of the rates (* a level that could be level 1: daily.ts
 // couldOpen, tiers 1 and 2, by the index's arrow rates), per setting the lowest rate over those levels and how many
-// reach GHOST_RATE_MIN and the MOVING_MIN-th best rate (what level 1's pool needs when fewer reach it, daily.ts
-// firstRule), then the best setting: the best lowest rate, then the most levels reaching GHOST_RATE_MIN, then the best
-// MOVING_MIN-th rate, then the first.
+// reach GHOST_RATE_MIN and the MOVING_MIN-th best rate, then the best setting: the best lowest rate, then the most
+// levels reaching GHOST_RATE_MIN, then the best MOVING_MIN-th rate, then the first. Task 52.4: when fewer than
+// MOVING_MIN reach it, daily.ts firstRule falls back to Task 48's rookie rule at the rookies' MOVING_MIN-th best rate.
 // The game takes the setting from web/src/ghostTune.ts; this script only measures.
 // usage: node scripts/ghosttune.mjs [web/public/data]   (Node 22.18+, which strips the engine files' types)
 import fs from 'node:fs';
@@ -42,7 +42,7 @@ console.log(`${`* at ${GHOST_RATE_MIN * 100}% or more`.padEnd(46)}${scored.map(c
 console.log(`${`${MOVING_MIN}rd best over *`.padEnd(46)}${scored.map(c => percent(c.third).padStart(COL)).join('')}`);
 const best = [...scored].sort((a, b) => b.lowest - a.lowest || b.reach - a.reach || b.third - a.third)[0];
 console.log(`best: lead ${best.s.lead} s, WAIT ${best.s.early} s early: lowest ${percent(best.lowest)}, ${best.reach} levels at ${GHOST_RATE_MIN * 100}%`);
-if (best.reach < MOVING_MIN) console.log(`fewer than ${MOVING_MIN} levels reach ${GHOST_RATE_MIN * 100}%: level 1 is drawn from the best ${MOVING_MIN} (daily.ts firstRule)`);
+if (best.reach < MOVING_MIN) console.log(`fewer than ${MOVING_MIN} levels reach ${GHOST_RATE_MIN * 100}%: level 1 falls back to Task 48's rookie rule, never under the rookies' best ${MOVING_MIN} (daily.ts firstRule)`);
 const same = best.s.lead === GHOST_TUNE.lead && best.s.early === GHOST_TUNE.early;
 console.log(same ? 'web/src/ghostTune.ts has it' : `set web/src/ghostTune.ts to GHOST_LEAD_S = ${best.s.lead}, GHOST_WAIT_EARLY_S = ${best.s.early}`);
 

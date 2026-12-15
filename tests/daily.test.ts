@@ -397,10 +397,26 @@ describe('the first level is one the gold ghost leads out of', () => {
     expect(firstPool(ls).map(l => l.id)).toEqual(['a', 'b', 'casual-55']);
   });
 
-  it('takes the best three when fewer than three reach the rate', () => {
-    const ls = [ghosted('a', 0.9), ghosted('b', 0.5), ghosted('c', 0.4), ghosted('d', 0.1), ghosted('pro', 0.2, 2)];
-    expect(firstRule(ls)).toEqual({ top: 2, ghost: 0.4 });
+  // Task 52.4: fewer than three levels that could be level 1 reach the rate: Task 48's rule, at the ghost rate of the
+  // arrow-guided rookie levels' best three
+  it('falls back to rookie levels and their best three ghost rates when fewer than three reach the rate', () => {
+    const unguided = { ...ghosted('unguided', 1), arrow_rate: ARROW_RATE_MIN - 0.1 };
+    const ls = [ghosted('a', 0.9), ghosted('b', 0.5), ghosted('c', 0.4), ghosted('d', 0.1), ghosted('pro', 0.7, 2), unguided];
+    expect(firstRule(ls)).toEqual({ top: 1, ghost: 0.4 });
     expect(firstPool(ls).map(l => l.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it("falls back to Task 48's casual rate relaxing to keep three, never taking a level under the best three's ghost rate", () => {
+    const ls = [ghosted('a', 0.9), ghosted('b', 0.6), ghosted('casual-55', 0.5, 1, 0.56), ghosted('d', 0.1), ghosted('pro', 0.85, 2)];
+    expect(firstRule(ls)).toEqual({ top: 1, ghost: 0.5 });
+    expect(fairCasual(ls)).toBe(0.55);
+    expect(firstPool(ls).map(l => l.id)).toEqual(['a', 'b', 'casual-55']);
+  });
+
+  it('uses the ghost rule once three levels that could be level 1 reach the rate, a tier-2 one among them', () => {
+    const ls = [ghosted('a', 0.9), ghosted('b', 0.5), ghosted('c', 0.4), ghosted('pro', 0.85, 2), ghosted('pro-2', 0.8, 2)];
+    expect(firstRule(ls)).toEqual({ top: 2, ghost: GHOST_RATE_MIN });
+    expect(firstPool(ls).map(l => l.id)).toEqual(['a', 'pro', 'pro-2']);
   });
 
   it('keeps level 1 rookie for an index without ghost_rate', () => {

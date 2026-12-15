@@ -37,10 +37,11 @@ export function isGuided(l: DailyEntry) {
 
 // Task 51.3: level 1 is also one a fan who follows the gold ghost gets out of: the ghost follower (scripts/bots.ts
 // ghostRate, without the rewind) gets out from at least GHOST_RATE_MIN of its jittered starts. Never relaxed while
-// MOVING_MIN levels that could be level 1 reach it: to keep them, the tier rule relaxes first (a tier-2 level may be
-// level 1, FirstRule.top), then the fair-start rules as below. When fewer reach it even then, the best MOVING_MIN of
-// those levels do (FirstRule.ghost: the third-best rate). A level not measured (no ghost_rate) passes, and an index
-// without ghost_rate keeps level 1 rookie.
+// MOVING_MIN levels that could be level 1 (tiers 1 and 2, couldOpen) reach it: to keep them, the tier rule relaxes
+// first (a tier-2 level may be level 1, FirstRule.top), then the fair-start rules as below. Task 52.4: when fewer reach
+// it, Task 48's rule stands (rookie, fair, moving, clear, guided by the arrow follower) and level 1 is never a level
+// whose ghost rate is under the best MOVING_MIN of the rookie levels that rule could open (FirstRule.ghost: their
+// third-best rate). A level not measured (no ghost_rate) passes, and an index without ghost_rate keeps level 1 rookie.
 export const GHOST_RATE_MIN = 0.8;
 export type FirstRule = { top: number; ghost: number };   // the highest tier level 1 may be; the ghost rate it needs
 
@@ -50,11 +51,14 @@ export function isFollowable(l: DailyEntry, ghost = GHOST_RATE_MIN) {
 
 export function firstRule(levels: DailyEntry[]): FirstRule {
   if (levels.every(l => l.ghost_rate === undefined)) return { top: 1, ghost: GHOST_RATE_MIN };
+  const reach = ghostRates(couldOpen(levels, 2)).filter(r => r >= GHOST_RATE_MIN).length;
+  if (reach < MOVING_MIN) return { top: 1, ghost: ghostRates(couldOpen(levels, 1))[MOVING_MIN - 1] ?? 0 };
   const strict = levels.filter(l => l.tier === 1 && isGuided(l) && isMovingStart(l) && keepsClear(l) && isFollowable(l));
-  const top = strict.length >= MOVING_MIN ? 1 : 2;
-  const rates = couldOpen(levels, top).map(l => l.ghost_rate ?? 0).sort((a, b) => b - a);
-  const reach = rates.filter(r => r >= GHOST_RATE_MIN).length;
-  return { top, ghost: reach >= MOVING_MIN ? GHOST_RATE_MIN : rates[MOVING_MIN - 1] ?? 0 };
+  return { top: strict.length >= MOVING_MIN ? 1 : 2, ghost: GHOST_RATE_MIN };
+}
+// these levels' ghost rates, best first (not measured: 0)
+function ghostRates(levels: DailyEntry[]): number[] {
+  return levels.map(l => l.ghost_rate ?? 0).sort((a, b) => b - a);
 }
 // the guided levels up to tier `top` that could be level 1 with every fair-start rule relaxed as far as it goes
 export function couldOpen(levels: DailyEntry[], top: number): DailyEntry[] {
@@ -183,8 +187,9 @@ export function openerArrival(levels: DailyEntry[]): number {
 // with a near miss, else the quick ones, else every rookie level; else every level. Task 46.2: no slow level joins to
 // make up a count (Task 42.2 let one in to keep three); Task 48: the casual rate relaxes to keep three (fairCasual),
 // and when even that cannot, the pool may hold two. Task 51.3: only levels the ghost follower gets out of (firstRule),
-// a tier-2 one among them when rookies alone do not make three. In a fixed shuffled order, one step a day: the same on
-// every machine, never the same level two days running while the pool has two or more. Level 2 is never level 1.
+// a tier-2 one among them when rookies alone do not make three; Task 52.4: when fewer than three that could be level 1
+// do, the rookie levels Task 48 picks at its best three's ghost rate. In a fixed shuffled order, one step a day: the
+// same on every machine, never the same level two days running while the pool has two or more. Level 2 is never level 1.
 function firstLevel(levels: DailyEntry[], day: string): string {
   const pool = firstPool(levels).map(l => l.id);
   pool.sort((a, b) => daySeed(a) - daySeed(b) || (a < b ? -1 : 1));
