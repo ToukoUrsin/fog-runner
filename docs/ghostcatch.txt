@@ -1,61 +1,62 @@
 the ghost follower (lead 0.6 s, WAIT 0 s early), 50 jittered starts, no rewind
 behind: seconds behind the route's time at its point nearest the light; off: units from where the route is then
-  2764759-g1-3227-vulcan-home: 0% out (0% with the rewind), 0 caught of 50
-  2764759-g3-2820-thanatos-pit: 0% out (0% with the rewind), 50 caught of 50
-    by Impact: 50x at 51.1 s, behind 6.33 s, off 35, ghost 35 ahead, WAIT shown 0/50
-    first: 51.1 s at (5304, 10277) by Impact, 6.33 s behind, 38 off the route; the fan saw the ghost 38 units ahead
-  2796171-g2-2345-loki-pit: 0% out (0% with the rewind), 0 caught of 50
-  2796178-g1-2659-loki-pit: 0% out (0% with the rewind), 0 caught of 50
+  2764759-g1-3227-vulcan-home: 80% out (80% with the rewind), 0 caught of 50
+  2764759-g3-2820-thanatos-pit: 86% out (100% with the rewind), 7 caught of 50
+    by Impact: 7x at 51.2 s, behind 6.37 s, off 11, ghost 11 ahead, WAIT shown 0/7
+    first: 51.2 s at (5279, 10285) by Impact, 6.37 s behind, 12 off the route; the fan saw the ghost 12 units ahead
+  2796171-g2-2345-loki-pit: 22% out (22% with the rewind), 0 caught of 50
+  2796178-g1-2659-loki-pit: 50% out (50% with the rewind), 0 caught of 50
   2796178-g3-2941-zven-pit: 0% out (0% with the rewind), 0 caught of 50
-  2796184-g2-2240-thanatos-pit: 0% out (0% with the rewind), 50 caught of 50
-    by Inspired: 50x at 23.9 s, behind 1.33 s, off 36, ghost 36 ahead, WAIT shown 0/50
-    first: 23.9 s at (9579, 4244) by Inspired, 1.33 s behind, 36 off the route; the fan saw the ghost 36 units ahead
-  2796222-g1-3406-vulcan-pit: 0% out (0% with the rewind), 50 caught of 50
-    by Inspired: 50x at 33.1 s, behind 1.07 s, off 35, ghost 35 ahead, WAIT shown 0/50
-    first: 33.2 s at (9744, 4717) by Inspired, 1.10 s behind, 29 off the route; the fan saw the ghost 29 units ahead
+  2796184-g2-2240-thanatos-pit: 8% out (8% with the rewind), 46 caught of 50
+    by Inspired: 46x at 23.9 s, behind 1.23 s, off 5, ghost 5 ahead, WAIT shown 0/46
+    first: 23.9 s at (9613, 4251) by Inspired, 1.23 s behind, 5 off the route; the fan saw the ghost 5 units ahead
+  2796222-g1-3406-vulcan-pit: 24% out (24% with the rewind), 38 caught of 50
+    by Inspired: 38x at 33.4 s, behind 1.23 s, off 5, ghost 5 ahead, WAIT shown 0/38
+    first: 33.4 s at (9754, 4695) by Inspired, 1.23 s behind, 5 off the route; the fan saw the ghost 5 units ahead
   2825034-g2-735-blaber-pit: 0% out (0% with the rewind), 50 caught of 50
-    by Isles: 50x at 8.7 s, behind 2.83 s, off 278, ghost 35 ahead, WAIT shown 0/50
+    by Isles: 50x at 8.7 s, behind 2.83 s, off 284, ghost 37 ahead, WAIT shown 0/50
     first: 8.7 s at (4961, 7744) by Isles, 2.83 s behind, 287 off the route; the fan saw the ghost 35 units ahead
-* 2825044-g4-2404-thanatos-pit: 0% out (0% with the rewind), 50 caught of 50
-    by eXyu: 50x at 27.9 s, behind 6.03 s, off 35, ghost 35 ahead, WAIT shown 0/50
-    first: 27.9 s at (5305, 10280) by eXyu, 6.03 s behind, 39 off the route; the fan saw the ghost 39 units ahead
-  2825047-g1-2150-zven-pit: 0% out (0% with the rewind), 50 caught of 50
-    by Eyla: 50x at 24.9 s, behind 5.03 s, off 34, ghost 34 ahead, WAIT shown 0/50
-    first: 24.9 s at (4688, 10507) by Eyla, 5.07 s behind, 38 off the route; the fan saw the ghost 38 units ahead
-  2825047-g2-2618-zven-pit: 0% out (0% with the rewind), 50 caught of 50
-    by Eyla: 50x at 26.7 s, behind 3.73 s, off 34, ghost 34 ahead, WAIT shown 0/50
-    first: 26.7 s at (5315, 10338) by Eyla, 3.70 s behind, 30 off the route; the fan saw the ghost 30 units ahead
-  2825047-g3-2113-blaber-pit: 0% out (0% with the rewind), 50 caught of 50
-    by River: 50x at 49.4 s, behind 20.87 s, off 35, ghost 35 ahead, WAIT shown 0/50
-    first: 49.4 s at (9935, 4732) by River, 20.87 s behind, 33 off the route; the fan saw the ghost 33 units ahead
-  2825047-g4-2515-blaber-pit: 0% out (0% with the rewind), 50 caught of 50
-    by River: 50x at 35.6 s, behind 2.27 s, off 35, ghost 35 ahead, WAIT shown 0/50
-    first: 35.6 s at (4702, 10267) by River, 2.23 s behind, 31 off the route; the fan saw the ghost 31 units ahead
-  2842357-g2-2807-vulcan-home: 0% out (0% with the rewind), 0 caught of 50
-  2911104-g1-2337-blaber-pit: 0% out (0% with the rewind), 0 caught of 50
-  2911104-g1-2350-thanatos-pit: 0% out (0% with the rewind), 50 caught of 50
-    by Dhokla: 50x at 41.0 s, behind 3.13 s, off 35, ghost 35 ahead, WAIT shown 0/50
-    first: 41.0 s at (9682, 4684) by Dhokla, 3.13 s behind, 32 off the route; the fan saw the ghost 32 units ahead
-* 2911104-g2-2325-blaber-pit: 0% out (0% with the rewind), 0 caught of 50
-  2953533-g2-2652-thanatos-pit: 0% out (0% with the rewind), 50 caught of 50
-    by Quad: 50x at 46.0 s, behind 2.83 s, off 35, ghost 35 ahead, WAIT shown 0/50
-    first: 46.0 s at (5266, 10214) by Quad, 2.80 s behind, 32 off the route; the fan saw the ghost 32 units ahead
-  2953533-g4-1316-thanatos-pit: 0% out (0% with the rewind), 0 caught of 50
-  2953533-g4-2904-thanatos-pit: 0% out (0% with the rewind), 50 caught of 50
-    by Gakgos: 50x at 15.7 s, behind 1.40 s, off 34, ghost 34 ahead, WAIT shown 0/50
-    first: 15.8 s at (10160, 4561) by Gakgos, 1.43 s behind, 39 off the route; the fan saw the ghost 39 units ahead
-  2958257-g2-3326-apa-home: 0% out (0% with the rewind), 0 caught of 50
-  2958259-g3-2341-thanatos-pit: 0% out (0% with the rewind), 50 caught of 50
-    by Josedeodo: 50x at 35.3 s, behind 9.43 s, off 36, ghost 36 ahead, WAIT shown 0/50
-    first: 35.3 s at (9833, 4085) by Josedeodo, 9.43 s behind, 35 off the route; the fan saw the ghost 35 units ahead
-  3000374-g2-2331-loki-pit: 0% out (0% with the rewind), 0 caught of 50
-  3000374-g2-2539-tactical-home: 0% out (0% with the rewind), 50 caught of 50
-    by CoreJJ: 50x at 36.9 s, behind 27.23 s, off 36, ghost 36 ahead, WAIT shown 0/50
-    first: 36.9 s at (11263, 11777) by CoreJJ, 27.20 s behind, 38 off the route; the fan saw the ghost 38 units ahead
-* 3000378-g2-3235-tactical-pit: 0% out (0% with the rewind), 50 caught of 50
-    by Inspired: 50x at 37.7 s, behind 14.87 s, off 36, ghost 36 ahead, WAIT shown 0/50
-    first: 37.7 s at (5245, 10174) by Inspired, 14.87 s behind, 39 off the route; the fan saw the ghost 39 units ahead
-  3000378-g3-3654-blaber-home: 0% out (0% with the rewind), 0 caught of 50
-  2825047-g5-2841-loki-pit: 0% out (0% with the rewind), 0 caught of 50
-  2796218-g1-3351-thanatos-home: 0% out (0% with the rewind), 0 caught of 50
-  2825047-g5-2831-loki-pit: 0% out (0% with the rewind), 0 caught of 50
+* 2825044-g4-2404-thanatos-pit: 16% out (16% with the rewind), 42 caught of 50
+    by eXyu: 42x at 27.9 s, behind 5.90 s, off 9, ghost 9 ahead, WAIT shown 0/42
+    first: 27.9 s at (5276, 10272) by eXyu, 5.90 s behind, 10 off the route; the fan saw the ghost 10 units ahead
+  2825047-g1-2150-zven-pit: 90% out (90% with the rewind), 5 caught of 50
+    by Eyla: 4x at 24.8 s, behind 4.90 s, off 10, ghost 10 ahead, WAIT shown 0/4
+    by FBI: 1x at 24.8 s, behind 4.90 s, off 10, ghost 10 ahead, WAIT shown 0/1
+    first: 24.8 s at (4714, 10494) by Eyla, 4.90 s behind, 10 off the route; the fan saw the ghost 10 units ahead
+  2825047-g2-2618-zven-pit: 90% out (90% with the rewind), 5 caught of 50
+    by Eyla: 5x at 26.7 s, behind 3.60 s, off 10, ghost 10 ahead, WAIT shown 0/5
+    first: 26.7 s at (5297, 10346) by Eyla, 3.60 s behind, 10 off the route; the fan saw the ghost 10 units ahead
+  2825047-g3-2113-blaber-pit: 68% out (100% with the rewind), 16 caught of 50
+    by River: 16x at 49.4 s, behind 20.80 s, off 11, ghost 11 ahead, WAIT shown 0/16
+    first: 49.4 s at (9931, 4709) by River, 20.80 s behind, 11 off the route; the fan saw the ghost 11 units ahead
+  2825047-g4-2515-blaber-pit: 40% out (40% with the rewind), 30 caught of 50
+    by River: 30x at 35.5 s, behind 2.17 s, off 7, ghost 7 ahead, WAIT shown 0/30
+    first: 35.5 s at (4725, 10280) by River, 2.13 s behind, 5 off the route; the fan saw the ghost 5 units ahead
+  2842357-g2-2807-vulcan-home: 78% out (78% with the rewind), 0 caught of 50
+  2911104-g1-2337-blaber-pit: 98% out (98% with the rewind), 0 caught of 50
+  2911104-g1-2350-thanatos-pit: 48% out (48% with the rewind), 26 caught of 50
+    by Dhokla: 26x at 45.9 s, behind 7.97 s, off 7, ghost 7 ahead, WAIT shown 0/26
+    first: 45.9 s at (9691, 4660) by Dhokla, 7.97 s behind, 7 off the route; the fan saw the ghost 7 units ahead
+* 2911104-g2-2325-blaber-pit: 14% out (14% with the rewind), 0 caught of 50
+  2953533-g2-2652-thanatos-pit: 0% out (100% with the rewind), 50 caught of 50
+    by Gryffinn: 50x at 26.0 s, behind 6.47 s, off 896, ghost 93 ahead, WAIT shown 0/50
+    first: 25.9 s at (6331, 7988) by Gryffinn, 6.30 s behind, 914 off the route; the fan saw the ghost 92 units ahead
+  2953533-g4-1316-thanatos-pit: 22% out (22% with the rewind), 0 caught of 50
+  2953533-g4-2904-thanatos-pit: 80% out (80% with the rewind), 10 caught of 50
+    by Gakgos: 10x at 15.7 s, behind 1.27 s, off 11, ghost 11 ahead, WAIT shown 0/10
+    first: 15.7 s at (10137, 4547) by Gakgos, 1.27 s behind, 12 off the route; the fan saw the ghost 12 units ahead
+  2958257-g2-3326-apa-home: 22% out (22% with the rewind), 0 caught of 50
+  2958259-g3-2341-thanatos-pit: 26% out (100% with the rewind), 37 caught of 50
+    by Josedeodo: 37x at 35.1 s, behind 8.93 s, off 5, ghost 5 ahead, WAIT shown 0/37
+    first: 35.1 s at (9845, 4114) by Josedeodo, 8.90 s behind, 4 off the route; the fan saw the ghost 4 units ahead
+  3000374-g2-2331-loki-pit: 8% out (8% with the rewind), 0 caught of 50
+  3000374-g2-2539-tactical-home: 80% out (100% with the rewind), 10 caught of 50
+    by CoreJJ: 10x at 37.0 s, behind 27.27 s, off 8, ghost 8 ahead, WAIT shown 0/10
+    first: 37.0 s at (11289, 11763) by CoreJJ, 27.27 s behind, 10 off the route; the fan saw the ghost 10 units ahead
+* 3000378-g2-3235-tactical-pit: 6% out (6% with the rewind), 47 caught of 50
+    by Inspired: 47x at 37.9 s, behind 15.00 s, off 8, ghost 8 ahead, WAIT shown 0/47
+    first: 37.9 s at (5219, 10184) by Inspired, 15.00 s behind, 11 off the route; the fan saw the ghost 11 units ahead
+  3000378-g3-3654-blaber-home: 70% out (70% with the rewind), 0 caught of 50
+  2825047-g5-2841-loki-pit: 32% out (32% with the rewind), 0 caught of 50
+  2796218-g1-3351-thanatos-home: 80% out (80% with the rewind), 0 caught of 50
+  2825047-g5-2831-loki-pit: 68% out (68% with the rewind), 0 caught of 50
