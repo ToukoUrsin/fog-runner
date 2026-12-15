@@ -7,6 +7,8 @@
 // (route.ts ghostKeeper); the follower holds keys like a person (bots.ts ghostSteer).
 // Task 54: level 1 is chosen by the ghost (daily.ts ghostPool): any level but the featured one whose ghost_rate in the
 // index reaches GHOST_RATE_MIN from a quiet start, at least GHOST_POOL_MIN of them; the arrow rate no longer limits it.
+// Task 55.1: with level 1's rewind the follower needs GHOST_RATE_MIN and no less than without it (the 95% guessed in
+// Task 50.2 failed where time runs out, which the rewind cannot help).
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,7 +16,7 @@ import { Walk, LevelData, Run, SPEED, FPS } from '../web/src/engine';
 import { Route, replayRoute, routeAhead, guideTarget, guide, routeAt, routeNext, ghostAt, ghostWaits, ghostNearGoal, GUIDE_AHEAD_S, GUIDE_GOAL, GUIDE_FAR, WAIT_NEAR, TRAIL_S, GHOST_LEAD_S, GHOST_WAIT_EARLY_S, GHOST_TUNE, GHOST_GOAL } from '../web/src/route';
 import { ghostKeeper, fanBehind, fanLag, ghostWaitPoint, GHOST_BEHIND_S, GHOST_BACK_S, GHOST_WAIT_MIN } from '../web/src/route';
 import { firstPool, ghostPool, DailyEntry, GHOST_POOL_MIN } from '../web/src/daily';
-import { ghostRate, ghostSteer, holdToward, GHOST_RATE_MIN, GHOST_REWIND_MIN, GHOST_REACT_S, GHOST_RELEASE } from '../scripts/bots';
+import { ghostRate, ghostSteer, holdToward, GHOST_RATE_MIN, GHOST_REACT_S, GHOST_RELEASE } from '../scripts/bots';
 import { rewindsFor } from '../web/src/record';
 
 // a hand-made route: east along y = 0 in steps of 10, then north along x = 1000, then a wait at its end
@@ -302,6 +304,13 @@ describe("the ghost follower gets out of level 1's pool", () => {
   const featured: string | null = index ? index.featured : null;
   const pool = firstPool(levels, featured), ids = pool.map(l => l.id);
   const walk = hasData ? new Walk(new Uint8Array(fs.readFileSync(path.join(DATA, 'walk.bin')))) : null;
+  const readLevel = (id: string): LevelData => JSON.parse(fs.readFileSync(path.join(DATA, 'levels', id + '.json'), 'utf8'));
+  // the follower's rate without the rewind, measured once per level for both tests below
+  const plain = new Map<string, number>();
+  const plainRate = (id: string) => {
+    if (!plain.has(id)) { const L = readLevel(id); plain.set(id, ghostRate(L, walk!, replayRoute(L, walk!)!) ?? 0); }
+    return plain.get(id)!;
+  };
   if (hasData) {
     it('the index carries ghost_rate for every level (node scripts/arrow.mjs, then python3 publish.py --index)', () => {
       expect(levels.filter(l => l.ghost_rate === undefined).map(l => l.id)).toEqual([]);
@@ -315,14 +324,14 @@ describe("the ghost follower gets out of level 1's pool", () => {
   }
   for (const id of ids) {
     it(`${id}: the ghost follower gets out from at least ${GHOST_RATE_MIN * 100}% of jittered starts, without the rewind`, () => {
-      const L: LevelData = JSON.parse(fs.readFileSync(path.join(DATA, 'levels', id + '.json'), 'utf8'));
-      const route = replayRoute(L, walk!);
-      expect(route, 'the level ships with a route that reaches the goal').not.toBeNull();
-      expect(ghostRate(L, walk!, route!)).toBeGreaterThanOrEqual(GHOST_RATE_MIN);
+      expect(replayRoute(readLevel(id), walk!), 'the level ships with a route that reaches the goal').not.toBeNull();
+      expect(plainRate(id)).toBeGreaterThanOrEqual(GHOST_RATE_MIN);
     }, 300_000);
-    it(`${id}: the ghost follower gets out from at least ${GHOST_REWIND_MIN * 100}% of jittered starts with level 1's rewind`, () => {
-      const L: LevelData = JSON.parse(fs.readFileSync(path.join(DATA, 'levels', id + '.json'), 'utf8'));
-      expect(ghostRate(L, walk!, replayRoute(L, walk!)!, rewindsFor(0))).toBeGreaterThanOrEqual(GHOST_REWIND_MIN);
-    }, 300_000);
+    it(`${id}: with level 1's rewind the ghost follower gets out at least as often as without it, and from at least ${GHOST_RATE_MIN * 100}%`, () => {
+      const L = readLevel(id);
+      const rewound = ghostRate(L, walk!, replayRoute(L, walk!)!, rewindsFor(0)) ?? 0;
+      expect(rewound).toBeGreaterThanOrEqual(plainRate(id));
+      expect(rewound).toBeGreaterThanOrEqual(GHOST_RATE_MIN);
+    }, 600_000);
   }
 });

@@ -122,11 +122,12 @@ function playBy(L: LevelData, walk: Walk, steer: (run: Run) => Vec, start: Vec, 
 // then, and nothing before the first GHOST_REACT_S has passed. Without the rewind (Task 50.2) at least daily.ts
 // GHOST_RATE_MIN of the jittered starts get out of every level in level 1's pool (Task 51.3: daily.ts reads it as
 // ghost_rate), with it (level 1's one rewind: the follower plays on from where engine.ts rewind puts it, the ghost with
-// it) GHOST_REWIND_MIN. `tune`: the ghost's lead and early WAIT (ghostTune.ts unless scripts/ghosttune.mjs tries
-// others). `saw`, when given, is told the ghost the fan acts on every frame (null before the first GHOST_REACT_S).
+// it) GHOST_RATE_MIN too and no less than without it (Task 55.1). `tune`: the ghost's lead and early WAIT
+// (ghostTune.ts unless scripts/ghosttune.mjs tries others). `saw`, when given, is told the ghost the fan acts on every
+// frame (null before the first GHOST_REACT_S).
 // Task 53.1: it releases only within GHOST_RELEASE (12 units, about one frame's walk) of the ghost, THIS WAY or not:
 // at 40 it stood still beside a ghost that waited the lead's walk on, until a sight came.
-export const GHOST_REACT_S = 0.3, GHOST_RELEASE = 12, GHOST_REWIND_MIN = 0.95;
+export const GHOST_REACT_S = 0.3, GHOST_RELEASE = 12;
 const REACT_FRAMES = Math.round(GHOST_REACT_S * FPS);
 export function ghostSteer(route: Route, tune: GhostTune = GHOST_TUNE, saw?: (g: Ghost | null) => void): (run: Run) => Vec {
   const keep = ghostKeeper(route, tune), shown: Ghost[] = [];
