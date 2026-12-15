@@ -274,7 +274,7 @@ function frameIntro(r: Run): Cam {
 const introClock = () => (countFrom === null ? 0 : stateT - countFrom);
 function go(s: State) {
   if (state !== 'loading') screen++;   // a press on the loading screen is meant for attract: it starts the run (Task 22)
-  state = s; stateT = 0; idleT = 0; introIdleT = 0; asking = false; lineCalled = null; linePinged = null; heldPings = [];
+  state = s; stateT = 0; idleT = 0; introIdleT = 0; asking = false; lineCalled = null; linePinged = null; heldPings = []; resultHeardAt = 0;
   if (s !== 'result') slab?.setPaths(null);
   if (s === 'play') { startDrone(); sfx.start(); }
   if (s === 'result') { stopDrone(); }
@@ -632,6 +632,7 @@ function update(dt: number) {
       showResult(run);
     }
   }
+  if (state === 'result' && ALL_DIRS.some(rawHeld)) resultHeardAt = stateT;
   // the result waits for the fan; only one who walked off (no press for RESULT_WAIT_S) is moved on
   if (state === 'result' && !asking && idleT > RESULT_WAIT_S) next();
   // nobody touched anything for a whole level, or an intro waited WALK_OFF_S: ask, then free the booth
@@ -707,9 +708,14 @@ function showResult(r: Run) {
   cam = fitResult(r, resultView.box);
   slab?.setPaths({ gold: goldPath(r), white: realPath(r), green: shownRoute?.route.pts ?? null, span: cam.span });
 }
+// Task 46.3: the result takes a press only after RESULT_DEAF_S with no arrow. A press inside that, or an arrow held
+// (update), starts it again, so taps or a hold that go on across the level's end never skip the result.
+let resultHeardAt = 0;   // stateT when the result last heard an arrow it did not take
+const resultOpen = () => stateT - resultHeardAt > RESULT_DEAF_S;
 function resultPress() {
-  if (asking) { asking = false; stateT = RESULT_DEAF_S; sfx.blip(); return; }   // the run goes on where it was
-  if (stateT > RESULT_DEAF_S) next();   // "ARROW KEY FOR NEXT" shows, and works, from then on
+  if (asking) { asking = false; stateT = RESULT_DEAF_S; resultHeardAt = 0; sfx.blip(); return; }   // the run goes on where it was
+  if (resultOpen()) next();   // "ARROW KEY FOR NEXT" shows, and works, from then on
+  else resultHeardAt = stateT;
 }
 
 function layoutResult(r: Run, route: Route | null): ResultView {
@@ -1256,7 +1262,7 @@ function promptLines(): { s: string; size: number; color: string; font: string }
   ];
 }
 function drawResultPrompt(view: ResultView) {
-  if (!asking && !(stateT > RESULT_DEAF_S && Math.floor(stateT * 2) % 2 === 0)) return;
+  if (!asking && !(resultOpen() && Math.floor(stateT * 2) % 2 === 0)) return;
   promptLines().forEach((p, i) => text(g, p.s, PANEL_X + PANEL_PAD, view.promptY + i * Math.round(42 * view.k), p.size * view.k, p.color, 800, 'left', p.font));
 }
 function stroke(pts: [number, number][]) {

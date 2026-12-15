@@ -904,6 +904,82 @@ test.describe('no input bleed', () => {
     expect(s.early, 'a press right as the screen opens is not a letter').toBe('AAA');
     expect(s.later).toBe('BAA');
   });
+
+  // Task 46.3: a judge tapping arrows every 250 ms as level 1 ran out went straight on into level 2; the result never
+  // showed. The result takes a press only 0.8 s after the last arrow it ignored or saw held, and the next intro waits.
+  async function toPlay(page: Page) {
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    await tap(page);
+    await waitState(page, 'intro');
+    await page.evaluate(() => {
+      const f = (window as any).__fog;
+      f.manual(true);
+      f.tick(12);
+      f.press('ArrowRight'); f.release('ArrowRight');   // level 1's intro: the press starts play
+    });
+    expect((await st(page)).state).toBe('play');
+  }
+
+  test('arrows tapped every 250 ms across the end of a level never skip the result', async ({ page }) => {
+    await toPlay(page);
+    const s = await page.evaluate(() => {
+      const f = (window as any).__fog;
+      const keys = ['ArrowRight', 'ArrowUp', 'ArrowLeft', 'ArrowDown'];
+      let i = 0;
+      const tapEvery250 = () => { const k = keys[i++ % 4]; f.press(k); f.tick(1); f.release(k); f.tick(14); };
+      for (let guard = 0; guard < 2000 && f.state().state === 'play'; guard++) tapEvery250();
+      const ended = f.state();
+      for (let n = 0; n < 12; n++) tapEvery250();   // 3 s more of taps on the result
+      const tapped = f.state();
+      f.tick(Math.round(0.9 * 60));                  // the fan stops and reads
+      const read = f.state();
+      f.press('ArrowRight'); f.release('ArrowRight');
+      const next = f.state();
+      f.tick(10 * 60);
+      return { ended, tapped, read, next, waited: f.state() };
+    });
+    expect(s.ended.state).toBe('result');
+    expect(s.ended.asking, 'the taps moved the light: no "Still playing?"').toBe(false);
+    expect(s.tapped.state, 'taps every 250 ms never leave the result').toBe('result');
+    expect(s.tapped.level).toBe(0);
+    expect(s.read.state).toBe('result');
+    expect(s.next.state, 'a press after 0.9 s with no arrow leaves it').toBe('intro');
+    expect(s.next.level).toBe(1);
+    expect(s.next.counting).toBe(false);
+    expect(s.waited.state, "level 2's countdown never starts by itself").toBe('intro');
+    expect(s.waited.counting).toBe(false);
+  });
+
+  test('an arrow held across the end of a level never skips the result', async ({ page }) => {
+    await toPlay(page);
+    const s = await page.evaluate(() => {
+      const f = (window as any).__fog;
+      const r = f.run();
+      const [gx, gy] = [r.L.goal[0] - r.x, r.L.goal[1] - r.y];
+      const key = Math.abs(gx) > Math.abs(gy) ? (gx > 0 ? 'ArrowRight' : 'ArrowLeft') : (gy > 0 ? 'ArrowUp' : 'ArrowDown');
+      f.press(key);
+      for (let guard = 0; guard < 2000 && f.state().state === 'play'; guard++) f.tick(15);
+      f.tick(2 * 60);                                // still held 2 s into the result
+      const held = f.state();
+      f.release(key); f.tick(Math.round(0.5 * 60));
+      f.press(key); f.release(key);                 // 0.5 s after letting go: ignored, and the wait starts again
+      const soon = f.state();
+      f.tick(Math.round(0.6 * 60));
+      f.press(key); f.release(key);                 // 0.6 s after that press: still inside its 0.8 s
+      const again = f.state();
+      f.tick(Math.round(0.9 * 60));
+      f.press(key); f.release(key);
+      return { held, soon, again, next: f.state() };
+    });
+    if (s.held.asking) test.skip(true, 'the held arrow was walled in from the start: no move, "Still playing?"');
+    expect(s.held.state, 'a held arrow never leaves the result').toBe('result');
+    expect(s.held.stateT).toBeGreaterThan(1.9);
+    expect(s.soon.state).toBe('result');
+    expect(s.again.state).toBe('result');
+    expect(s.next.state, 'a press 0.9 s after the last arrow leaves it').toBe('intro');
+    expect(s.next.counting).toBe(false);
+  });
 });
 
 // the intro card is skippable: the first press starts the level, and an arrow tap moves the light even once released
