@@ -507,17 +507,24 @@ test.describe('the X marks on the result keep every label off them at 1920x1080'
   });
 });
 
-// Task 23: "Result screen: enemy name labels sit on the route lines". On each of today's three levels, held right to
-// its result at 1920x1080: the pros' name tags as drawn, measured against the gold, white and green lines as drawn.
-// A tag may only sit on a line when every free spot around its dot does, so nearly all are clear.
+// Task 23: "Result screen: enemy name labels sit on the route lines". On each daily level of today and the next 7 days
+// (Task 45: today's levels alone made it pass one day and fail the next), held right to its result at 1920x1080: the
+// pros' name tags as drawn, measured against the gold, white and green lines as drawn. A tag may only sit on a line
+// when every free spot around its dot, out to its reach, does, so nearly all are clear.
 test.describe('result screen name tags off the route lines at 1920x1080', () => {
   test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
   test.use({ viewport: { width: 1920, height: 1080 } });
 
-  test("the tags of today's three levels keep off the gold, white and green lines", async ({ page }) => {
+  test('the tags of the daily levels of today and the next 7 days keep off the gold, white and green lines', async ({ page }) => {
+    test.setTimeout(15 * 60000);
     await page.goto('/');
     await waitState(page, 'attract', 30000);
-    const ids: string[] = await page.evaluate(() => (window as any).__fog.levels());
+    const days = Array.from({ length: 8 }, (_, k) => new Date(Date.now() + k * 86400000).toISOString().slice(0, 10));
+    const ids: string[] = await page.evaluate(days => {
+      const f = (window as any).__fog;
+      return [...new Set(days.flatMap((d: string) => f.levels(d) as string[]))];
+    }, days);
+    expect(ids.length).toBeGreaterThanOrEqual(3);
     const covers: { level: string; tag: string; px: number }[] = [];
     for (const id of ids) {
       await page.evaluate(x => (window as any).__fog.playFirst(x), id);
