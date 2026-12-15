@@ -2,7 +2,7 @@
 
 **Could you have made it?** Fog Runner drops you into a real Cloud9 Kia game at the second it went wrong. One small gold light on a teal table built from the map, its walls raised as graphite stone, ten real pros moving through the positions GRID recorded for them in that game. Red is what the enemy can see. Reach the goal before you are seen.
 
-Three short levels a run, then your initials on today's board; a whole run takes about 2½ minutes (median 137.3 s over 600 simulated casual sessions; 90% end within 168 s, `scripts/runlength.mjs`). Arrow keys, a gamepad or a touch screen. Made for a fan booth: every screen leads back to the attract loop on its own, and a second monitor shows today's board live, with or without Wi-Fi.
+Three short levels a run, then your initials on today's board; a whole run takes about 2½ minutes (median 151.3 s over 600 simulated casual sessions; 90% end within 180.4 s, `scripts/runlength.mjs`). Arrow keys, a gamepad or a touch screen. Made for a fan booth: every screen leads back to the attract loop on its own, and a second monitor shows today's board live, with or without Wi-Fi.
 
 Scoring: reaching the goal pays 1,000 plus 20 a second left. Short of the goal, seen or out of time, pays up to 600 for how far along the level's proven route you got (the most of it you ever gained; only within 600 units of the route counts) and nothing for time survived, so hiding until TIME'S UP never beats being seen at the same spot; the result line shows the share of the route, e.g. "+156 POINTS · 26% of the route". A close call pays 25 more: passing within 60 units outside an enemy player's sight and staying unseen for the next half second (or to the end of the level) shows "CLOSE!" beside the light, once per enemy and at most 5 a level. The result screen lists them as "Close calls: N". The server replays every signed run and scores it by the same rule.
 
@@ -87,7 +87,7 @@ The day is the board's day (the UTC date). The server counts runs from the live 
 
 ## Built with JetBrains Junie
 
-Forty-nine of the jobs were done by Junie, JetBrains' coding agent, through the Junie CLI on this repo with Claude Opus 5.5 as its model and `.junie/AGENTS.md` as its guidelines; Tasks 14, 16 and 17 ran as tasks in JetBrains Air. Each job was a written brief in `docs/junie-tasks.md`; when CI failed after a job, Junie got the failure log and fixed it. `bash scripts/authorship.sh 48d517c` counts the split from git up to the last Task 49 commit: Junie was co-author of 242 of the 378 commits, which added 21,103 of the 32,264 lines added to `web/`, `server/`, `scripts/`, `tests/` and `pipeline/`. The jobs that shaped the game:
+Fifty-five of the jobs were done by Junie, JetBrains' coding agent, through the Junie CLI on this repo with Claude Opus 5.5 as its model and `.junie/AGENTS.md` as its guidelines; Tasks 14, 16 and 17 ran as tasks in JetBrains Air. Each job was a written brief in `docs/junie-tasks.md`; when CI failed after a job, Junie got the failure log and fixed it. `bash scripts/authorship.sh 1ef713d` counts the split from git up to the last Task 55 commit: Junie was co-author of 265 of the 408 commits, which added 22,919 of the 34,080 lines added to `web/`, `server/`, `scripts/`, `tests/` and `pipeline/`. The jobs that shaped the game:
 
 - the 3D slab view, drawn in three.js at the engine's exact sight radius (Tasks 11, 20);
 - server-side replay of every signed run, the live second-monitor board and the offline booth (Task 6);

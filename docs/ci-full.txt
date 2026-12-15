@@ -1,9 +1,10 @@
-CI on 48d517c, 15 Dec 2026, clean E2B sandboxes (8 vCPU / 8 GiB):
+CI on fec1500 and 1ef713d, 15 Dec 2026, clean E2B sandboxes (8 vCPU / 8 GiB):
 - typecheck, build, build:test: OK
-- pytest pipeline/tests: 101 passed
-- vitest: 37 files, 879 tests passed
-- scripts/measure.py: numbers.json; scripts/arrow.mjs: level 1's pool 3 levels, the arrow follower gets out of each 100% of 50 starts
+- pytest pipeline/tests: 103 passed (fec1500)
+- vitest: 38 files, 938 tests passed (1ef713d; Task 55 changed only unit tests)
+- Playwright (6 workers): 155 tests, 154 passed, 1 skipped (fec1500, 18.2 min)
 - docker build of the deploy image: OK
-- Playwright (6 workers): 152 tests, 151 passed, 1 skipped (17.3 min)
+- scripts/arrow.mjs: level 1's pool 4 levels; a follower of the gold ghost 0.3 s late gets out of each at least 84% of 50 starts (docs/ghosttune.txt, docs/ghostcatch.txt)
+- scripts/measure.py: numbers.json (1ef713d)
 
-Earlier record (a40d73e, 13 Dec): 103 pytest, 624 vitest, 104 Playwright passed. The commit message of e128611 counted the Playwright tests 6 times ("617"), because each of its 6 --shard jobs ran the whole suite; the right count is 104.
+Earlier record (a40d73e, 13 Dec): 103 pytest, 624 vitest, 104 Playwright passed. The commit message of e128611 counted the Playwright tests 6 times ("617"); the right count is 104.
