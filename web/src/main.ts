@@ -376,7 +376,7 @@ function release(code: string) {
   const k = DIRK[code];
   if (!k) return;
   keys.delete(k);
-  letGo();
+  letGo(k);
 }
 // Task 56.1: a key that goes down while it is already down is the keyboard repeating a held key, even when the event
 // does not say so (some keyboards and remote desktops send repeats without the flag): never a new press
@@ -407,7 +407,7 @@ function pollPad() {
   const now = readPads(navigator.getGamepads?.() ?? []);
   const fresh = padPresses(pad, now);
   if ((now.connected && !pad.connected) || fresh.length) words = 'pad';
-  if ([...pad.dirs].some(d => !now.dirs.has(d))) letGo();
+  for (const d of pad.dirs) if (!now.dirs.has(d)) letGo(d);
   pad = now;
   for (const p of fresh) queuePress(p);
 }
@@ -780,6 +780,7 @@ function showResult(r: Run) {
   const route = replayRoute(r.L, walk);
   shownRoute = routeToShow(r, route);
   go('result');
+  heldOver = new Set(ALL_DIRS.filter(rawHeld));
   if (!touched && r.outcome!.t >= MOVE_GRACE_S) askStill();   // over inside its first second: no time to have moved
   resultView = layoutResult(r, route);
   cam = fitResult(r, resultView.box);
@@ -789,9 +790,13 @@ function showResult(r: Run) {
 // starts it again, so taps or a hold that go on across the level's end never skip the result. Task 56.1: only a new
 // press leaves it: an arrow held down makes no press however long it is held (keydown skips repeats), so a hold
 // never leaves the result, and a new arrow pressed while another is held still does once the wait is over.
-let resultHeardAt = 0;   // stateT when the result last heard an arrow it did not take, or one let go
+// Task 57.2: only letting go of an arrow held across the level's end starts the wait again. The release of a press
+// made on the result itself does not: that press already did what it does (left, restarted the wait, or answered
+// "Still playing?"), and a quick tap whose key comes up before the next frame acts on its press still leaves.
+let resultHeardAt = 0;   // stateT when the result last heard an arrow it did not take, or one held over let go
+let heldOver = new Set<Dir>();   // arrows already held when the result opened, not yet let go
 const resultOpen = () => stateT - resultHeardAt > RESULT_DEAF_S;
-function letGo() { if (state === 'result') resultHeardAt = stateT; }
+function letGo(k: Dir) { if (state === 'result' && heldOver.delete(k)) resultHeardAt = stateT; }
 function resultPress() {
   if (asking) { asking = false; stateT = RESULT_DEAF_S; resultHeardAt = 0; sfx.blip(); return; }   // the run goes on where it was
   if (resultOpen()) next();   // "ARROW KEY FOR NEXT" shows, and works, from then on
