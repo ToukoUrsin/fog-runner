@@ -145,9 +145,13 @@ const codeSplit = () => splits.get(code() ?? '') ?? null;
 async function findWhere() {
   if (!isLoopbackHost(window.location.hostname)) return;
   where = await fetch('api/where', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null);
+  findCallAddress();
   window.setTimeout(findWhere, WHERE_EVERY_MS);
 }
-// the address phones reach /call at, with the chase's code: worked out each frame, its QR code only when it changes
+// the address phones reach /call at, with the chase's code: worked out each frame and as soon as the code or the
+// address changes (a board behind the game window draws no frames; its QR code and the code under it never disagree,
+// Task 57.2), its QR code only when it changes
+function findCallAddress() { setCallAddress(asking() ? null : callAddress(new URL(window.location.href), where, code())); }
 function setCallAddress(url: string | null) {
   if (url === callUrl) return;
   callUrl = url;
@@ -175,6 +179,7 @@ function hearLive(m: unknown) {
   chase.take(m, performance.now());
   const b = liveCode(m);
   if (b && (m as { src: string }).src === chase.source()) chaseCode = { src: chase.source(), code: b };
+  findCallAddress();
   const r = chase.current(performance.now());
   if (r) loadLiveMap(r.data);
 }
@@ -210,7 +215,7 @@ function draw(now: number) {
   const run = chase.current(now);
   const lay = layout(now);
   cx = boardX(now);
-  setCallAddress(asking() ? null : callAddress(new URL(window.location.href), where, code()));
+  findCallAddress();
   markFresh();
   if (fresh && fresh.since === null) fresh.since = now;
   text(g, "TODAY'S BEST", cx, lay.title, lay.titleSize, COL.goal, 800, 'center');
