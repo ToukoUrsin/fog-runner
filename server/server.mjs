@@ -83,10 +83,11 @@ function writeData(file, value) {
   } catch (e) { console.error('save', e.message); }
 }
 // every run is its own row, ties by the earlier run (rows.ts, as the game lists them); two runs with the same initials
-// are two rows
+// are two rows. A run sent with an id is listed with it, so the game that signed it finds its own row by that id
+// (Task 59.4) whatever its clock says.
 function boardNow() {
   const day = today();
-  return { day, scores: load(day).slice(0, BOARD_SIZE).map(({ initials, score, at }) => ({ initials, score, at })) };
+  return { day, scores: load(day).slice(0, BOARD_SIZE).map(({ initials, score, at, run }) => ({ initials, score, at, ...(run ? { run } : {}) })) };
 }
 const rankOf = (rows, row) => rows.indexOf(row) + 1;
 // which of the asked run ids (?have=id,id) are stored today: a device re-posts its signed runs that are not, as after a

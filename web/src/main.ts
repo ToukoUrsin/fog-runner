@@ -13,7 +13,7 @@ import { LEVELS_PER_RUN, pickLevels as pickDaily, today, DailyEntry } from './da
 import { Recorder, rewindsFor } from './record';
 import { Bump, nextBump } from './bump';
 import { Route, replayRoute, guide, Guide, routeNext, TRAIL_S, ghostKeeper, GhostKeeper, ghostNearGoal } from './route';
-import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, mergeSigned, rankOf, makesBoard } from './scores';
+import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, mergeSigned, rankOf, makesBoard, newRunId } from './scores';
 import { cacheForOffline } from './offline';
 import { keepRun, dropRun, keptRun, replayed } from './resume';
 import { lessonIn, countWords, reallyLine, clockAt, whoLine, taskLine, madeItLine, waitLine, callsPhrase } from './lesson';
@@ -219,9 +219,9 @@ async function fetchBoard() {
   const b = await loadBoard();
   board = b.scores; boardOffline = b.offline;
 }
-// the signed row shows at once; the server's board, when it answers, is merged around it
+// the signed row shows at once; the server's board, when it answers, is merged around it, matched by the run id
 async function submitScore(ini: string, score: number) {
-  const row: Entry = { initials: ini, score, at: Date.now() };
+  const row = { initials: ini, score, at: Date.now(), run: newRunId() };
   showBoard(withRow(board, row), row);
   await signRun({ initials: ini, levels: session!.ids, inputs: session!.inputs }, row);
   const b = await loadBoard();

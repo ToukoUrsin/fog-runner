@@ -247,7 +247,7 @@ describe('GET /api/scores', () => {
     expect(JSON.parse(r.body)).toEqual({ ok: true, rank: 2, score: pts(130) });
   });
 
-  it('shows initials, score and time only', async () => {
+  it('shows initials, score and time only for runs sent without an id', async () => {
     for (const e of (await board(s)).scores) expect(Object.keys(e).sort()).toEqual(['at', 'initials', 'score']);
   });
 
@@ -435,6 +435,31 @@ describe('one board: the server and the game list the same rows', () => {
     expect(b).toHaveLength(10);
     expect(b.map(e => e.score)).toEqual([...b.map(e => e.score)].sort((x, y) => y - x));
     expect(stored(dataDir)).toHaveLength(runs.length + 4);
+  });
+});
+
+// Task 59.4: "after signing, the game's own TODAY'S BOARD listed my one run twice; /api/scores had one" (the booth's
+// clock minutes off the server's). The server lists each run with the id it was sent with; the game finds it by that.
+describe('the board lists each run with its run id', () => {
+  let s: Server;
+  let S: typeof import('../web/src/scores.ts');
+  beforeAll(async () => {
+    s = await startServer(tempDir('runid'));
+    vi.stubGlobal('BroadcastChannel', undefined);
+    S = await import('../web/src/scores.ts');
+  });
+  afterAll(() => { vi.unstubAllGlobals(); return s.stop(); });
+
+  it('a run sent with an id is listed with it, once, and the game does not add its signed row again', async () => {
+    expect((await post(s, walked('ONE', 60, { id: 'booth0001' }))).status).toBe(200);
+    expect((await post(s, walked('TWO', 30))).status).toBe(200);
+    expect((await post(s, walked('ONE', 60, { id: 'booth0001' }))).status).toBe(200);   // an offline retry
+    const server = (await board(s)).scores as (Entry & { at: number; run?: string })[];
+    expect(server.map(e => [e.initials, e.run])).toEqual([['ONE', 'booth0001'], ['TWO', undefined]]);
+    const row = { initials: 'ONE', score: pts(60), at: server[0].at - 5 * 60000, run: 'booth0001' };   // a booth 5 min slow
+    const game = S.mergeSigned(server, row);
+    expect(game).toBe(server);
+    expect(S.rankOf(game, row)).toBe(1);
   });
 });
 

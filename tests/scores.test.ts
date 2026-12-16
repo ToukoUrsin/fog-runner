@@ -108,6 +108,37 @@ describe('the board after signing', () => {
   });
 });
 
+// Task 59.4: "after signing, the game's own TODAY'S BOARD listed my one run twice (#1 and #2); /api/scores had one".
+// The server stamps the run on its own clock, which may be minutes off the booth's: the run id finds it.
+describe('the signed run is found on the server board by its run id', () => {
+  const signed = { initials: 'ZZZ', score: 700, at: 10 * 60000, run: 'mine00001' };
+  const server = [
+    { initials: 'AAA', score: 900, at: 60000, run: 'other0001' },
+    { initials: 'ZZZ', score: 700, at: 13 * 60000, run: 'mine00001' },   // the server's clock 3 minutes ahead
+  ];
+  it('lists it once, at its place', () => {
+    const list = S.mergeSigned(server, signed);
+    expect(list).toBe(server);
+    expect(list.filter(e => e.initials === 'ZZZ')).toHaveLength(1);
+    expect(S.rankOf(list, signed)).toBe(2);
+  });
+  it("does not take another run with the same initials, score and time for it", () => {
+    const twin = [{ initials: 'ZZZ', score: 700, at: 10 * 60000 + 500, run: 'twin00001' }];
+    expect(S.mergeSigned(twin, signed)).toHaveLength(2);
+    expect(S.rankOf(S.mergeSigned(twin, signed), signed)).toBe(2);
+  });
+  it('still finds it on a server row without an id by initials, score and time', () => {
+    const old = [{ initials: 'ZZZ', score: 700, at: 10 * 60000 + 800 }];
+    expect(S.mergeSigned(old, signed)).toBe(old);
+  });
+  it('an offline board lists a run signed after it was last seen once, when the server board already had it', async () => {
+    store.set(LAST_SEEN, JSON.stringify({ day: today(), at: 11 * 60000, scores: server }));
+    store.set(localKey(), JSON.stringify([{ ...signed, at: 12 * 60000 }, { initials: 'NEW', score: 100, at: 12 * 60000, run: 'new000001' }]));
+    serverGone();
+    expect((await S.loadBoard()).scores.map(e => e.initials)).toEqual(['AAA', 'ZZZ', 'NEW']);
+  });
+});
+
 // Task 24: "the hosted board lost my signed run within minutes (the server restarted)"
 describe('resendLost', () => {
   const signedKey = () => 'fog-signed-' + today();

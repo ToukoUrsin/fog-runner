@@ -6,7 +6,7 @@
 import { today } from './daily';
 import { topRuns, sameRun } from './rows';
 
-export type Entry = { initials: string; score: number; at?: number };
+export type Entry = { initials: string; score: number; at?: number; run?: string };   // run: the run id (rows.ts)
 export type Board = { scores: Entry[]; offline: boolean };
 // what the server replays: today's three level ids and one record.ts input string per level
 export type SignedRun = { id: string; initials: string; levels: string[]; inputs: string[] };
@@ -56,15 +56,17 @@ function offlineBoard(): Entry[] {
   let seen: { day?: string; at?: number; scores?: Entry[] } = {};
   try { seen = JSON.parse(localStorage.getItem(LAST_SEEN) || '{}') ?? {}; } catch { /* unreadable: as if never seen */ }
   if (seen.day !== today() || !Array.isArray(seen.scores)) return localBoard();
-  const since = readList<Entry>(localKey()).filter(e => (e.at ?? 0) > (seen.at ?? 0));
-  return topRuns([...seen.scores, ...since]).slice(0, 10);
+  const listed = seen.scores;
+  const since = readList<Entry>(localKey()).filter(e => (e.at ?? 0) > (seen.at ?? 0) && !listed.some(s => sameRun(s, e)));
+  return topRuns([...listed, ...since]).slice(0, 10);
 }
 // the board the moment a run is signed, merged as the server merges it: the run is a row of its own
 export function withRow(list: Entry[], row: Entry): Entry[] {
   return topRuns([...list, row]);
 }
 // the server's board once it answers, with the signed row merged in the same way, so a run still in flight (or
-// offline) shows at once and a run the server already lists never shows twice
+// offline) shows at once and a run the server already lists never shows twice: the server lists each run with the id
+// it was signed with, and the signed row carries the same one (Task 59.4)
 export function mergeSigned(server: Entry[], row: Entry): Entry[] {
   return server.some(e => sameRun(e, row)) ? server : withRow(server, row);
 }
@@ -86,15 +88,16 @@ export function clearDeviceBoard() {
   localStorage.removeItem(signedKey());
 }
 
-// the client's own score goes on this device's board only; the server keeps the score it replays
-export async function signRun(run: Omit<SignedRun, 'id'>, row: Entry) {
+// the client's own score goes on this device's board only; the server keeps the score it replays. The run is sent with
+// the row's run id (newRunId), and the server lists it with that id.
+export async function signRun(run: Omit<SignedRun, 'id'>, row: Entry & { run: string }) {
   addLocal(row);
-  const signed = { ...run, id: runId() };
+  const signed = { ...run, id: row.run };
   localStorage.setItem(signedKey(), JSON.stringify([...readList<SignedRun>(signedKey()), signed].slice(-LOCAL_KEPT)));
   localStorage.setItem(OUTBOX, JSON.stringify([...readList<SignedRun>(OUTBOX), signed]));
   await Promise.race([flushOutbox(), new Promise(r => window.setTimeout(r, SIGN_WAIT_MS))]);
 }
-function runId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
+export function newRunId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
 
 let sending: Promise<void> = Promise.resolve();
 // one pass at a time, so a run is never in flight twice
