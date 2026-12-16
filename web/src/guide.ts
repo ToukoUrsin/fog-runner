@@ -131,12 +131,15 @@ export function cardAlpha(t: number) { return smooth((FRAME_S - t) / CARD_FADE_S
 
 // Task 34: no catch from off the screen. A sight that can reach the light within MARK_AHEAD s (engine.ts
 // closingSights) while its enemy's dot is off the screen gets a red chevron on ARROW_BOX's edge, pointing at the
-// enemy, with the player's name; it grows from MARK_MIN to MARK_MAX as the sight closes in.
+// enemy, with the player's name; it grows from MARK_MIN to MARK_MAX as the sight closes in. Task 59.1: so does one
+// whose dot is on the screen under a HUD part (hidden), which the HUD now covers like any other part of the map.
 export const MARK_MIN = 40, MARK_MAX = 88;   // the chevron's length, canvas units at hudK 1
+// how far the marks' edge keeps from the HUD (clearOfHud) at HUD scale k: the largest chevron's half and its outline
+export const markGap = (k: number) => (MARK_MAX / 2 + 6) * k;
 // names: the players the mark stands for (more than one once marks are merged, layMarks)
 export interface SightMark { x: number; y: number; angle: number; size: number; name: string; names: string[] }
-export function sightMark(p: Pt, name: string, reachIn: number, box: Box = ARROW_BOX): SightMark | null {
-  const a = edgeArrow(p, box);
+export function sightMark(p: Pt, name: string, reachIn: number, box: Box = ARROW_BOX, hidden = false): SightMark | null {
+  const a = hidden ? toEdge(boxCentre(box), p, box) : edgeArrow(p, box);
   if (!a) return null;
   const close = 1 - Math.max(0, Math.min(1, reachIn / MARK_AHEAD));
   return { ...a, size: MARK_MIN + (MARK_MAX - MARK_MIN) * close, name, names: [name] };
@@ -200,13 +203,31 @@ export interface Arrow { x: number; y: number; angle: number }   // screen point
 // main.ts projects engine.ts downhill()), or straight at p without one
 export function edgeArrow(p: Pt, box: Box = ARROW_BOX, way: Pt | null = null): Arrow | null {
   if (p[0] >= 0 && p[0] <= W && p[1] >= 0 && p[1] <= H) return null;
-  const [x0, y0, x1, y1] = box;
-  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-  const [dx, dy] = way && (way[0] || way[1]) ? way : [p[0] - cx, p[1] - cy];
+  const c = boxCentre(box);
+  return way && (way[0] || way[1]) ? toEdge(c, [c[0] + way[0], c[1] + way[1]], box) : toEdge(c, p, box);
+}
+const boxCentre = ([x0, y0, x1, y1]: Box): Pt => [(x0 + x1) / 2, (y0 + y1) / 2];
+// where the line from `from` (inside box) toward p leaves box, pointing toward p; null when p is `from`
+function toEdge([cx, cy]: Pt, p: Pt, [x0, y0, x1, y1]: Box): Arrow | null {
+  const dx = p[0] - cx, dy = p[1] - cy;
+  if (!dx && !dy) return null;
   const tx = dx ? ((dx > 0 ? x1 : x0) - cx) / dx : Infinity, ty = dy ? ((dy > 0 ? y1 : y0) - cy) / dy : Infinity;
   const t = Math.min(tx, ty);
   return { x: cx + dx * t, y: cy + dy * t, angle: Math.atan2(dy, dx) };
 }
+// Task 59.1: the box the edge marks and the goal arrow run on, kept `gap` clear of every HUD part (hud: their boxes as
+// drawn), so the HUD never covers them and they never cover it. A part within gap of the box takes off the box's side
+// that loses the least of it.
+export function clearOfHud(box: Box, hud: Box[], gap: number): Box {
+  return hud.reduce((b, h) => trimOff(b, [h[0] - gap, h[1] - gap, h[2] + gap, h[3] + gap]), box);
+}
+function trimOff(b: Box, [hx0, hy0, hx1, hy1]: Box): Box {
+  const [x0, y0, x1, y1] = b;
+  if (hx1 <= x0 || hx0 >= x1 || hy1 <= y0 || hy0 >= y1) return b;
+  const cuts: Box[] = [[Math.max(x0, hx1), y0, x1, y1], [x0, y0, Math.min(x1, hx0), y1], [x0, Math.max(y0, hy1), x1, y1], [x0, y0, x1, Math.min(y1, hy0)]];
+  return cuts.reduce((best, c) => (area(c) > area(best) ? c : best));
+}
+const area = ([x0, y0, x1, y1]: Box) => Math.max(0, x1 - x0) * Math.max(0, y1 - y0);
 // Task 35.6: on a short screen the HUD grows (main.ts hudK) and the "Reach the ... unseen" banner rose over ARROW_BOX's
 // bottom edge, so the gold arrow sat on it. The goal arrow runs on ARROW_BOX with its bottom edge kept ARROW_CLEAR
 // above the banner's top as drawn (render.ts arrowBox is 29 units from the arrow's point to its edge, then a gap).

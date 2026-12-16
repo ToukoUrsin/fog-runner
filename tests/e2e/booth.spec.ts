@@ -1902,6 +1902,7 @@ for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
 // (and in step with the screen above it) and at least 12 CSS px on the phone.
 // Task 35.6: the gold goal arrow never sits on the "Reach the ... unseen" banner (at 844x390 the grown banner rose
 // over the arrow's edge).
+// Task 59.1: the HUD panels draw over the map and its dots; a closing enemy under a panel shows as an edge mark.
 for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
   test.describe(`labels in the first seconds at ${width}x${height}`, () => {
     test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
@@ -1934,7 +1935,7 @@ for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
           while (playS <= 5) {
             const state = f.state().state;
             if (state !== 'intro' && state !== 'play') break;
-            out.push({ state, t: f.state().stateT, ...f.labels() });
+            out.push({ state, t: f.state().stateT, ...f.labels(), sights: f.sights(), marks: f.marks() });
             f.tick(30);
             if (state === 'play') playS += 0.5;
           }
@@ -1962,9 +1963,14 @@ for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
             arrows++;
             expect(overlap(s.arrow, s.banner), `${at}: the goal arrow on the goal banner`).toBe(false);
           }
-          // Task 28.4: the HUD never covers an enemy's dot: one under a HUD part is drawn again over it
-          if (s.state === 'play') for (const d of s.dots.filter((d: any) => d.enemy && s.hud.some((b: number[]) => overlap(d.box, b)))) {
-            expect(s.raised.some((r: any) => r.s === d.s), `${at}: ${d.s}'s dot under the HUD`).toBe(true);
+          // Task 59.1: the HUD draws over the map; a closing enemy whose dot a HUD part covers gets an edge mark, and no
+          // mark sits on the HUD
+          if (s.state === 'play') {
+            const closing = new Set(s.sights.map((c: any) => c.name.toUpperCase()));
+            for (const d of s.dots.filter((d: any) => d.enemy && closing.has(d.s.toUpperCase()) && s.hud.some((b: number[]) => overlap(d.box, b)))) {
+              expect(s.marks.some((m: any) => m.names.includes(d.s.toUpperCase())), `${at}: ${d.s}'s dot under the HUD is marked`).toBe(true);
+            }
+            for (const m of s.marks) for (const b of s.hud) expect(overlap(m.box, b), `${at}: the ${m.name} mark on the HUD`).toBe(false);
           }
           expect(s.tagPx, `${at}: name tags in CSS px`).toBeGreaterThanOrEqual(width >= 1280 ? 14 * width / 1280 - 0.01 : 12 - 0.05);
         }

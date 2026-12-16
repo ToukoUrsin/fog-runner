@@ -1,7 +1,7 @@
 import { LevelData, Run, Walk, FPS, RC, MAPN, GOALR, downhill, wayPath, danger, alertLevel, closingSights, Closing } from './engine';
-import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, RUNNER_Z, RUNNER_HALO, drawMap, drawWorld, drawBump, drawClose, drawWait, drawGhost, drawGhostWord, ghostWordBox, GHOST_WAIT, GHOST_THIS_WAY, drawPing, drawSlabOverlay, drawGoalArrow, arrowFootprint, arrowBox, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN, drawDotsOver, raisedDots, drawSightMark, markNameWidth } from './render';
+import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, RUNNER_Z, RUNNER_HALO, drawMap, drawWorld, drawBump, drawClose, drawWait, drawGhost, drawGhostWord, ghostWordBox, GHOST_WAIT, GHOST_THIS_WAY, drawPing, drawSlabOverlay, drawGoalArrow, arrowFootprint, arrowBox, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN, dotRadius, drawSightMark, markNameWidth } from './render';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, miniScale, tagMin, resultScale, HUD_SMALLEST, MINI_SIZE } from './hud';
-import { Placed, Tag, placeTags } from './labels';
+import { Placed, Tag, placeTags, dotBox, underHud } from './labels';
 import { stackLines, stackScale, lineBox } from './card';
 import { Slab, createSlab, PUCK_H } from './slab';
 import { fairTilt, lookAhead, runnerSpan, sightCircles, slabFrame, FAIR_TILT_MIN } from './slabgeo';
@@ -18,7 +18,7 @@ import { cacheForOffline } from './offline';
 import { keepRun, dropRun, keptRun, replayed } from './resume';
 import { lessonIn, countWords, reallyLine, clockAt, whoLine, taskLine, madeItLine, waitLine, callsPhrase } from './lesson';
 import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
-import { introCam, frameAll, introPoints, followCam, blendCam, FOLLOW_SPAN, edgeArrow, arrowRunBox, clearOfSight, Circle, vignetteStrength, warningsOn, introLayout, ontoMap, IntroLayout, TOP_LAYOUT, BAND_FADE, cardAlpha, sightMark, SightMark, layMarks, markLabelAt, markBox, sightTarget, widenFor } from './guide';
+import { introCam, frameAll, introPoints, followCam, blendCam, FOLLOW_SPAN, edgeArrow, arrowRunBox, ARROW_BOX, clearOfHud, markGap, clearOfSight, Circle, vignetteStrength, warningsOn, introLayout, ontoMap, IntroLayout, TOP_LAYOUT, BAND_FADE, cardAlpha, sightMark, SightMark, layMarks, markLabelAt, markBox, sightTarget, widenFor } from './guide';
 import { INTRO_S, INTRO_DEAF_S, WALK_OFF_S, INITIALS_DEAF_S, RESULT_DEAF_S, RESULT_WAIT_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
 import { LIVE_CHANNEL, LIVE_URL, LiveRun, LiveSender, Post, ServerRelay, allOf, liveRun } from './live';
 import { asSplit, calledLine, splitFor } from './line';
@@ -1135,7 +1135,6 @@ function drawPlay() {
   hudAt(W / 2, H, () => text(g, `Reach the ${goalLabel(L)} unseen`, W / 2, 1052, 34, COL.goal, 800, 'center'), goalLift());
   hudAt(W, H, () => text(g, `LEVEL ${session!.i + 1}/${LEVELS_PER_RUN}   SCORE ${total()}`, W - 40, 1052, 26, COL.dim, 700, 'right', FONT.mono));
   if (hudMini) hudAt(0, H, () => minimap(g, r, t, r.x, r.y, MINI.x, MINI.y, MINI.size, hudLegend, miniWay(r)), 0, miniK);
-  drawDotsOver(g, hud);
   if (finger) drawStick(stickView(finger));
   drawRewindNote();
 }
@@ -1186,7 +1185,7 @@ function miniWay(r: Run): [number, number][] {
 }
 // Task 28.4: on a short screen (a phone held sideways) the grown top HUD covered enemies coming from the top edge. The
 // play camera's centre moves down there by the top HUD's height, so the runner is drawn that much below the middle of
-// the screen; an enemy dot the HUD still covers is drawn over it (drawPlay). The booth screen (hudK 1) is unchanged.
+// the screen; an enemy dot the HUD still covers gets an edge mark (sightsShown). The booth screen (hudK 1) is unchanged.
 // Task 34: it widens (guide.ts widenFor) to keep the soonest closing sight in frame with the runner.
 function playCam(r: Run, span: number): Cam {
   const drop = hudK > 1 ? topHudBottom() : 0;
@@ -1195,7 +1194,9 @@ function playCam(r: Run, span: number): Cam {
   return followCam(r.x, r.y + drop * wide / H, wide, !slab);
 }
 // Task 34: no catch from off the screen. Every sight closing in on the runner (engine.ts closingSights) as last drawn:
-// whether its dome shows on the screen, and its red chevron on the screen's edge while its dot is off the screen
+// whether its dome shows on the screen, and its red chevron on the screen's edge while its dot is off the screen.
+// Task 59.1: the HUD draws over the map and its dots; a dot under a HUD part gets a chevron too, and the chevrons run
+// on ARROW_BOX kept clear of the HUD as drawn (guide.ts clearOfHud).
 type ShownSight = Closing & { inView: boolean; mark: SightMark | null };
 let shownSights: ShownSight[] = [];
 // Task 56.2: the chevrons as drawn, overlapping ones merged (guide.ts layMarks): each with its name's centre and
@@ -1214,10 +1215,12 @@ function laidMarks(sights: ShownSight[]): ShownMark[] {
   return marks.map(m => ({ mark: m, label: markLabelAt(m, hudK, width(m.name)), box: markBox(m, hudK, width(m.name)) }));
 }
 function sightsShown(r: Run, t: number): ShownSight[] {
+  const hud = playHud(), box = clearOfHud(ARROW_BOX, hud, markGap(hudK)), dotR = dotRadius(H / cam.span);
   return closingSights(r.L, t, r.x, r.y).map(c => {
     const [cx, cy, rad] = screenCircle(c.at[0], c.at[1], c.r);
     const inView = cx + rad > 0 && cx - rad < W && cy + rad > 0 && cy - rad < H;
-    return { ...c, inView, mark: sightMark([cx, cy], c.name.toUpperCase(), c.reachIn) };
+    const hidden = underHud(dotBox(cx, cy, dotR), hud);
+    return { ...c, inView, mark: sightMark([cx, cy], c.name.toUpperCase(), c.reachIn, box, hidden) };
   });
 }
 const topHudBottom = () => Math.max(...playHud().slice(0, 2).map(b => b[3]));
@@ -1611,12 +1614,12 @@ if (TEST) {
       footer: attractFooter(attractRun)?.box ?? null, best: board.length ? BEST_PANEL : null,
     } : null),
     // the words drawn over the map in the last frame (YOU, the goal's name, name tags), the dots YOU and the tags keep
-    // off (s: the actor's tag, or YOU for the light; enemy: an enemy's) and the play HUD's boxes; raised: the enemies'
-    // dots drawn again over the HUD (Task 28.4); tagPx: the pros' name tags as last drawn, in CSS px; arrow: the gold
+    // off (s: the actor's tag, or YOU for the light; enemy: an enemy's) and the play HUD's boxes (drawn over the map,
+    // Task 59.1); tagPx: the pros' name tags as last drawn, in CSS px; arrow: the gold
     // goal arrow's box as last drawn in play (null when not drawn), banner: the goal banner's box (Task 35.6); goal:
     // the goal's name and its centre on the screen (Task 43.4)
     labels: () => ({
-      words: drawnLabels(), dots: drawnDotBoxes(), hud: playHud(), raised: raisedDots(), tagPx: drawnTagSize() * cv.getBoundingClientRect().width / W,
+      words: drawnLabels(), dots: drawnDotBoxes(), hud: playHud(), tagPx: drawnTagSize() * cv.getBoundingClientRect().width / W,
       arrow: state === 'play' && shownArrow ? arrowBox(shownArrow) : null, banner: bannerBox(),
       goal: run ? { s: goalLabel(run.L), at: onScreen(run.L.goal[0], run.L.goal[1]) } : null,
     }),

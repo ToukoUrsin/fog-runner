@@ -55,10 +55,8 @@ export function outTo(near: number, far: number, step = 12): number[] {
 
 // an actor's dot (radius r on screen) as a box words keep off
 export const dotBox = (x: number, y: number, r: number): Box => [x - r, y - r, x + r, y + r];
-// the enemies' dots that any of `boxes` (the HUD's parts) covers, even in part
-export function dotsUnder(dots: { s: string; box: Box; enemy: boolean }[], boxes: Box[]): { s: string; box: Box }[] {
-  return dots.filter(d => d.enemy && boxes.some(b => overlaps(d.box, b))).map(d => ({ s: d.s, box: d.box }));
-}
+// Task 59.1: a dot that any of `hud` (the HUD's parts as drawn) covers, even in part, is hidden by it
+export function underHud(dot: Box, hud: Box[]) { return hud.some(b => overlaps(dot, b)); }
 
 // the goal's name above its ring (top: the ring's top on screen), else below it (bottom), each moved inside the screen
 // if it must; around: when both are taken (Task 43.4: on a phone the grown match panel took both, and the name hid

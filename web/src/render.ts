@@ -2,7 +2,7 @@ import { LevelData, Run, RC, RT, MAPN, GOALR, NWC, Threat, Alert, warns, heading
 import { MARK_S } from './pings';
 import { wallContours, Loop } from './walls';
 import { Bump, bumpAge } from './bump';
-import { Box, Placed, Screen, Seg, Tag, placeYou, outTo, placeGoal, placeArrowLabel, placeTags, byPriority, dotBox, dotsUnder } from './labels';
+import { Box, Placed, Screen, Seg, Tag, placeYou, outTo, placeGoal, placeArrowLabel, placeTags, byPriority, dotBox } from './labels';
 import type { SightMark } from './guide';
 export type { Box, Seg };
 
@@ -26,18 +26,8 @@ export function drawnLabels() { return drawnWords.map(p => ({ s: p.s, box: p.box
 // the dots "YOU" and the tags keep off in the last drawn frame: each actor's (s: its tag) and the light's (s: 'YOU')
 let drawnDots: { s: string; box: Box; enemy: boolean }[] = [];
 export function drawnDotBoxes() { return drawnDots; }
-// Task 28.4: the HUD never covers an enemy dot. An enemy's dot that the HUD's parts (boxes) cover in the last drawn
-// frame is drawn again over them; raised: those dots (s: the enemy's tag), for the tests.
-let raised: { s: string; box: Box }[] = [];
-export function raisedDots() { return raised; }
-export function drawDotsOver(g: CanvasRenderingContext2D, boxes: Box[]) {
-  raised = dotsUnder(drawnDots, boxes);
-  for (const d of raised) {
-    const [x0, y0, x1, y1] = d.box, r = (x1 - x0) / 2;
-    g.fillStyle = 'rgba(3,5,10,0.85)'; g.beginPath(); g.arc((x0 + x1) / 2, (y0 + y1) / 2, r + 3, 0, Math.PI * 2); g.fill();
-    glowDot(g, (x0 + x1) / 2, (y0 + y1) / 2, r, COL.enemy, 1.6);
-  }
-}
+// an actor's dot radius on the screen at s screen pixels per map unit
+export const dotRadius = (s: number) => Math.max(7, 120 * s);
 // the pros' name tags (canvas units): larger as the camera zooms in, never under the smallest size main.ts sets from
 // the window (hud.ts tagMin()): TAG_MIN, which is 14 CSS px on a 1280x720 screen and grows with the screen (21 px on
 // the 1080p booth), or more on a short screen so a tag is never under 12 CSS px (a phone held sideways)
@@ -294,7 +284,7 @@ export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: numb
     g.save(); g.translate(x, y); g.rotate(Math.PI / 4); g.fillRect(-7, -7, 14, 14); g.restore();
   }
   // players
-  const r = Math.max(7, 120 * s);
+  const r = dotRadius(s);
   const tags: Omit<Tag, 'w'>[] = [];
   for (const p of [...run.allies.map(a => ({ ...a, team: 'ally' })), ...run.enemies.map(e => ({ ...e, fan: false, team: 'enemy' }))]) {
     if (!p.tr.isAlive(t)) continue;
@@ -351,7 +341,7 @@ let arrowWord: Placed | null = null;
 function drawLabels(g: CanvasRenderingContext2D, s: number, L: LevelData, goal: GoalOnScreen, light: [number, number] | null, tags: Omit<Tag, 'w'>[], avoid: Box[], arrow: EdgeArrow | null, lines: Seg[], named: string[]) {
   const taken = [...avoid];
   if (arrow) taken.push(arrowBox(arrow));
-  const r = Math.max(7, 120 * s);
+  const r = dotRadius(s);
   drawnDots = tags.map(t => ({ s: t.s, box: dotBox(t.x, t.y, r), enemy: !!t.enemy }));
   if (light) drawnDots.push({ s: 'YOU', box: dotBox(light[0], light[1], RUNNER_R), enemy: false });
   const dots = drawnDots.map(d => d.box);

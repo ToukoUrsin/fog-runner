@@ -3,7 +3,7 @@
 // camera to keep the nearest one in frame. Made-up levels, no GRID data.
 import { describe, it, expect } from 'vitest';
 import { closingSights, Run, Walk, RC, RT, SPEED, FPS, NWC, MARK_AHEAD, LevelData, PlayerData, TowerData } from '../web/src/engine';
-import { sightMark, sightTarget, widenFor, followCam, layMarks, markBox, closingWord, SightMark, ARROW_BOX, MARK_MIN, MARK_MAX, WIDEN_MAX, FOLLOW_SPAN } from '../web/src/guide';
+import { sightMark, sightTarget, widenFor, followCam, layMarks, markBox, closingWord, clearOfHud, markGap, SightMark, ARROW_BOX, MARK_MIN, MARK_MAX, WIDEN_MAX, FOLLOW_SPAN } from '../web/src/guide';
 import { overlaps } from '../web/src/labels';
 import { toScreen, W, H } from '../web/src/render';
 import { random } from '../scripts/bots';
@@ -81,6 +81,32 @@ describe('the edge chevron', () => {
     expect(m.name).toBe('QUAD');
     expect(m.x).toBeCloseTo(ARROW_BOX[2], 6);
     expect(m.angle).toBeCloseTo(Math.atan2(H / 2 - (ARROW_BOX[1] + ARROW_BOX[3]) / 2, W + 400 - (ARROW_BOX[0] + ARROW_BOX[2]) / 2), 6);
+  });
+
+  // Task 59.1: "Quid's red dot covered the TIME digits": the HUD draws over the map, and a dot under it is marked
+  it('marks a dot on the screen hidden under a HUD part, on the box\'s edge, pointing at the dot', () => {
+    const box = clearOfHud(ARROW_BOX, [[W - 330, 26, W - 28, 184]], markGap(1));
+    expect(sightMark([W - 200, 100], 'QUID', 1, box)).toBeNull();
+    const m = sightMark([W - 200, 100], 'QUID', 1, box, true)!;
+    const [x0, y0, x1, y1] = box, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    expect(m.x === x0 || m.x === x1 || Math.abs(m.y - y0) < 1e-6 || Math.abs(m.y - y1) < 1e-6).toBe(true);
+    expect(m.angle).toBeCloseTo(Math.atan2(100 - cy, W - 200 - cx), 6);
+  });
+
+  it('runs on a box kept markGap clear of every HUD part, at every HUD scale', () => {
+    const overlaps = (a: number[], b: number[]) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+    for (const k of [1, 1.5, 2.2]) {
+      const hud: [number, number, number, number][] = [[28, 26, 28 + 640 * k, 26 + 150 * k], [W - 330 * k, 26, W - 28, 26 + 158 * k],
+        [W / 2 - 380 * k, H - 66 * k, W / 2 + 380 * k, H - 16], [40, H - 420 * k, 40 + 266 * k, H - 20]];
+      const box = clearOfHud(ARROW_BOX, hud, markGap(k)), g = markGap(k);
+      for (const h of hud) expect(overlaps(box, [h[0] - g, h[1] - g, h[2] + g, h[3] + g]), `k ${k}: ${h}`).toBe(false);
+      expect(box[0] < W / 2 && box[2] > W / 2 && box[1] < H / 2 && box[3] > H / 2, `k ${k}: the screen's centre inside`).toBe(true);
+    }
+  });
+
+  it('keeps the box as it is with no HUD part near it', () => {
+    expect(clearOfHud(ARROW_BOX, [], 50)).toEqual(ARROW_BOX);
+    expect(clearOfHud(ARROW_BOX, [[0, 0, 10, 10]], 50)).toEqual(ARROW_BOX);
   });
 
   it('grows from MARK_MIN to MARK_MAX as the sight closes in', () => {

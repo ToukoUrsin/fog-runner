@@ -1,7 +1,7 @@
 // Words over the map never sit on each other: YOU keeps its spot, the goal's name and the name tags move or hide,
 // and everything stays inside the screen by a margin.
 import { describe, it, expect } from 'vitest';
-import { Box, Screen, Seg, overlaps, placeYou, outTo, placeGoal, placeTags, placeArrowLabel, byPriority, lineCover, dotBox, dotsUnder } from '../web/src/labels';
+import { Box, Screen, Seg, overlaps, placeYou, outTo, placeGoal, placeTags, placeArrowLabel, byPriority, lineCover, dotBox, underHud } from '../web/src/labels';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, miniScale, tagMin, resultScale, MIN_TEXT_CSS, HUD_SMALLEST, MINI_MIN_CSS, RESULT_MIN_CSS, MINI_SIZE } from '../web/src/hud';
 import { tagFont, TAG_MIN } from '../web/src/render';
 
@@ -316,22 +316,18 @@ describe('the HUD on short screens', () => {
   });
 });
 
-// Task 28.4: an enemy's dot under the HUD is drawn again over it; these are the dots that need it
-describe('enemy dots under the HUD', () => {
+// Task 59.1: the HUD draws over the map; a dot any HUD part covers, even in part, is hidden (and marked on the edge)
+describe('dots under the HUD', () => {
   const hud: Box[] = [[28, 26, 560, 240], [1500, 26, 1892, 250]];
-  const dots = [
-    { s: 'Loki', box: dotBox(300, 230, 16), enemy: true },      // its lower part under the level panel
-    { s: 'Zven', box: dotBox(900, 120, 16), enemy: true },      // between the panels
-    { s: 'Blaber', box: dotBox(1600, 100, 16), enemy: false },  // an ally under the time panel
-    { s: 'YOU', box: dotBox(1700, 200, 17), enemy: false },
-    { s: 'Apa', box: dotBox(1880, 260, 16), enemy: true },      // touching the time panel's corner
-  ];
 
-  it('are the enemies whose dot any HUD part covers, even in part', () => {
-    expect(dotsUnder(dots, hud).map(d => d.s)).toEqual(['Loki', 'Apa']);
+  it('are hidden when any HUD part covers them, even in part', () => {
+    expect(underHud(dotBox(300, 230, 16), hud), 'its lower part under the level panel').toBe(true);
+    expect(underHud(dotBox(1880, 260, 16), hud), "touching the time panel's corner").toBe(true);
+    expect(underHud(dotBox(1600, 100, 16), hud), 'inside the time panel').toBe(true);
   });
 
-  it('are none when nothing covers them', () => {
-    expect(dotsUnder(dots, [])).toEqual([]);
+  it('are not between the panels, nor with no HUD', () => {
+    expect(underHud(dotBox(900, 120, 16), hud)).toBe(false);
+    expect(underHud(dotBox(300, 230, 16), [])).toBe(false);
   });
 });
