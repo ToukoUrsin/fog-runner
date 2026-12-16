@@ -579,4 +579,36 @@ test.describe('the hosted server pairs each game with its own code', () => {
       await Promise.all([...a.contexts, elsewhere].map(c => c.close()));
     }
   });
+
+  // Task 59.5: a /board opened cold (no code, another browser) shows the QR code of the game whose run started last
+  // on this server in the last 2 minutes, and with several live still offers to type a code
+  test('a /board opened cold shows the newest game, and offers to type a code', async ({ browser }) => {
+    const errors: string[] = [];
+    const a = await visitor(browser, errors), b = await visitor(browser, errors);
+    const elsewhere = await boothContext(browser, hosted.url, { width: 1920, height: 1080 });
+    try {
+      const board = await elsewhere.newPage();
+      board.on('pageerror', e => errors.push(String(e)));
+      await board.route('**/api/where', async route => {
+        const real = await (await route.fetch()).json();
+        await route.fulfill({ json: { ...real, host: '127.0.0.1', port: hosted.port } });
+      });
+      await board.goto('/board');
+      await board.waitForFunction(() => (window as any).__board?.live() === true, null, { timeout: 10000 });
+      const newest = (await line(b.board)).code;
+      await board.waitForFunction(c => { const l = (window as any).__board.line(); return l.shown && l.code === c; }, newest, { timeout: 8000, polling: 50 });
+      expect(await board.evaluate(() => (window as any).__board.asking())).toBe(false);
+      expect(await board.evaluate(() => (window as any).__board.choosing())).toBe(true);
+      expect((await line(board)).url).toBe(`${hosted.url}/call?b=${newest}`);
+
+      // typing the other game's code shows that game
+      const other = (await line(a.board)).code;
+      await board.keyboard.type(other.toLowerCase());
+      await board.waitForFunction(c => (window as any).__board.line().code === c, other, { timeout: 5000, polling: 50 });
+      expect(await board.evaluate(() => (window as any).__board.choosing())).toBe(false);
+      expect(errors).toEqual([]);
+    } finally {
+      await Promise.all([...a.contexts, ...b.contexts, elsewhere].map(c => c.close()));
+    }
+  });
 });

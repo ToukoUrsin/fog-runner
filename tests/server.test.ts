@@ -1560,6 +1560,45 @@ describe('booth codes (Task 39.2)', () => {
     });
   });
 
+  // Task 59.5: a /board opened cold shows the game live most recently in the last 2 minutes
+  describe('the newest live game (api/where)', () => {
+    let s: Server;
+    beforeAll(async () => { s = await startServer(tempDir('newest'), NOON, SITE.webRoot, { PAIRING: 'game' }); });
+    afterAll(() => s.stop());
+
+    let seq = 0;
+    const intro = { id: IDS[0], level: 0, levels: 3, phase: 'intro', data: 'data/', goalName: 'the goal', runner: [1000, 1000], trail: [], enemies: [], outcome: null };
+    async function live(src: string, run: unknown = intro) {
+      const body = JSON.stringify({ src, seq: ++seq, run });
+      expect((await fetch(s.url + '/api/live', { method: 'POST', headers: { 'content-type': 'application/json' }, body })).status).toBe(204);
+      await new Promise(res => setTimeout(res, 70));
+    }
+    const codeOf = async (src: string): Promise<string | null> => (await (await fetch(s.url + `/api/calls?game=${src}`)).json()).b;
+
+    it('names no game before any plays', async () => {
+      expect(await where(s)).toMatchObject({ code: null, newest: null, games: 0 });
+    });
+
+    it('names the game whose run started last, and counts the games live', async () => {
+      await live('first');
+      expect(await where(s)).toMatchObject({ newest: await codeOf('first'), games: 1 });
+      await live('second');
+      expect(await where(s)).toMatchObject({ newest: await codeOf('second'), games: 2 });
+      // the first game still sending (ten times a second in play) does not take the board back
+      await live('first');
+      expect(await where(s)).toMatchObject({ newest: await codeOf('second'), games: 2 });
+      // its next run does
+      await live('first', null);
+      await live('first');
+      expect(await where(s)).toMatchObject({ newest: await codeOf('first'), games: 2 });
+    });
+
+    it('names none once every game has been quiet for 2 minutes', async () => {
+      await s.setClock(`${DAY}T12:02:30.000Z`);
+      expect(await where(s)).toMatchObject({ newest: null, games: 0 });
+    });
+  });
+
   // Task 50.4: a game window keeps one code (pairing.ts keptPair) for its whole session, a reload included
   describe("a game window's own code on the hosted server", () => {
     let s: Server;

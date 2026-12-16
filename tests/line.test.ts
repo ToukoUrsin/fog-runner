@@ -1,7 +1,7 @@
 // Task 36: what /board and the result screen say about the line's calls, and the /call address in /board's QR code.
 // Task 39.2: the address carries the booth code of the game in the chase.
 import { describe, it, expect } from 'vitest';
-import { asSplit, boardCode, boardLine, callAddress, calledLine, isLoopbackHost, liveCode, shortAddress, showsLive, splitFor, splitLine, wantedCode } from '../web/src/line';
+import { asSplit, boardCode, boardLine, callAddress, calledLine, isLoopbackHost, liveCode, offersCode, shortAddress, showsLive, splitFor, splitLine, wantedCode } from '../web/src/line';
 import type { Split } from '../web/src/calls';
 import { qrCode } from '../web/src/qr';
 
@@ -141,5 +141,27 @@ describe('the one game a board shows (Task 41.4)', () => {
     expect(showsLive({ src: 'g3', run: null }, null, 'WXYZ')).toBe(false);
     expect(showsLive({ src: 'g1', b: 'WXYZ', run: null }, null, null)).toBe(false);
     expect(showsLive(null, null, 'WXYZ')).toBe(false);
+  });
+});
+
+// Task 59.5: a /board opened cold shows the game live on the server most recently
+describe('the game a board opened cold shows (Task 59.5)', () => {
+  const hosted = { host: null, port: 8080, code: null, newest: 'HJKL', games: 1 };
+  it('wants the newest live game when it was given no code and the server has none of its own', () => {
+    expect(wantedCode(null, hosted)).toBe('HJKL');
+    expect(boardCode(null, hosted)).toBe('HJKL');
+    expect(wantedCode(null, { ...hosted, newest: null, games: 0 })).toBeNull();
+    expect(wantedCode(null, { ...hosted, newest: 'hjkl' })).toBeNull();
+  });
+  it('keeps a code it was given, and the booth server\'s own, over the newest', () => {
+    expect(wantedCode('WXYZ', hosted)).toBe('WXYZ');
+    expect(wantedCode(null, { ...hosted, code: 'ABCD' })).toBe('ABCD');
+  });
+  it('offers to type a code only while it shows the newest of several live games', () => {
+    expect(offersCode(null, { ...hosted, games: 2 })).toBe(true);
+    expect(offersCode(null, hosted)).toBe(false);
+    expect(offersCode('WXYZ', { ...hosted, games: 2 })).toBe(false);
+    expect(offersCode(null, { ...hosted, code: 'ABCD', games: 2 })).toBe(false);
+    expect(offersCode(null, null)).toBe(false);
   });
 });
