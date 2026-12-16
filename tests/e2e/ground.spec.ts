@@ -1,10 +1,11 @@
-// Task 18: a stranger plays by the gold goal arrow. Every half second they hold the arrow key nearest to the way the
-// arrow points (guide.ts edgeArrow(), along the ground from the runner: main.ts goalWay(); toward the goal itself where
-// the way is empty). Doing that from the start of today's level 1 must end at the goal or in a sight dome within the
-// level's time, and the runner must never stand still for more than half a second on the way: a long wall hit head on
-// slides along it toward the goal (engine.ts alongWall()). One key held all level is not asked for: on
-// 3000378-g3-3654-blaber-home, Up alone runs past the goal's row and then rightly stops against the wall beyond it,
-// with the goal behind.
+// Task 18: a stranger plays by the guide. Every half second they hold the arrow key nearest to the way on along the
+// route (main.ts goalWay(), as the trail and the minimap's gold line show it; toward the goal itself where the way is
+// empty). Since Task 59.2 the gold arrow points straight at the goal, not along this way; the test keeps its meaning,
+// the ground leading on toward the goal. Doing that from the start of today's level 1 must end at the goal or in a
+// sight dome within the level's time, and the runner must never stand still for more than half a second on the way:
+// a long wall hit head on slides along it toward the goal (engine.ts alongWall()). One key held all level is not
+// asked for: on 3000378-g3-3654-blaber-home, Up alone runs past the goal's row and then rightly stops against the
+// wall beyond it, with the goal behind.
 // Runs against the test build (npm run build:test); skips without level data.
 import { test, expect, Page } from '@playwright/test';
 import { existsSync } from 'node:fs';
@@ -22,12 +23,12 @@ async function startTodaysFirst(page: Page): Promise<string> {
   return id;
 }
 
-test("following the goal arrow from the start of today's level 1 reaches the goal or a sight dome, never still for over 0.5 s", async ({ page }) => {
+test("following the route's way from the start of today's level 1 reaches the goal or a sight dome, never still for over 0.5 s", async ({ page }) => {
   test.setTimeout(120000);
   const id = await startTodaysFirst(page);
   const played = await page.evaluate(([fps, pickFrames]) => {
     const f = (window as any).__fog;
-    // the arrow key nearest to the arrow's screen direction (screen y grows downward)
+    // the arrow key nearest to the route's screen direction (screen y grows downward)
     const nearestKey = (): string => {
       const r = f.run();
       const way: [number, number] | null = f.goalWay();

@@ -1985,6 +1985,52 @@ for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
   });
 }
 
+// Task 59.2: "the NORTH PIT arrow sat bottom-left pointing down while the pit was up-left on the minimap". On every
+// daily level of today and the next 7 days, played as level 2 (the gold arrow), with the camera 5000 map units from
+// the goal in 8 directions: the arrow, when drawn, sits on the goal's side of the camera centre and points at the goal.
+test.describe('the goal arrow points at the goal', () => {
+  test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
+
+  test('from every camera position, on the daily levels of today and the next 7 days', async ({ page }) => {
+    test.setTimeout(600000);
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    const days = Array.from({ length: 8 }, (_, k) => new Date(Date.now() + k * 86400000).toISOString().slice(0, 10));
+    const ids: string[] = await page.evaluate(days => {
+      const f = (window as any).__fog;
+      return [...new Set(days.flatMap((d: string) => f.levels(d) as string[]))];
+    }, days);
+    let drawn = 0;
+    for (const id of ids) {
+      const shots = await page.evaluate(async id => {
+        const f = (window as any).__fog, out: any[] = [];
+        f.manual(true);
+        await f.playFirst(id, true);
+        for (let k = 0; k < 40 && f.state().state !== 'play'; k++) f.tick(30);
+        const [gx, gy] = f.run().L.goal;
+        for (let d = 0; d < 8; d++) {
+          const t = d * Math.PI / 4;
+          f.view(gx + 5000 * Math.cos(t), gy + 5000 * Math.sin(t), 3000);
+          out.push({ d, arrow: f.goalArrow() });
+        }
+        return out;
+      }, id);
+      for (const { d, arrow } of shots) {
+        if (!arrow) continue;
+        drawn++;
+        const [gx, gy] = arrow.goal, at = `${id} camera ${d}`;
+        expect((arrow.x - 960) * (gx - 960) + (arrow.y - 540) * (gy - 540), `${at}: on the goal's side`).toBeGreaterThan(0);
+        const toGoal = Math.atan2(gy - arrow.y, gx - arrow.x);
+        expect(Math.cos(arrow.angle - toGoal), `${at}: points at the goal`).toBeCloseTo(1, 6);
+      }
+      await page.evaluate(() => (window as any).__fog.manual(false));
+      await operatorCombo(page);
+      await waitState(page, 'attract', 5000);
+    }
+    expect(drawn, 'the goal arrow drawn (none while the guide shows WAIT)').toBeGreaterThan(0);
+  });
+});
+
 // Task 26.1: every intro card shows the runner and the goal together. On each daily level of today and the next 7
 // days (the featured level among them), on its first frame and 1.5 s in: the runner and the goal ring's points are on
 // the screen and off the card's text band and prompt, and the goal's name is drawn inside the screen, clear of both.

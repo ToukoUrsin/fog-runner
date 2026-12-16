@@ -1,7 +1,7 @@
 // Where to go: the intro shows the runner and the goal together, then lands on the follow camera; the arrow sits on
 // the screen's edge and points at an off-screen goal; the vignette is light at level start.
 import { describe, it, expect } from 'vitest';
-import { introCam, frameBoth, frameAll, introPoints, followCam, blendCam, edgeArrow, arrowRunBox, ARROW_CLEAR, clearOfSight, boxInCircle, Arrow, Circle, vignetteStrength, warningsOn, CALM_WARN_S, FRAME_BOX, FRAME_S, EASE_S, CARD_FADE_S, cardAlpha, ARROW_BOX, FOLLOW_SPAN, INTRO_MIN_SPAN, introLayout, sideLayout, ontoMap, TOP_LAYOUT, IntroLayout } from '../web/src/guide';
+import { introCam, frameBoth, frameAll, introPoints, followCam, blendCam, edgeArrow, CAM_CENTRE, arrowRunBox, ARROW_CLEAR, clearOfSight, boxInCircle, Arrow, Circle, vignetteStrength, warningsOn, CALM_WARN_S, FRAME_BOX, FRAME_S, EASE_S, CARD_FADE_S, cardAlpha, ARROW_BOX, FOLLOW_SPAN, INTRO_MIN_SPAN, introLayout, sideLayout, ontoMap, TOP_LAYOUT, IntroLayout } from '../web/src/guide';
 import { toScreen, W, H, Box, RUNNER_HALO } from '../web/src/render';
 import { INTRO_S } from '../web/src/session';
 import { GOALR, MAPN } from '../web/src/engine';
@@ -229,23 +229,31 @@ describe('the goal arrow', () => {
   });
 
   it('points right for a goal off the right edge and up for one above the screen', () => {
-    expect(edgeArrow([W + 500, (ARROW_BOX[1] + ARROW_BOX[3]) / 2])!.angle).toBeCloseTo(0);
-    expect(edgeArrow([(ARROW_BOX[0] + ARROW_BOX[2]) / 2, -500])!.angle).toBeCloseTo(-Math.PI / 2);
+    expect(edgeArrow([W + 500, H / 2])!.angle).toBeCloseTo(0);
+    expect(edgeArrow([W / 2, -500])!.angle).toBeCloseTo(-Math.PI / 2);
   });
 
-  it('given the way the ground goes, points along it and sits on the edge that way, not toward the goal', () => {
-    const [x0, y0, x1, y1] = ARROW_BOX, cx = (x0 + x1) / 2;
-    const a = edgeArrow([cx, -2000], ARROW_BOX, [1, 0])!;   // the goal straight up, the way round a wall goes right first
-    expect(a.angle).toBeCloseTo(0);
-    expect(a.x).toBeCloseTo(x1); expect(a.y).toBeCloseTo((y0 + y1) / 2);
-    const b = edgeArrow([cx, -2000], ARROW_BOX, [-3, 4])!;
-    expect(b.angle).toBeCloseTo(Math.atan2(4, -3));
-    expect(inside([b.x, b.y], ARROW_BOX)).toBe(true);
+  // Task 59.2: "the NORTH PIT arrow sat bottom-left pointing down while the pit was up-left on the minimap"
+  it('sits on the line from the camera centre to the goal, on the goal side, pointing at it, in every direction', () => {
+    for (let k = 0; k < 32; k++) {
+      const t = k * Math.PI / 16, p: [number, number] = [W / 2 + 3000 * Math.cos(t), H / 2 + 3000 * Math.sin(t)];
+      for (const box of [ARROW_BOX, arrowRunBox(H - 200)]) {
+        const a = edgeArrow(p, box)!;
+        expect(Math.cos(Math.atan2(a.y - CAM_CENTRE[1], a.x - CAM_CENTRE[0]) - t), `${k}: on the goal's line`).toBeCloseTo(1, 9);
+        expect(Math.cos(a.angle - t), `${k}: points at the goal`).toBeCloseTo(1, 9);
+      }
+    }
   });
 
-  it('still hides while the goal is on the screen, and points straight at it with no way (or a zero one)', () => {
-    expect(edgeArrow([W / 2, H / 2], ARROW_BOX, [1, 0])).toBeNull();
-    expect(edgeArrow([W + 500, (ARROW_BOX[1] + ARROW_BOX[3]) / 2], ARROW_BOX, [0, 0])!.angle).toBeCloseTo(0);
+  it('up-left goal: on the top-left of the box, pointing up-left (never bottom-left pointing down)', () => {
+    const a = edgeArrow([-800, -900])!;
+    expect(a.x).toBeLessThan(W / 2); expect(a.y).toBeLessThan(H / 2);
+    expect(Math.cos(a.angle)).toBeLessThan(0); expect(Math.sin(a.angle)).toBeLessThan(0);
+  });
+
+  it('hides while the goal is on the screen', () => {
+    expect(edgeArrow([W / 2, H / 2])).toBeNull();
+    expect(edgeArrow([W - 1, 1])).toBeNull();
   });
 });
 
@@ -278,6 +286,14 @@ describe('the goal arrow keeps out of sight', () => {
     expect(onBoxEdge(b)).toBe(true);
     expect(b.angle).toBe(a.angle);
     expect(Math.abs(b.y - a.y)).toBeLessThan(300);   // the nearest clear spot, not the far side of the screen
+  });
+
+  // Task 59.2: a slid arrow still points at the goal
+  it('given the goal, turns to point at it from where it slid', () => {
+    const goal: [number, number] = [W + 900, (ARROW_BOX[1] + ARROW_BOX[3]) / 2];
+    const b = clearOfSight(a, [[a.x - 40, a.y, 120]], footprint, ARROW_BOX, goal);
+    expect(b.y).not.toBeCloseTo(a.y);
+    expect(b.angle).toBeCloseTo(Math.atan2(goal[1] - b.y, goal[0] - b.x), 9);
   });
 
   it('also clears a sight that covers only its name', () => {

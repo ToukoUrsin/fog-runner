@@ -139,7 +139,8 @@ export const markGap = (k: number) => (MARK_MAX / 2 + 6) * k;
 // names: the players the mark stands for (more than one once marks are merged, layMarks)
 export interface SightMark { x: number; y: number; angle: number; size: number; name: string; names: string[] }
 export function sightMark(p: Pt, name: string, reachIn: number, box: Box = ARROW_BOX, hidden = false): SightMark | null {
-  const a = hidden ? toEdge(boxCentre(box), p, box) : edgeArrow(p, box);
+  const off = p[0] < 0 || p[0] > W || p[1] < 0 || p[1] > H;
+  const a = hidden || off ? toEdge(boxCentre(box), p, box) : null;
   if (!a) return null;
   const close = 1 - Math.max(0, Math.min(1, reachIn / MARK_AHEAD));
   return { ...a, size: MARK_MIN + (MARK_MAX - MARK_MIN) * close, name, names: [name] };
@@ -198,14 +199,17 @@ export function blendCam(a: Cam, b: Cam, k: number): Cam {
 }
 
 export interface Arrow { x: number; y: number; angle: number }   // screen point, and the direction it points (radians)
-// the arrow to a goal drawn at screen point p: null while p is on the screen, else where a line from the box's centre
-// leaves `box`, pointing along that line: along `way` (a screen direction, the way the ground goes from the runner:
-// main.ts projects engine.ts downhill()), or straight at p without one
-export function edgeArrow(p: Pt, box: Box = ARROW_BOX, way: Pt | null = null): Arrow | null {
+// the arrow to a goal drawn at screen point p: null while p is on the screen, else where the line from the camera's
+// centre (the screen's) to p leaves `box`, pointing at p. Task 59.2: it pointed along the route ("the NORTH PIT arrow
+// sat bottom-left pointing down while the pit was up-left"); it now always shows the goal's true direction.
+export const CAM_CENTRE: Pt = [W / 2, H / 2];
+export function edgeArrow(p: Pt, box: Box = ARROW_BOX): Arrow | null {
   if (p[0] >= 0 && p[0] <= W && p[1] >= 0 && p[1] <= H) return null;
-  const c = boxCentre(box);
-  return way && (way[0] || way[1]) ? toEdge(c, [c[0] + way[0], c[1] + way[1]], box) : toEdge(c, p, box);
+  return toEdge(inBox(CAM_CENTRE, box), p, box);
 }
+const inBox = ([x, y]: Pt, [x0, y0, x1, y1]: Box): Pt => [Math.min(x1, Math.max(x0, x)), Math.min(y1, Math.max(y0, y))];
+// the arrow at (x, y), pointing at p
+export const aimAt = (x: number, y: number, p: Pt): Arrow => ({ x, y, angle: Math.atan2(p[1] - y, p[0] - x) });
 const boxCentre = ([x0, y0, x1, y1]: Box): Pt => [(x0 + x1) / 2, (y0 + y1) / 2];
 // where the line from `from` (inside box) toward p leaves box, pointing toward p; null when p is `from`
 function toEdge([cx, cy]: Pt, p: Pt, [x0, y0, x1, y1]: Box): Arrow | null {
@@ -242,7 +246,8 @@ export function arrowRunBox(bannerTop: number, box: Box = ARROW_BOX): Box {
 // where neither does (searched every ARROW_STEP px both ways); with no such spot it stays where it is.
 export type Circle = [number, number, number];
 const ARROW_STEP = 8;
-export function clearOfSight(a: Arrow, circles: Circle[], footprint: (a: Arrow) => Box[], box: Box = ARROW_BOX): Arrow {
+// Task 59.2: given `target` (the goal on the screen), a slid arrow turns to point at it again.
+export function clearOfSight(a: Arrow, circles: Circle[], footprint: (a: Arrow) => Box[], box: Box = ARROW_BOX, target: Pt | null = null): Arrow {
   const clear = (b: Arrow) => !footprint(b).some(f => circles.some(c => boxInCircle(f, c)));
   if (clear(a)) return a;
   const around = perimeter(box);
@@ -250,7 +255,7 @@ export function clearOfSight(a: Arrow, circles: Circle[], footprint: (a: Arrow) 
   for (let d = ARROW_STEP; d <= around / 2; d += ARROW_STEP) {
     for (const s of [at + d, at - d]) {
       const [x, y] = edgePoint(box, s);
-      const b = { x, y, angle: a.angle };
+      const b = target ? aimAt(x, y, target) : { x, y, angle: a.angle };
       if (clear(b)) return b;
     }
   }

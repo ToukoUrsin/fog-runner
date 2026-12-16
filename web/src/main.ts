@@ -1257,7 +1257,8 @@ function canvasAt(px: number, py: number): [number, number] {
   const b = cv.getBoundingClientRect();
   return [(px - b.left) * W / b.width, (py - b.top) * H / b.height];
 }
-// the goal off the screen: the gold arrow at the edge, pointing along the level's route (goalWay); its name is
+// the goal off the screen: the gold arrow at the edge in the goal's true direction from the camera's centre, pointing
+// at it (Task 59.2: it pointed along the route, goalWay, and read as the wrong way); its name is
 // placed with the other words. Neither sits in a sight at level time t (guide.ts clearOfSight, Task 26.2), nor the arrow
 // on the goal banner however large the HUD (Task 35.6). No arrow while the guide shows WAIT (Task 42.1). Task 50.1: on
 // level 1 no gold pointer: a white marker straight at the goal, only while the ghost is within GHOST_GOAL of it.
@@ -1266,12 +1267,12 @@ const arrowColor = () => (trailShown() ? COL.text : COL.gold);
 function goalArrow(r: Run, t: number): EdgeArrow | null {
   if (guideNow(r)?.wait) return null;
   if (trailShown() && !ghostNearsGoal(r)) return null;
-  const [gx, gy] = r.L.goal;
+  const goal = onScreen(r.L.goal[0], r.L.goal[1]);
   const box = arrowRunBox(bannerBox()[1]);
-  const a = edgeArrow(onScreen(gx, gy), box, trailShown() ? null : goalWay(r));
+  const a = edgeArrow(goal, box);
   if (!a) return null;
   const name = goalLabel(r.L);
-  return clearOfSight(a, screenSights(r, t), b => arrowFootprint(g, name, b), box);
+  return clearOfSight(a, screenSights(r, t), b => arrowFootprint(g, name, b), box, goal);
 }
 // every enemy sight at level time t as a circle on the screen as drawn: around its centre, out to the farthest of
 // its rim and (the slab's dome) its top
@@ -1285,9 +1286,10 @@ function screenCircle(x: number, y: number, rad: number): Circle {
   if (slab) edge.push(onSlab(x, y, rad));
   return [cx, cy, Math.max(...edge.map(([ex, ey]) => Math.hypot(ex - cx, ey - cy)))];
 }
-// Task 41.1: the way the gold arrow points, as a direction on the screen as drawn: along the level's route (route.ts
-// guide, Task 42.1), or the way the ground goes toward the goal (engine.ts downhill()) for a level without one; null
-// where that way is empty or the guide shows WAIT
+// Task 41.1: the way on along the level's route, as a direction on the screen as drawn (route.ts guide, Task 42.1),
+// or the way the ground goes toward the goal (engine.ts downhill()) for a level without one; null where that way is
+// empty or the guide shows WAIT. Since Task 59.2 the gold arrow no longer points this way (it points at the goal);
+// the test build keeps it (__fog.goalWay) for ground.spec.ts's stranger, who follows the route as the trail shows it.
 function goalWay(r: Run): [number, number] | null {
   const now = guideNow(r);
   if (now?.wait) return null;
@@ -1584,8 +1586,11 @@ if (TEST) {
       heldPings = held; draw();
       return pixels().reduce((n, v, i) => n + (v === bare[i] ? 0 : 1), 0);
     },
-    // the screen direction the gold goal arrow points (also while the goal is on screen and the arrow is not drawn)
+    // the screen direction on along the route from the runner (the gold arrow pointed this way before Task 59.2)
     goalWay: () => (run ? goalWay(run) : null),
+    // Task 59.2: the goal arrow as last drawn in play (its point and angle, null when not drawn) and the goal's point
+    // on the screen, both in canvas units
+    goalArrow: () => (state === 'play' && run && shownArrow ? { ...shownArrow, goal: onScreen(run.L.goal[0], run.L.goal[1]) } : null),
     // Task 42.1: the guide shows WAIT on the light now (the route waits there)
     guideWait: () => !!(run && guideNow(run)?.wait),
     // Task 50.2: the rewind's note as drawn in play ('' when none shows), and the catch the rewind took back
