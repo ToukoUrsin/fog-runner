@@ -416,6 +416,20 @@ function enemyTracks(L: LevelData) {
   if (!e) { e = L.players.filter(p => p.team === 'enemy').map(p => ({ tr: new Track(p), name: p.name })); enemyTrackCache.set(L, e); }
   return e;
 }
+// which of these enemy players (alive) and enemy towers (standing) sees point (x, y) at time t, or null; with `wider`,
+// which would with every sight that much wider (Run.seenBy, and replayRoute, which plays without a Run)
+function seenAmong(enemies: { tr: Track; name: string }[], towers: TowerData[], x: number, y: number, t: number, wider = 0): string | null {
+  for (const e of enemies) {
+    if (!e.tr.isAlive(t)) continue;
+    const [ex, ey] = e.tr.at(t);
+    if (Number.isNaN(ex)) continue;
+    if (Math.hypot(x - ex, y - ey) < RC + wider) return e.name;
+  }
+  for (const w of towers) {
+    if (w.team === 'enemy' && (w.falls === null || w.falls > t) && Math.hypot(x - w.x, y - w.y) < RT + wider) return 'tower';
+  }
+  return null;
+}
 export function danger(L: LevelData, t: number, x: number, y: number): Threat[] {
   const out: Threat[] = [];
   for (const e of enemyTracks(L)) {
@@ -520,7 +534,6 @@ export class Run {
   allies: { tr: Track; name: string; fan: boolean }[];
   towers: TowerData[];
   path: [number, number, number][] = [];
-  marks: Mark[] | null = null;   // the route progress is measured along (routeMarks), built when first asked for
   gainedTo: [number, number] = [0, 0];   // the route gained over path[0 .. n): [n, units] (gained)
   moved = false;       // the light ever left its start
   blocked = false;     // this frame an arrow was held and the light could not move at all
@@ -553,14 +566,7 @@ export class Run {
   enemyTowersAt(t: number) { return this.towers.filter(w => w.team === 'enemy' && (w.falls === null || w.falls > t)); }
   // who sees point (x,y) at time t, or null; with `wider`, who would with every sight that much wider
   seenBy(x: number, y: number, t: number, wider = 0): string | null {
-    for (const e of this.enemies) {
-      if (!e.tr.isAlive(t)) continue;
-      const [ex, ey] = e.tr.at(t);
-      if (Number.isNaN(ex)) continue;
-      if (Math.hypot(x - ex, y - ey) < RC + wider) return e.name;
-    }
-    for (const w of this.enemyTowersAt(t)) if (Math.hypot(x - w.x, y - w.y) < RT + wider) return 'tower';
-    return null;
+    return seenAmong(this.enemies, this.towers, x, y, t, wider);
   }
   // one fixed step of 1/FPS s; dx, dy in {-1,0,1} (arrow keys)
   step(dx: number, dy: number) {
@@ -633,7 +639,7 @@ export class Run {
   // the units of the level's route the light has gained: its path walked in order, then where it is now (gainAt);
   // standing still or wandering off the way on adds nothing
   gained(): number {
-    const marks = this.marks ??= routeMarks(this.L, this.walk);
+    const marks = routeMarks(this.L, this.walk);
     let [n, best] = this.gainedTo;
     for (; n < this.path.length; n++) best = gainAt(marks, this.path[n][1], this.path[n][2], best);
     this.gainedTo = [n, best];
@@ -641,7 +647,7 @@ export class Run {
   }
   // progress 0..1 toward the goal along the level's route
   progress() {
-    const length = routeLength(this.marks ??= routeMarks(this.L, this.walk));
+    const length = routeLength(routeMarks(this.L, this.walk));
     return length > 0 ? Math.min(1, this.gained() / length) : 0;
   }
   // a light that never left its start scores nothing; caught or out of time pays for the most of the route it gained,
@@ -671,17 +677,41 @@ export class Run {
 export const ORACLE_STEP = 7;   // engine frames per oracle_path move (step_frames in pipeline/lib.py)
 export interface Route { pts: Vec[]; arrival: number }
 
+// Task 57.1: the route and its marks are made once per level and walk mask and kept (a level and the mask never change
+// once loaded), from the level data alone: no Run plays them, so a Run's score (gained, which reads the marks) never
+// replays the route with another Run. The server's replay scores with the same kept marks.
+function keptPerLevel<T>(make: (L: LevelData, walk: Walk) => T): (L: LevelData, walk: Walk) => T {
+  const kept = new WeakMap<LevelData, WeakMap<Walk, T>>();
+  return (L, walk) => {
+    let byWalk = kept.get(L);
+    if (!byWalk) { byWalk = new WeakMap(); kept.set(L, byWalk); }
+    if (!byWalk.has(walk)) byWalk.set(walk, make(L, walk));
+    return byWalk.get(walk) as T;
+  };
+}
+
 // the light's position on every frame (the start first) up to the goal; null when the level has no route
 // or the replay does not reach the goal unseen
-export function replayRoute(L: LevelData, walk: Walk): Route | null {
+export function replayRoute(L: LevelData, walk: Walk): Route | null { return keptRoute(L, walk); }
+const keptRoute = keptPerLevel(walkRoute);
+// oracle_path held as Run.step holds arrows (slide, then seen, then the goal ring, then the time), without a Run
+function walkRoute(L: LevelData, walk: Walk): Route | null {
   if (!L.oracle_path?.length) return null;
-  const r = new Run(L, walk);
-  const pts: Vec[] = [[r.x, r.y]];
+  const field = goalField(walk, L.goal), enemies = enemyTracks(L);
+  let [x, y] = L.start, across: Vec = [0, 0], arrows: Vec = [0, 0], frame = 0;
+  const pts: Vec[] = [[x, y]];
   for (const [dx, dy] of L.oracle_path) {
-    for (let k = 0; k < ORACLE_STEP && !r.outcome; k++) { r.step(dx, dy); pts.push([r.x, r.y]); }
-    if (r.outcome) break;
+    if (dx !== arrows[0] || dy !== arrows[1]) { arrows = [dx, dy]; across = [0, 0]; }
+    for (let k = 0; k < ORACLE_STEP; k++) {
+      [x, y, across] = slide(walk, x, y, dx, dy, across, field);
+      pts.push([x, y]);
+      const t = ++frame / FPS;
+      if (seenAmong(enemies, L.towers, x, y, t)) return null;
+      if (Math.hypot(x - L.goal[0], y - L.goal[1]) < GOALR) return { pts, arrival: t };
+      if (t >= L.dur) return null;
+    }
   }
-  return r.outcome?.kind === 'reached' ? { pts, arrival: r.outcome.t } : null;
+  return null;
 }
 
 // Task 41.2: how far the light has got, measured along the route: the route's marks are its point at every oracle
@@ -691,7 +721,8 @@ export function replayRoute(L: LevelData, walk: Walk): Route | null {
 // the straight way to that mark, for marks within ROUTE_NEAR of it and at most ROUTE_NEAR on from the best so far.
 type Mark = [number, number, number];   // x, y, the route's length from its start to there
 const MARK_STEP = SPEED * ORACLE_STEP / FPS;
-function routeMarks(L: LevelData, walk: Walk): Mark[] {
+const routeMarks = keptPerLevel(marksOf);
+function marksOf(L: LevelData, walk: Walk): Mark[] {
   const route = replayRoute(L, walk)?.pts.filter((_, f, all) => f % ORACLE_STEP === 0 || f === all.length - 1);
   const pts = route ?? straightMarks(L.start, L.goal);
   let along = 0;

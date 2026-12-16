@@ -3,7 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Run, Walk, LevelData, PlayerData, FPS, SPEED, GOALR, NWC } from '../web/src/engine';
+import { Run, Walk, LevelData, PlayerData, FPS, SPEED, GOALR, NWC, RC, NEAR } from '../web/src/engine';
 import { replayRoute, ORACLE_STEP } from '../web/src/route';
 
 // a room of walk cells x, y 2000..8000 (cell i, j = 20..79)
@@ -65,6 +65,25 @@ describe('replayRoute', () => {
   it('is null when the replay is seen on the way', () => {
     expect(replayRoute(level(right(30), [watcher(4200, 6000)]), walk)).toBeNull();
     expect(replayRoute(level(right(30), [watcher(4200, 7500)]), walk)).not.toBeNull();   // too far off the line to see it
+  });
+
+  // Task 57.1: a route passing just outside a sight is a close call; noting it reads the route's marks, which replayed
+  // the route with a Run that noted it again (Maximum call stack size exceeded)
+  it('replays a route that passes close to a sight, and a run along it scores that pass', () => {
+    const close = () => level(right(30), [watcher(4200, 5000 + RC + NEAR / 2)]);
+    const r = replayRoute(close(), walk);
+    expect(r).not.toBeNull();
+    const run = new Run(close(), walk);
+    while (!run.outcome) run.step(1, 0);
+    expect(run.outcome?.kind).toBe('reached');
+    expect(run.nearMisses.map(n => n.name)).toEqual(['Watcher']);
+  });
+
+  it('is made once per level and walk mask', () => {
+    const L = level(right(30));
+    expect(replayRoute(L, walk)).toBe(replayRoute(L, walk));
+    expect(replayRoute(L, room())).not.toBe(replayRoute(L, walk));
+    expect(replayRoute(L, room())).toEqual(replayRoute(L, walk));
   });
 });
 
