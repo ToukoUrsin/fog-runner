@@ -648,3 +648,15 @@ AssertionError: expected false to be true // Object.is equality
       Tests  1 failed | 958 passed (959)
    Start at  01:01:19
 Task 56.3 (a run that would make today's top 10 is always kept) changed makesBoard; decide whether the function or the test is wrong and fix it.
+
+## Task 59: eight bugs from two judges after Task 58
+
+1. "Enemy pucks and red markers draw on top of the HUD panels: Quid's red dot covered the TIME digits; Eyla and FBI dots sit over the match panel and the minimap." HUD panels draw above the map and its dots (an enemy under a panel shows as an edge marker instead). Test at 1920x1080, 1280x720, 844x390.
+2. "The off-screen goal arrow points the wrong way at times: the 'NORTH PIT' arrow sat bottom-left pointing down while the pit was up-left on the minimap." The goal marker sits on the screen edge in the true direction of the goal from the camera centre, and points at it. Test over today's levels and the next 7 days at several camera positions.
+3. "The result screen draws the pro's 'real path' as a straight line across the whole map: Thanatos jumps from mid-lane to the fountain and back, a respawn joined by a line through walls." Break the real path at deaths and respawns (and any gap between samples longer than 2 s or longer than a walk could cover); never draw a segment through walls. Same in the pipeline's level export if it joins them. Test.
+4. "After signing, the game's own TODAY'S BOARD listed my one run twice (#1 and #2); /api/scores and /board had one." Dedupe by run id when the game merges its local row with the server's. Test.
+5. "/board opened cold shows no QR code, only 'Type the booth code on the game's intro card'." On a booth (npm run booth) and on the hosted server, /board shows the QR of the most recent game window that is live on this server in the last 2 minutes, if any, and asks for the code only when there are several or none.
+6. "Reload (F5) during a level restarts that level from its intro and keeps the score." and "A fresh page load picks up the previous visitor's unfinished run (dropped into LEVEL 2/3 with SCORE 9)." Resume only after a reload within 20 s of the page leaving (sessionStorage, same tab), and resume at the exact moment (not the intro); a new navigation or a run left more than 20 s ago starts at attract. Tests.
+7. "One result card says 'Closest call: 160 units.' and also '+1296 POINTS · no close calls within 60 units'." One wording: the points line names close calls only by count ("2 close calls") and the closest-call line appears only when it was a close call; never both kinds of numbers with different meanings. Test.
+8. "On slow GPUs the game steps down to the flat view and then halves the canvas resolution; text turns visibly blurry." Never draw text below full resolution: keep the HUD and result text on a full-resolution overlay even when the map renders at half.
+Keep sight radii and speed as they are; keep every other test passing.
