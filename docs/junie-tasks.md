@@ -626,3 +626,25 @@ Task 56.4's progress points (Run.gained) replay the proven route with a new Run,
 2. Then the browser failures (many of them likely the same crash in the page, or Task 56.1's held-key rule meeting the tests' helpers):
 sed: -e expression #1, char 19: Unmatched ) or \)
 Errors seen: 'expected "final", received "result"' in the YOUR RUN and quick-presses tests; "expected WGGH, received WXYZ" in line.spec.ts:54 (the booth code test expects a code from the game window; Task 50.4 made one code per game: check which code the test should read); a 120 s timeout in "the signed row shows at once". Fix the code or the test helpers (a helper that must leave a result has to release and press again, as a fan does), keeping each test's meaning.
+
+## Task 58: one unit test after Task 57
+
+tests/scores.test.ts "makesBoard > a score above today's best, or above the 10th, on a full board" fails:
+FAIL  tests/scores.test.ts > makesBoard > a score above today's best, or above the 10th, on a full board
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/scores.test.ts:185:41
+    183|   });
+    184|   it('a score above today\'s best, or above the 10th, on a full board'…
+    185|     expect(S.makesBoard(ten, 396, now)).toBe(true);
+--
+ Test Files  1 failed | 38 passed (39)
+      Tests  1 failed | 958 passed (959)
+   Start at  01:01:19
+Task 56.3 (a run that would make today's top 10 is always kept) changed makesBoard; decide whether the function or the test is wrong and fix it.
