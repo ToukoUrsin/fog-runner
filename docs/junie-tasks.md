@@ -612,3 +612,17 @@ Find whether Task 51.1's change (the rewind goes back to the last moment the lig
 6. "Level 1 calls close 3 s into play and level 1 starts on the fan's first press, so a phone that scans as the run starts gets no time." Calls for a level stay open until 8 s into play (level 1 included). Update tests.
 7. "Level 1 starts under four enemy sight domes moving toward the player; holding Down got caught about 5 s in, twice." Level 1 must not be a level where a sight reaches within 300 units of the start in its first 6 s (use the index's start_gap or compute it); keep at least 3 levels in the pool by the existing relaxing.
 Keep sight radii and speed as they are; keep every other test passing.
+
+## Task 57: Task 56 broke the engine
+
+A clean remote run after Task 56 (pytest 103 pass; vitest 22 failures; Playwright 15 failed, 14 did not run, 154 passed) shows the cause in vitest:
+RangeError: Maximum call stack size exceeded
+    at Run.step (web/src/engine.ts:581)
+    at replayRoute (web/src/engine.ts:681)
+    at routeMarks (web/src/engine.ts:695)
+    at Run.gained (web/src/engine.ts:636)
+Task 56.4's progress points (Run.gained) replay the proven route with a new Run, whose step calls gained again: endless recursion. Failing vitest: tests/route.test.ts "replayRoute is null when the replay is seen on the way", tests/verify.test.ts for 2764759-g3-2820 and 2953533-g4-2904 ("route holds, no single arrow clears, numbers agree"), and tests/guide-route.test.ts ghost-follower rates on 2764759-g3-2820, 2825047-g2-2618, 2842357-g2-2807 (probably the same recursion inside the follower's runs).
+1. Compute the route's marks once per level (from the level data, without a Run that scores), cache them, and never replay a scoring Run from inside a Run. Keep Task 56.4's scoring rule; make the server replay use the same cached marks.
+2. Then the browser failures (many of them likely the same crash in the page, or Task 56.1's held-key rule meeting the tests' helpers):
+sed: -e expression #1, char 19: Unmatched ) or \)
+Errors seen: 'expected "final", received "result"' in the YOUR RUN and quick-presses tests; "expected WGGH, received WXYZ" in line.spec.ts:54 (the booth code test expects a code from the game window; Task 50.4 made one code per game: check which code the test should read); a 120 s timeout in "the signed row shows at once". Fix the code or the test helpers (a helper that must leave a result has to release and press again, as a fan does), keeping each test's meaning.
