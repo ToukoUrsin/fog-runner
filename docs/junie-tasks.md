@@ -660,3 +660,26 @@ Task 56.3 (a run that would make today's top 10 is always kept) changed makesBoa
 7. "One result card says 'Closest call: 160 units.' and also '+1296 POINTS · no close calls within 60 units'." One wording: the points line names close calls only by count ("2 close calls") and the closest-call line appears only when it was a close call; never both kinds of numbers with different meanings. Test.
 8. "On slow GPUs the game steps down to the flat view and then halves the canvas resolution; text turns visibly blurry." Never draw text below full resolution: keep the HUD and result text on a full-resolution overlay even when the map renders at half.
 Keep sight radii and speed as they are; keep every other test passing.
+
+## Task 60: one unit test after Task 59
+
+tests/scores.test.ts "the signed run is found on the server board by its run id > does not take another run with the same initials, score and time for it" fails:
+FAIL  tests/scores.test.ts > the signed run is found on the server board by its run id > does not take another run with the same initials, score and time for it
+AssertionError: expected 1 to be 2 // Object.is equality
+
+- Expected
++ Received
+
+- 2
++ 1
+
+ ❯ tests/scores.test.ts:128:59
+    126|     const twin = [{ initials: 'ZZZ', score: 700, at: 10 * 60000 + 500,…
+    127|     expect(S.mergeSigned(twin, signed)).toHaveLength(2);
+    128|     expect(S.rankOf(S.mergeSigned(twin, signed), signed)).toBe(2);
+--
+ Test Files  1 failed | 40 passed (41)
+      Tests  1 failed | 1022 passed (1023)
+   Start at  08:43:47
+   Duration  328.12s (transform 1.30s, setup 0ms, collect 2.99s, tests 381.81s, environment 6ms, prepare 2.22s)
+Task 59.4 dedupes the game's local row against the server's board by run id; decide whether the merge or the test is wrong and fix it.
