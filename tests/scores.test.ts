@@ -123,7 +123,8 @@ describe('the signed run is found on the server board by its run id', () => {
     expect(S.rankOf(list, signed)).toBe(2);
   });
   it("does not take another run with the same initials, score and time for it", () => {
-    const twin = [{ initials: 'ZZZ', score: 700, at: 10 * 60000 + 500, run: 'twin00001' }];
+    // signed half a second before the run, so it is listed first on the tie: rank 2 shows rankOf passes over it
+    const twin = [{ initials: 'ZZZ', score: 700, at: 10 * 60000 - 500, run: 'twin00001' }];
     expect(S.mergeSigned(twin, signed)).toHaveLength(2);
     expect(S.rankOf(S.mergeSigned(twin, signed), signed)).toBe(2);
   });
