@@ -18,6 +18,7 @@ import { cacheForOffline } from './offline';
 import { keepRun, dropRun, keptRun, replayed } from './resume';
 import { lessonIn, countWords, reallyLine, clockAt, whoLine, taskLine, madeItLine, waitLine, callsPhrase } from './lesson';
 import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
+import { routeText, unrouteText, needsTextLayer } from './textlayer';
 import { introCam, frameAll, introPoints, followCam, blendCam, FOLLOW_SPAN, edgeArrow, arrowRunBox, ARROW_BOX, clearOfHud, markGap, clearOfSight, Circle, vignetteStrength, warningsOn, introLayout, ontoMap, IntroLayout, TOP_LAYOUT, BAND_FADE, cardAlpha, sightMark, SightMark, layMarks, markLabelAt, markBox, sightTarget, widenFor } from './guide';
 import { INTRO_S, INTRO_DEAF_S, WALK_OFF_S, INITIALS_DEAF_S, RESULT_DEAF_S, RESULT_WAIT_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
 import { LIVE_CHANNEL, LIVE_URL, LiveRun, LiveSender, Post, ServerRelay, allOf, liveRun } from './live';
@@ -39,6 +40,11 @@ const g = cv.getContext('2d')!;
 // runs the guard as the booth does, unless a test asks it not to act (GUARD_OFF_KEY, as the Playwright projects do:
 // their software WebGL is slow on purpose).
 const slabCv = document.getElementById('slab') as HTMLCanvasElement;
+// Task 59.8: the words' full-resolution canvas over #c, used while the flat view draws below full resolution
+// (textlayer.ts; fit turns it on and off)
+const textCv = document.getElementById('text') as HTMLCanvasElement;
+const tg = textCv.getContext('2d')!;
+let textLayer = false;
 const QUERY = new URLSearchParams(location.search);
 const VIEW = QUERY.get('view');
 rememberView(VIEW, localStorage);
@@ -894,6 +900,7 @@ function draw() {
   // lay text out as at 1920x1080 and scale it, instead of hinting it at the tiny device size of a phone,
   // where whole-pixel glyph advances eat the spaces ("TODAY'S BEST" at 390 px wide)
   g.textRendering = 'geometricPrecision';
+  if (textLayer) { tg.setTransform(1, 0, 0, 1, 0, 0); tg.clearRect(0, 0, textCv.width, textCv.height); }
   drawScreen();
   drawNotice();
 }
@@ -1483,9 +1490,11 @@ const MAX_BACKING = 3840;
 function fit() {
   const sw = window.innerWidth, sh = window.innerHeight;
   const sc = Math.min(sw / W, sh / H);
-  const dpr = Math.min(backingScale(ladder.res, window.devicePixelRatio || 1), MAX_BACKING / (W * sc));
+  const most = MAX_BACKING / (W * sc), full = Math.min(window.devicePixelRatio || 1, most);
+  const dpr = Math.min(backingScale(ladder.res, window.devicePixelRatio || 1), most);
   cv.style.width = `${W * sc}px`; cv.style.height = `${H * sc}px`;
   cv.width = Math.round(W * sc * dpr); cv.height = Math.round(cv.width * H / W);
+  fitTextLayer(sc, needsTextLayer(dpr, full) ? full : 0);
   slab?.resize(W * sc, H * sc, window.devicePixelRatio || 1);
   hudK = hudScale(H * sc);
   resultK = resultScale(H * sc, SMALL_SIZE);
@@ -1494,6 +1503,14 @@ function fit() {
   hudMini = minimapShown(H * sc, MINI.size, miniK);
   setEdgeMargin(edgeMargin(W * sc, W));
   setTagMin(tagMin(H * sc, TAG_MIN));
+}
+// the words' canvas at backing scale `scale` over #c, or off (0)
+function fitTextLayer(sc: number, scale: number) {
+  textLayer = scale > 0;
+  textCv.style.display = textLayer ? 'block' : 'none';
+  textCv.style.width = cv.style.width; textCv.style.height = cv.style.height;
+  textCv.width = textLayer ? Math.round(W * sc * scale) : 0; textCv.height = Math.round(textCv.width * H / W);
+  if (textLayer) routeText(g, tg); else unrouteText(g);
 }
 window.addEventListener('resize', fit); fit();
 
@@ -1551,6 +1568,9 @@ if (TEST) {
     lite: () => { if (ladder.tier === 'full') stepDown(); return ladder.tier; },
     tier: () => ladder.tier,
     resStep: () => ladder.res,
+    // Task 59.8: the words' canvas (on while the flat view draws below full resolution) and both canvases' backing
+    // widths
+    textLayer: () => ({ on: textLayer, width: textCv.width, game: cv.width }),
     drawCalls: () => slab?.drawCalls() ?? 0,
     project: (x: number, y: number, z = 0) => (slab ? slab.project(x, y, z) : toScreen(cam, x, y)),
     // the slab view: draw once with only the ground circle of the sight dome centred at (x, y) on the slab canvas
