@@ -87,7 +87,7 @@ The day is the board's day (the UTC date). The server counts runs from the live 
 
 ## Built with JetBrains Junie
 
-Fifty-eight of the jobs were done by Junie, JetBrains' coding agent, through the Junie CLI on this repo with Claude Opus 5.5 as its model and `.junie/AGENTS.md` as its guidelines; Tasks 14, 16 and 17 ran as tasks in JetBrains Air. Each job was a written brief in `docs/junie-tasks.md`; when CI failed after a job, Junie got the failure log and fixed it. `bash scripts/authorship.sh bb9dd2b` counts the split from git up to the last Task 58 commit: Junie was co-author of 277 of the 424 commits, which added 23,693 of the 34,854 lines added to `web/`, `server/`, `scripts/`, `tests/` and `pipeline/`. The jobs that shaped the game:
+Sixty of the jobs were done by Junie, JetBrains' coding agent, through the Junie CLI on this repo with Claude Opus 5.5 as its model and `.junie/AGENTS.md` as its guidelines; Tasks 14, 16 and 17 ran as tasks in JetBrains Air. Each job was a written brief in `docs/junie-tasks.md`; when CI failed after a job, Junie got the failure log and fixed it. `bash scripts/authorship.sh 6a1568b` counts the split from git up to the last Task 60 commit: Junie was co-author of 286 of the 437 commits, which added 24,737 of the 35,898 lines added to `web/`, `server/`, `scripts/`, `tests/` and `pipeline/`. The jobs that shaped the game:
 
 - the 3D slab view, drawn in three.js at the engine's exact sight radius (Tasks 11, 20);
 - server-side replay of every signed run, the live second-monitor board and the offline booth (Task 6);
