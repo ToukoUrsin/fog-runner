@@ -1168,6 +1168,22 @@ test.describe('no input bleed', () => {
     expect([s.level, s.counting], 'the next intro, waiting for its own press').toEqual([1, false]);
     expect(s.stale.length, 'the arrow still held does not steer there').toBe(1);
   });
+
+  // Task 57.2: letting go of a press made on the result is not letting go of a held arrow: a tap whose key comes up
+  // before the next frame acts on it still leaves
+  test('real keys: a tap whose key comes up before the next frame leaves the result once its 0.8 s are over', async ({ page }) => {
+    const key = await holdToResult(page);
+    test.skip(!key, 'the held arrow was walled in from the start: no move, "Still playing?"');
+    await page.keyboard.up(key!);
+    const letGo = (await st(page)).stateT;
+    await page.waitForFunction(t => (window as any).__fog.state().stateT > t + 0.9, letGo);
+    await page.evaluate(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowUp', key: 'ArrowUp' }));
+      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowUp', key: 'ArrowUp' }));
+    });
+    await waitState(page, 'intro', 5000);
+    expect((await st(page)).level).toBe(1);
+  });
 });
 
 // the intro card is skippable: the first press starts the level, and an arrow tap moves the light even once released
