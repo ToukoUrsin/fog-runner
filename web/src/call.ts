@@ -1,5 +1,5 @@
 // The line's phone page (/call, Task 36.1): no app and no login. A phone in the queue calls each level MADE IT or
-// CAUGHT while its intro shows; calls close when the countdown ends, one call a level. After the level it says
+// CAUGHT while its intro shows and until 8 s into play (calls.ts CALL_GRACE_S), one call a level. After the level it says
 // whether this phone called it right, with its right calls this session. The phone's random id is kept in
 // localStorage. It asks the server once a second (calls.ts says what it shows), so it never takes one of the
 // event stream's watcher places that /board uses.

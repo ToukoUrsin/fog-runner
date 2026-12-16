@@ -2,7 +2,8 @@
 // answers GET api/calls?b=<booth code>&phone=<id> with the level being called (the split) and this phone's call and
 // right calls. Task 39.2: with no booth code, or one the server no longer has, the phone asks for the code on /board.
 // Task 41.4: a level's calls open when its intro card shows and stay open until CALL_GRACE_S into play, so a fan who
-// starts level 1 at once does not shut the line out; a call that still comes too late is told so.
+// starts level 1 at once does not shut the line out; a call that still comes too late is told so. Task 56.6: 8 s, so a
+// phone that scans the QR code as the run starts still gets its call in.
 export type Call = 'made' | 'caught';
 // b: the booth code whose calls these are
 export interface Split {
@@ -21,7 +22,7 @@ export interface PhoneScreen { head: string; line: string; note: string; tally: 
 
 export const CALL_WORD: Record<Call, string> = { made: 'MADE IT', caught: 'CAUGHT' };
 export const PHONE_ID = /^[a-z0-9]{8,40}$/;
-export const CALL_GRACE_S = 3;
+export const CALL_GRACE_S = 8;
 const ID_CHARS = 16;
 
 // whether a level's calls may stay open where the game's live message says it stands: its intro, or play (t: seconds

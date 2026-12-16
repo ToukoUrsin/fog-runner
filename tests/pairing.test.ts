@@ -64,16 +64,17 @@ describe('the phone with no code, or one the server no longer has', () => {
   });
 });
 
-// Task 41.4: the line gets time: calls open with the intro card and stay open until 3 s into play
+// Task 41.4: the line gets time: calls open with the intro card and stay open until 8 s into play (Task 56.6, was 3 s)
 describe('when a level takes calls', () => {
-  it('takes them through the intro and the first 3 s of play', () => {
-    expect(CALL_GRACE_S).toBe(3);
+  it('takes them through the intro and the first 8 s of play', () => {
+    expect(CALL_GRACE_S).toBe(8);
     expect(callsOpenAt({ phase: 'intro', t: 0 })).toBe(true);
     expect(callsOpenAt({ phase: 'play', t: 0 })).toBe(true);
-    expect(callsOpenAt({ phase: 'play', t: 2.9 })).toBe(true);
+    expect(callsOpenAt({ phase: 'play', t: 3.5 })).toBe(true);
+    expect(callsOpenAt({ phase: 'play', t: 7.9 })).toBe(true);
   });
-  it('closes them at 3 s, on a result, on a level with an outcome, and on a play message with no time', () => {
-    expect(callsOpenAt({ phase: 'play', t: 3 })).toBe(false);
+  it('closes them at 8 s, on a result, on a level with an outcome, and on a play message with no time', () => {
+    expect(callsOpenAt({ phase: 'play', t: 8 })).toBe(false);
     expect(callsOpenAt({ phase: 'play', t: 1, outcome: 'caught' })).toBe(false);
     expect(callsOpenAt({ phase: 'result', t: 1 })).toBe(false);
     expect(callsOpenAt({ phase: 'play' })).toBe(false);

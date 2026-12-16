@@ -1082,7 +1082,7 @@ describe('the line calls each level (/api/calls)', () => {
   });
 });
 
-// Task 41.4: the line gets time. A level's calls open with its intro card and stay open until 3 s into play (the live
+// Task 41.4: the line gets time. A level's calls open with its intro card and stay open until 8 s into play (the live
 // message's t), so a fan who starts level 1 at once does not shut the line out; a run seen first in play opens one too.
 describe('the line gets time (/api/calls)', () => {
   let s: Server;
@@ -1107,19 +1107,21 @@ describe('the line gets time (/api/calls)', () => {
     return { status: r.status, body: await r.json() };
   }
 
-  it('keeps the calls open into the first 3 s of play, then closes them for good', async () => {
+  it('keeps the calls open into the first 8 s of play (Task 56.6), then closes them for good', async () => {
     await live(at(0, 'intro', 0));
     await live(at(0, 'play', 0.2));
     expect(await split()).toMatchObject({ run: 1, level: 0, open: true });
     expect((await call('phone0001')).status).toBe(200);
-    await live(at(0, 'play', 2.9));
+    await live(at(0, 'play', 5));
     expect((await call('phone0002')).status).toBe(200);
-    await live(at(0, 'play', 3.1));
-    expect(await split()).toMatchObject({ open: false, made: 2 });
+    await live(at(0, 'play', 7.9));
+    expect((await call('phone0004')).status).toBe(200);
+    await live(at(0, 'play', 8.1));
+    expect(await split()).toMatchObject({ open: false, made: 3 });
     expect(await call('phone0003')).toEqual({ status: 409, body: { error: 'closed' } });
   });
 
-  it('closes them at once when the level ends inside the 3 s', async () => {
+  it('closes them at once when the level ends inside the 8 s', async () => {
     await live(at(1, 'intro', 0));
     await live(at(1, 'play', 1.5, 'caught'));
     expect(await split()).toMatchObject({ level: 1, open: false });

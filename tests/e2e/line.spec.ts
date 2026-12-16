@@ -268,11 +268,12 @@ test.describe('the line calls a real chase', () => {
       await expect(phone.locator('#ask')).toBeHidden();
       await board.waitForFunction(() => (window as any).__board.line().words === 'Line says: 1 MADE IT · 0 CAUGHT', null, { timeout: 5000, polling: 50 });
 
-      // Task 41.4: calls stay open 3 s into play, then close (another phone is turned away); at 30x those 3 s pass at once
+      // Task 41.4: calls stay open 8 s into play (Task 56.6), then close (another phone is turned away); at 30x those 8 s
+      // pass in under a second
       await game.evaluate(() => (window as any).__fog.manual(false));
       await waitState(game, 'play', 10000);
       await game.evaluate(() => (window as any).__fog.setSpeed(30));
-      await game.waitForFunction(() => { const r = (window as any).__fog.run(); return !!r && (r.t >= 3.2 || !!r.outcome); }, null, { timeout: 10000, polling: 50 });
+      await game.waitForFunction(() => { const r = (window as any).__fog.run(); return !!r && (r.t >= 8.2 || !!r.outcome); }, null, { timeout: 10000, polling: 50 });
       await phone.waitForFunction(() => (window as any).__call.view().line?.open === false, null, { timeout: 5000, polling: 50 });
       const run = (await callView(phone)).line.run;
       const late = await phone.request.post('/api/calls', { data: { b: 'WXYZ', phone: 'latephone0001', run, level: 0, call: 'caught' } });
@@ -299,8 +300,9 @@ test.describe('the line calls a real chase', () => {
     }
   });
 
-  // Task 50.4: calls stay open from the intro card until 3 s after GO; a phone tapping 2 s into play is counted
-  test('a phone call made 2 s after GO is counted', async ({ browser }) => {
+  // Task 50.4: calls stay open from the intro card until 8 s after GO (Task 56.6, was 3 s); a phone tapping 5.5 s into
+  // level 1's play is counted (level 1 has no sight near its start in its first 6 s, so the runner is still out)
+  test('a phone call made 5.5 s after GO is counted', async ({ browser }) => {
     const contexts = await Promise.all([
       boothContext(browser, booth.url, { width: 1920, height: 1080 }),
       boothContext(browser, booth.url, { width: 1920, height: 1080 }),
@@ -318,15 +320,15 @@ test.describe('the line calls a real chase', () => {
       await waitState(game, 'attract', 30000);
       await tap(game);
       await waitState(game, 'play', 15000);
-      // the clock held, then stepped to 2 s after GO (60 frames a second); the game still tells the server it plays
+      // the clock held, then stepped to 5.5 s after GO (60 frames a second); the game still tells the server it plays
       await game.evaluate(() => (window as any).__fog.manual(true));
       const t = await game.evaluate(() => {
         const f = (window as any).__fog;
-        f.tick(Math.max(0, Math.ceil((2 - f.run().t) * 60)));
+        f.tick(Math.max(0, Math.ceil((5.5 - f.run().t) * 60)));
         return f.run().t;
       });
-      expect(t).toBeGreaterThanOrEqual(2);
-      expect(t).toBeLessThan(2.5);
+      expect(t).toBeGreaterThanOrEqual(5.5);
+      expect(t).toBeLessThan(6);
       expect(await game.evaluate(() => (window as any).__fog.run().outcome)).toBeNull();
 
       await phone.waitForFunction(() => (window as any).__call.view().line?.open === true, null, { timeout: 5000, polling: 50 });
