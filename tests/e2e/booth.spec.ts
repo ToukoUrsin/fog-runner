@@ -387,10 +387,14 @@ for (const [width, height] of [[1366, 768], [1280, 720]]) {
       const points = r.lines.find((l: string) => /^\+\d+ POINTS/.test(l));
       expect(points, 'the points line').toBeDefined();
       if (near.moved && near.n) expect(points, 'close calls listed').toContain(`${near.n} close call`);
-      // Task 46.4: none counted, the close calls agree with the closest call the lesson names (lines wrap, so joined)
+      // Task 46.4, 59.7: the points line counts close calls and says no distance; a closest call is named only beside a
+      // counted one, and then reads within 60 units (lines wrap, so joined)
+      expect(points, 'no distance on the points line').not.toMatch(/units/);
       const closest = r.lines.join(' ').match(/Closest call: (under 10|[\d,]+) units/);
-      const within = closest !== null && (closest[1] === 'under 10' || Number(closest[1].replace(',', '')) <= 60);
-      if (near.moved && !near.n && closest) expect(points, 'close calls agree with the closest call').toContain(within ? '1 close call' : 'no close calls within 60 units');
+      if (closest) {
+        expect(closest[1] === 'under 10' || Number(closest[1].replace(',', '')) <= 60, 'the closest call was a close call').toBe(true);
+        if (near.moved) expect(points, 'the points line counts it').toMatch(/\d+ close calls?/);
+      }
       const [x0, y0, x1, y1] = r.box;
       expect(y1, 'the panel fits the screen').toBeLessThanOrEqual(1080);
       const under = r.gold.filter(([x, y]: number[]) => x >= x0 && x <= x1 && y >= y0 && y <= y1);

@@ -84,22 +84,21 @@ function lessons(r: Run, route: Route | null): string[] {
 function routeCall(r: Run, route: Route) { return closestCall(r, route.pts.map(([x, y], f) => [f / FPS, x, y])); }
 // The closest call the lesson names, null when it names none: after a win, or the clock running out with no route
 // that met a sight, the nearest the light came to a sight along its path or at a counted near miss (the path keeps
-// every third frame, a near miss is noted on any frame)
+// every third frame, a near miss is noted on any frame). Task 59.7: only when it was a close call, its units reading
+// within NEAR (a tower's too), so "Closest call: 160 units" never stands beside a points line with none.
 export function shownCall(r: Run, route: Route | null): Call | null {
   const o = r.outcome;
   if (!o || o.kind === 'caught' || (o.kind === 'time' && route && routeCall(r, route))) return null;
   let best = closestCall(r, r.path);
   for (const n of r.nearMisses) if (!best || n.gap < best.margin) best = { margin: n.gap, who: n.name, t: n.t };
-  return best;
+  return best && tens(best.margin) <= NEAR ? best : null;
 }
-// Task 46.4: the close calls on the points line, never against the closest call the lesson names: the counted near
-// misses (each in the score); none counted, "1 close call" when the closest call reads within NEAR (as its rounded
-// units read, a tower's too), else "no close calls within 60 units", so a closest call of 70 units reads as over it
+// Task 46.4, 59.7: the close calls on the points line by count only, never a distance: the counted near misses (each
+// in the score); none counted, "1 close call" when the lesson names a closest call (shownCall), else "no close calls"
 export function callsPhrase(r: Run, route: Route | null): string {
   const n = r.nearMisses.length;
   if (n) return `${n} close call${n === 1 ? '' : 's'}`;
-  const c = shownCall(r, route);
-  return c && tens(c.margin) <= NEAR ? '1 close call' : `no close calls within ${NEAR} units`;
+  return shownCall(r, route) ? '1 close call' : 'no close calls';
 }
 
 // "Really: Loki caught at 29:29": what the real player met, from the level file; the game's end when he was never

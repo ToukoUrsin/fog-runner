@@ -21,6 +21,12 @@ function level(players: PlayerData[], dur = 60): LevelData {
   } as unknown as LevelData;
 }
 const enemy = (name: string, x: number, y: number): PlayerData => ({ name, team: 'enemy', fan: false, samples: [[0, x, y]], alive: [] });
+// one enemy tower whose sight edge the walk east along y = 5000 passes off units outside, closest at x = 4000
+function towerPast(off: number): LevelData {
+  const L = level([]);
+  L.towers = [{ x: 4000, y: 5000 + RT + off, team: 'enemy', falls: null }];
+  return L;
+}
 function play(L: LevelData, dx: number, dy: number) {
   const r = new Run(L, room());
   while (!r.outcome) r.step(dx, dy);
@@ -110,12 +116,22 @@ describe('the intro line for a goal under a sight at the start', () => {
 
 describe('lesson after a win or the clock running out', () => {
   it('a win gives the closest call on the way: how far, whose sight, when', () => {
-    // the light passes 1,400 units below Busio: 250 units outside his sight, at x = 4000 (frame 87, 2.9 s)
-    const r = play(level([enemy('Busio', 4000, 6400)]), 1, 0);
+    // the light passes 40 units outside a tower's sight, at x = 4000 (frame 87, 2.9 s)
+    const r = play(towerPast(40), 1, 0);
     expect(r.outcome!.kind).toBe('reached');
     const s = lesson(r, null);
-    expect(s).toBe("Closest call: 250 units from Busio's sight at 28:42.");
-    expect(words(s, ['Busio'])).toBeLessThanOrEqual(12);
+    expect(s).toBe('Closest call: 40 units from tower sight at 28:42.');
+    expect(words(s, [])).toBeLessThanOrEqual(12);
+  });
+
+  // Task 59.7: "One result card says 'Closest call: 160 units.' and also '+1296 POINTS · no close calls within 60
+  // units'." A pass far outside every sight was no close call: the lesson names none.
+  it('a win far from every sight names no closest call', () => {
+    // the light passes 1,400 units below Busio: 250 units outside his sight
+    const r = play(level([enemy('Busio', 4000, 6400)]), 1, 0);
+    expect(r.outcome!.kind).toBe('reached');
+    expect(lesson(r, null)).toBe('');
+    expect(callsPhrase(r, null)).toBe('no close calls');
   });
 
   it("time's up: how close the route kept to the nearest sight", () => {
@@ -137,12 +153,12 @@ describe('the close calls agree with the closest call', () => {
   const past = (off: number) => play(level([enemy('CoreJJ', 4000, 5000 + RC + off)]), 1, 0);
   const shown = (s: string) => { const m = s.match(/^Closest call: (under 10|[\d,]+) units/); return m && (m[1] === 'under 10' ? 0 : Number(m[1].replace(',', ''))); };
 
-  it('a closest call over the close-call distance reads as none within it', () => {
+  it('a pass over the close-call distance is none: no closest call, and the points line says no close calls', () => {
     const r = past(70);
     expect(r.outcome!.kind).toBe('reached');
     expect(r.nearMisses).toEqual([]);
-    expect(lesson(r, null)).toBe("Closest call: 70 units from CoreJJ's sight at 28:42.");
-    expect(callsPhrase(r, null)).toBe(`no close calls within ${NEAR} units`);
+    expect(lesson(r, null)).toBe('');
+    expect(callsPhrase(r, null)).toBe('no close calls');
   });
 
   it('a counted pass is one close call, and the lesson names it', () => {
@@ -153,28 +169,30 @@ describe('the close calls agree with the closest call', () => {
   });
 
   it('a tower sight passed within the distance is a close call too, though not one that scores', () => {
-    const L = level([]);
-    L.towers = [{ x: 4000, y: 5000 + RT + 40, team: 'enemy', falls: null }];
-    const r = play(L, 1, 0);
+    const r = play(towerPast(40), 1, 0);
     expect(r.outcome!.kind).toBe('reached');
     expect(r.nearMisses).toEqual([]);
     expect(lesson(r, null)).toBe('Closest call: 40 units from tower sight at 28:42.');
     expect(callsPhrase(r, null)).toBe('1 close call');
   });
 
-  it('never says none within the distance beside a closest call that reads within it, at any offset', () => {
-    for (let off = 0; off <= 120; off += 5) {
+  // Task 59.7: one wording at any offset: the points line counts close calls and never says a distance; the closest
+  // call is named exactly when the points line counts one, and then it reads within NEAR
+  it('names a closest call only beside counted close calls, at any offset', () => {
+    for (let off = 0; off <= 300; off += 5) {
       const r = past(off), at = `${off} units off`;
       expect(r.outcome!.kind, at).toBe('reached');
-      const units = shown(lesson(r, null)), calls = callsPhrase(r, null);
-      expect(units, at).not.toBeNull();
-      if (calls.startsWith('no close calls')) expect(units!, at).toBeGreaterThan(NEAR);
-      else expect([units! <= NEAR, calls], at).toEqual([true, `${Math.max(1, r.nearMisses.length)} close call`]);
+      const s = lesson(r, null), units = shown(s), calls = callsPhrase(r, null);
+      expect(calls, at).toMatch(/^(\d+ close calls?|no close calls)$/);
+      if (calls === 'no close calls') expect(s, at).toBe('');
+      else expect([units !== null && units <= NEAR, calls], at).toEqual([true, `${Math.max(1, r.nearMisses.length)} close call`]);
     }
   });
 
   it('says nothing about a closest call when no enemy is ever there', () => {
-    expect(callsPhrase(play(level([]), 1, 0), null)).toBe(`no close calls within ${NEAR} units`);
+    const r = play(level([]), 1, 0);
+    expect(callsPhrase(r, null)).toBe('no close calls');
+    expect(lesson(r, null)).toBe('');
   });
 });
 
@@ -239,16 +257,16 @@ describe('a catch level is a rescue', () => {
 
 // Task 27.1: the result panel holds at most 25 words; the lesson gives way first, keeping its place word
 describe('the lesson in a word budget', () => {
-  const r = () => play(level([enemy('Busio', 4000, 6400)]), 1, 0);
+  const r = () => play(towerPast(40), 1, 0);
   it('counts words as a reader does', () => {
     expect(countWords("+420 POINTS · no close calls")).toBe(5);
     expect(countWords('Really: Loki caught at 29:29')).toBe(5);
   });
   it('is the full lesson when it fits, a shorter form when not, nothing when none fits', () => {
     expect(lessonIn(r(), null, 25)).toBe(lesson(r(), null));
-    expect(lessonIn(r(), null, 7)).toBe("Closest call: 250 units from Busio's sight.");
-    expect(lessonIn(r(), null, 6)).toBe('Closest call: 250 units.');
-    expect(lessonIn(r(), null, 4)).toBe('Closest call: 250 units.');
+    expect(lessonIn(r(), null, 7)).toBe('Closest call: 40 units from tower sight.');
+    expect(lessonIn(r(), null, 6)).toBe('Closest call: 40 units.');
+    expect(lessonIn(r(), null, 4)).toBe('Closest call: 40 units.');
     expect(lessonIn(r(), null, 3)).toBe('');
   });
   it('a caught run keeps the side the route went', () => {
