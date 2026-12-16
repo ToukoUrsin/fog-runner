@@ -182,12 +182,14 @@ describe('makesBoard', () => {
     expect(S.makesBoard(ten.slice(0, 9), 1, now)).toBe(true);
   });
   it('a score above today\'s best, or above the 10th, on a full board', () => {
-    expect(S.makesBoard(ten, 396, now)).toBe(true);
+    const quietDay = ten.map(e => ({ ...e, score: e.score - 110 }));   // best 390, as on the day of the 396 report
+    expect(S.makesBoard(quietDay, 396, now)).toBe(true);
     expect(S.makesBoard(ten, 501, now)).toBe(true);
     expect(S.makesBoard(ten, 411, now)).toBe(true);
   });
   it('not a score at or under the 10th of a full board: a tie goes after the earlier run', () => {
     expect(S.makesBoard(ten, 410, now)).toBe(false);
+    expect(S.makesBoard(ten, 396, now)).toBe(false);
     expect(S.makesBoard(ten, 12, now)).toBe(false);
     expect(S.makesBoard([...ten, { initials: 'XYZ', score: 1, at: now - 1 }], 0, now)).toBe(false);
   });
