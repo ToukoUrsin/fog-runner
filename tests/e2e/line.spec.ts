@@ -342,6 +342,48 @@ test.describe('the line calls a real chase', () => {
     }
   });
 
+  // Task 56.5: in level 1's call window the phone's live map was drawn over MADE IT and hid CAUGHT; the calls now sit
+  // whole above the map, and the middle of each button is the button
+  for (const size of [{ width: 390, height: 844 }, { width: 360, height: 640 }]) {
+    test(`/call at ${size.width}x${size.height} in play keeps MADE IT and CAUGHT whole above the live map`, async ({ browser }) => {
+      const contexts = await Promise.all([
+        boothContext(browser, booth.url, { width: 1920, height: 1080 }),
+        boothContext(browser, booth.url, size, true),
+      ]);
+      try {
+        const [game, phone] = await Promise.all(contexts.map(c => c.newPage()));
+        const errors: string[] = [];
+        for (const p of [game, phone]) p.on('pageerror', e => errors.push(String(e)));
+        await phone.goto('/call?b=WXYZ');
+        await game.goto('/');
+        await waitState(game, 'attract', 30000);
+        await tap(game);
+        await waitState(game, 'play', 15000);
+        await game.evaluate(() => (window as any).__fog.manual(true));
+
+        await expect(phone.locator('#ask')).toBeVisible({ timeout: 5000 });
+        await expect(phone.locator('#ping')).toBeVisible({ timeout: 5000 });
+        await phone.waitForFunction(() => (window as any).__call.intro() !== '', null, { timeout: 5000 });
+        const map = (await phone.locator('#map').boundingBox())!;
+        expect(map.width).toBeGreaterThanOrEqual(150);
+        expect(map.y + map.height).toBeLessThanOrEqual(size.height);
+        for (const id of ['made', 'caught']) {
+          const b = (await phone.locator(`#${id}`).boundingBox())!;
+          expect(b.height).toBeGreaterThanOrEqual(64);
+          expect(b.x >= 0 && b.y >= 0 && b.x + b.width <= size.width && b.y + b.height <= size.height).toBe(true);
+          expect(b.y + b.height).toBeLessThanOrEqual(map.y);
+          const hit = await phone.evaluate(([x, y]) => document.elementFromPoint(x, y)?.id, [b.x + b.width / 2, b.y + b.height / 2]);
+          expect(hit).toBe(id);
+        }
+        await phone.locator('#caught').tap();
+        await expect(phone.locator('#note')).toHaveText('Your call: CAUGHT');
+        expect(errors).toEqual([]);
+      } finally {
+        await Promise.all(contexts.map(c => c.close()));
+      }
+    });
+  }
+
   // Task 39.1: while level 1 plays (its clock held, the game still telling the server it plays), the phone shows the
   // live map; a tap on its middle rings there on the fan's screen and /board, a second tap waits its 4 s, and the
   // result says how many times the line pinged
