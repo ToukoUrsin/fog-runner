@@ -260,4 +260,78 @@ test.describe('a reload during a run', () => {
     expect((await st(page)).state, 'a signed run is not resumed').toBe('attract');
     expect(errors).toEqual([]);
   });
+
+  // Task 59.6: "Reload (F5) during a level restarts that level from its intro and keeps the score." and "A fresh page
+  // load picks up the previous visitor's unfinished run."
+  test('a reload in play comes back at the same moment of the level, not its intro', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    await toPlay(page);
+    const before = await moment(page);
+    expect(before.t, 'the light has played a while').toBeGreaterThan(0.3);
+
+    await page.reload();
+    expect(await firstScreen(page), 'the reload comes back in play').toBe('play');
+    const after = await moment(page);
+    expect([after.id, after.level, after.score]).toEqual([before.id, before.level, before.score]);
+    expect(after.t, 'the level clock goes on from where it was').toBeGreaterThanOrEqual(before.t);
+    expect(after.t - before.t, 'not from the start of the level').toBeLessThan(1);
+    expect([after.x, after.y], 'the light where it was (no arrow held since)').toEqual([before.x, before.y]);
+    expect(errors).toEqual([]);
+  });
+
+  test('a new page load in the same tab, however soon, starts at attract', async ({ page }) => {
+    await toPlay(page);
+    await page.goto('about:blank');
+    await page.goto('/');
+    await expectAttract(page);
+  });
+
+  test('a reload more than 20 s after the page left starts at attract', async ({ page }) => {
+    await toPlay(page);
+    // the page left 21 s ago, as the kept run says when the reload reads it
+    await page.addInitScript(() => {
+      const v = JSON.parse(sessionStorage.getItem('fog-run') ?? 'null');
+      if (v?.left) sessionStorage.setItem('fog-run', JSON.stringify({ ...v, left: v.left - 21000 }));
+    });
+    await page.reload();
+    await expectAttract(page);
+  });
 });
+
+// level 1 in play, the light moved right for half a second, then the clock frozen (__fog.manual)
+async function toPlay(page: Page) {
+  await page.goto('/');
+  await waitState(page, 'attract', 30000);
+  await tap(page);
+  await page.waitForFunction(() => (window as any).__fog.state().state === 'intro' && (window as any).__fog.state().stateT > 0.7, null, { timeout: 30000 });
+  await tap(page);
+  await waitState(page, 'play', 5000);
+  await page.keyboard.down('ArrowRight');
+  await page.waitForTimeout(500);
+  await page.evaluate(() => (window as any).__fog.manual(true));
+  await page.keyboard.up('ArrowRight');
+}
+// the level in play and the light's moment in it
+async function moment(page: Page) {
+  return page.evaluate(() => {
+    const f = (window as any).__fog, r = f.run(), s = f.state();
+    return { id: r.L.id as string, level: s.level as number, score: s.score as number, t: r.t as number, x: r.x as number, y: r.y as number };
+  });
+}
+// the first session screen a reloaded page shows, its clock frozen there (__fog.manual)
+async function firstScreen(page: Page): Promise<string> {
+  const h = await page.waitForFunction(on => {
+    const f = (window as any).__fog, s = f?.state().state;
+    if (!on.includes(s)) return false;
+    f.manual(true);
+    return s;
+  }, SESSION_ON, { timeout: 30000, polling: 'raf' });
+  return (await h.jsonValue()) as string;
+}
+async function expectAttract(page: Page) {
+  await waitState(page, 'attract', 30000);
+  await page.waitForTimeout(1500);
+  expect((await st(page)).state, 'no run is resumed').toBe('attract');
+  expect(await page.evaluate(() => sessionStorage.getItem('fog-run')), 'the old run is dropped').toBeNull();
+}

@@ -10,12 +10,12 @@ import { Dir, PadInput, readPads } from './pad';
 import { Press, PressQueue, SeenPress, Chords, pressedOn, padPresses } from './presses';
 import { touchDirs, touchEnd, stickKnob, keepClear } from './touch';
 import { LEVELS_PER_RUN, pickLevels as pickDaily, today, DailyEntry } from './daily';
-import { Recorder, rewindsFor } from './record';
+import { Recorder, rewindsFor, moves } from './record';
 import { Bump, nextBump } from './bump';
 import { Route, replayRoute, guide, Guide, routeNext, TRAIL_S, ghostKeeper, GhostKeeper, ghostNearGoal } from './route';
 import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, mergeSigned, rankOf, makesBoard, newRunId } from './scores';
 import { cacheForOffline } from './offline';
-import { keepRun, dropRun, keptRun, replayed } from './resume';
+import { keepRun, dropRun, keptRun, replayed, comesBack, KeptRun, Moment, MOMENTS } from './resume';
 import { lessonIn, countWords, reallyLine, clockAt, whoLine, taskLine, madeItLine, waitLine, callsPhrase } from './lesson';
 import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
 import { routeText, unrouteText, needsTextLayer } from './textlayer';
@@ -85,7 +85,8 @@ let shownRoute: { route: Route; label: string } | null = null;
 let playRoute: Route | null = null;
 let bump: Bump | null = null;   // the last time a wall stopped the light (see bump.ts)
 let closeAt = -1;   // the level time the last near miss was counted (engine.ts), -1 if none: "CLOSE!" shows from then
-let rewoundAt = -1;   // Task 50.2: stateT when level 1's rewind took the run back, -1 if it has not
+// Task 50.2: stateT when level 1's rewind took the run back, -1 if it has not, -Infinity if it did before a reload
+let rewoundAt = -1;
 let resultView: ResultView | null = null;   // the result panel, laid out once when the level ends
 let asking = false;   // "Still playing?": the level ended with no move input after its first second, or an intro waited WALK_OFF_S
 let askedAt = 0;      // the stateT "Still playing?" opened at
@@ -147,9 +148,10 @@ async function boot() {
   startSlab();
   keepSending();
   const kept = keptRun(sessionStorage, today(), id => id === featured || index.some(l => l.id === id));
+  const back = kept && comesBack(kept, reloaded(), Date.now()) ? kept : null;
   go('attract');
   // a reload during a run resumes it (resume.ts); a level that fails to load leaves attract, as a fresh start would
-  if (kept) newSession(kept.ids, kept.inputs).catch(() => {});
+  if (back) newSession(back.ids, back.inputs, back).catch(() => {});
   else if (startWhenReady) newSession();
   startWhenReady = false;
   await afterFirstFrame();
@@ -242,8 +244,8 @@ function pickLevels(day = today()): string[] { return pickDaily(index, featured,
 let starting = false;   // two presses in one frame on attract start one session, not two
 let startWhenReady = false;   // a press came while the game was still loading: start once it is ready
 // inputs: the levels already finished, one record.ts input each, when a reload resumes the run (resume.ts); their
-// scores and outcomes are their replay
-async function newSession(ids = pickLevels(), inputs: string[] = []) {
+// scores and outcomes are their replay. back: the run kept when the page left, to come back at that moment
+async function newSession(ids = pickLevels(), inputs: string[] = [], back: KeptRun | null = null) {
   if (starting) return;
   starting = true;
   try {
@@ -251,11 +253,54 @@ async function newSession(ids = pickLevels(), inputs: string[] = []) {
     session = { ids, levels, i: inputs.length, ...replayed(levels, walk, inputs), inputs: [...inputs] };
     sessions++;
     keepSession();
-    if (session.i < levels.length) startLevel(); else go('final');
+    if (back) resumeAt(back.at ?? 'intro', back.level ?? '');
+    else if (session.i < levels.length) startLevel(); else go('final');
   } finally { starting = false; }
 }
 // the run so far, kept for a reload in this tab: the levels and each finished level's input (resume.ts)
 function keepSession() { if (session) keepRun(sessionStorage, { day: today(), ids: session.ids, inputs: session.inputs }); }
+// Task 59.6: how this page was opened: a reload of this tab, or a new navigation
+function reloaded() {
+  const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+  return nav?.type === 'reload';
+}
+// the moment the page leaves, kept with the run for a reload within RESUME_S (resume.ts)
+function keepLeaving() {
+  const at = state as Moment;
+  if (!session || !MOMENTS.includes(at)) return;
+  keepRun(sessionStorage, { day: today(), ids: session.ids, inputs: session.inputs, at, level: at === 'play' ? recorder.text() : '', left: Date.now() });
+}
+window.addEventListener('pagehide', keepLeaving);
+// a reloaded run comes back on the screen the page left: the level in play at the frame it reached (its input so far
+// played again), the result of the level just finished, the initials; else the next level's intro or the final screen
+function resumeAt(at: Moment, level: string) {
+  const s = session!;
+  if (at === 'result' && s.i > 0) resumeResult();
+  else if (s.i >= s.levels.length) go(at === 'initials' ? 'initials' : 'final');
+  else { startLevel(); if (at === 'play') resumePlay(level); }
+}
+function resumeResult() {
+  const s = session!;
+  s.i--;
+  startLevel();
+  playAgain(s.inputs[s.i]);
+  while (!run!.outcome) playFrame(run!, 0, 0);   // as the server's replay ends a level whose input ran out
+  showResult(run!);
+}
+function resumePlay(level: string) {
+  playAgain(level);
+  go('play');
+  cam = playCam(run!, viewSpan(FOLLOW_SPAN));
+}
+// the level's frames played again on a kept input, with the light's state and record kept as play keeps them, and no
+// sound; a rewind taken before the reload is not noted again
+function playAgain(input: string) {
+  for (const [dx, dy] of moves(input)) {
+    if (run!.outcome) break;
+    playFrame(run!, dx, dy);
+  }
+  if (run!.rewound) rewoundAt = -Infinity;
+}
 function startLevel() {
   run = new Run(session!.levels[session!.i], walk, rewindsFor(session!.i));
   playRoute = replayRoute(run.L, walk);
@@ -687,16 +732,10 @@ function update(dt: number) {
       acc -= 1 / FPS;
       const [dx, dy] = botDrive ? botDrive(run) : [(steer('r') ? 1 : 0) - (steer('l') ? 1 : 0), (steer('u') ? 1 : 0) - (steer('d') ? 1 : 0)];
       nudge = null;
-      if ((dx || dy) && run.t >= MOVE_GRACE_S) touched = true;
-      const near = run.nearMisses.length, [x0, y0] = [run.x, run.y];
-      run.step(dx, dy);
-      if (trailShown()) ghostKeep!(run.frame, run.x, run.y);
-      if (run.x !== x0 || run.y !== y0) moved = true;
-      recorder.push(dx, dy);
-      if (run.nearMisses.length > near) { closeAt = run.t; sfx.close(); }
+      if (playFrame(run, dx, dy)) { closeAt = run.t; sfx.close(); }
       const b = nextBump(bump, run.blocked, run.t, run.x, run.y, dx, dy);
       if (b) { bump = b; sfx.bump(); }
-      if (run.rewound && rewoundAt < 0) noteRewind();
+      if (run.rewound && rewoundAt === -1) noteRewind();
     }
     sfx.danger(warningsOn(run.t, moved) ? nearestMargin(run) : Infinity, dt);
     sfx.tick(!run.outcome && shownWarning(run).alert === 2, dt);
@@ -721,6 +760,16 @@ function update(dt: number) {
   if (state === 'intro') cam = introCam([run!.x, run!.y], run!.L.goal, introClock(), viewSpan(FOLLOW_SPAN), introFrame);
   if (state === 'play') cam = blendCam(cam, playCam(run!, viewSpan(FOLLOW_SPAN)), 1 - Math.pow(0.02, dt));
   if (state === 'play' && slab) easeSlabCam(run!, dt);
+}
+// one engine frame of play on the move given, with the light's state and its record kept; whether it made a near miss
+function playFrame(r: Run, dx: number, dy: number): boolean {
+  if ((dx || dy) && r.t >= MOVE_GRACE_S) touched = true;
+  const near = r.nearMisses.length, [x0, y0] = [r.x, r.y];
+  r.step(dx, dy);
+  if (trailShown()) ghostKeep!(r.frame, r.x, r.y);
+  if (r.x !== x0 || r.y !== y0) moved = true;
+  recorder.push(dx, dy);
+  return r.nearMisses.length > near;
 }
 // Task 50.2: level 1's first catch (engine.ts rewind) holds the game REWIND_HOLD_S on the run where the rewind put it
 // (Task 51.1: on the gold ghost's route, clear of every sight), under the rewind's note, then play goes on from there

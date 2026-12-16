@@ -3,7 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import { Run, Walk, LevelData, PlayerData, NWC } from '../web/src/engine';
 import { Recorder } from '../web/src/record';
-import { RESUME_KEY, KeptRun, keepRun, dropRun, keptRun, replayed } from '../web/src/resume';
+import { RESUME_KEY, RESUME_S, KeptRun, keepRun, dropRun, keptRun, replayed, comesBack } from '../web/src/resume';
 
 // sessionStorage as the game uses it
 function store() {
@@ -46,12 +46,44 @@ describe('the run kept for a reload', () => {
     expect(bad({ ...kept, inputs: ['not an input!'] })).toBeNull();
     expect(bad({ ...kept, inputs: ['5e', '5e', '5e', '5e'] })).toBeNull();
     expect(bad({ day: DAY, ids: kept.ids })).toBeNull();
+    expect(bad({ ...kept, at: 'board' })).toBeNull();
+    expect(bad({ ...kept, at: 'play', level: 'not an input!' })).toBeNull();
+    expect(bad({ ...kept, left: 'yesterday' })).toBeNull();
+  });
+
+  it('keeps the moment the page left: the screen, the level in play so far, the time', () => {
+    const s = store(), left = { ...kept, at: 'play' as const, level: '30e45f', left: 1_000_000 };
+    keepRun(s, left);
+    expect(keptRun(s, DAY, known)).toEqual(left);
   });
 
   it('a storage that refuses writes never stops the game', () => {
     const full = { ...store(), setItem: () => { throw new Error('QuotaExceededError'); }, removeItem: () => { throw new Error('blocked'); } };
     expect(() => keepRun(full, kept)).not.toThrow();
     expect(() => dropRun(full)).not.toThrow();
+  });
+});
+
+// Task 59.6: "Reload (F5) during a level restarts that level from its intro" and "a fresh page load picks up the
+// previous visitor's unfinished run"
+describe('a kept run comes back', () => {
+  const LEFT = 1_000_000;
+  const leaving: KeptRun = { ...kept, at: 'play', level: '30e45f', left: LEFT };
+  it('on a reload of the tab within 20 s of the page leaving', () => {
+    expect(RESUME_S).toBe(20);
+    expect(comesBack(leaving, true, LEFT)).toBe(true);
+    expect(comesBack(leaving, true, LEFT + 20_000)).toBe(true);
+  });
+  it('not on a reload more than 20 s after it left: the next visitor starts at attract', () => {
+    expect(comesBack(leaving, true, LEFT + 20_001)).toBe(false);
+    expect(comesBack(leaving, true, LEFT + 3_600_000)).toBe(false);
+  });
+  it('not on a new navigation, however soon', () => {
+    expect(comesBack(leaving, false, LEFT + 1)).toBe(false);
+  });
+  it('not when the page never noted leaving (a crash), nor with the clock set back', () => {
+    expect(comesBack(kept, true, LEFT)).toBe(false);
+    expect(comesBack(leaving, true, LEFT - 1)).toBe(false);
   });
 });
 
