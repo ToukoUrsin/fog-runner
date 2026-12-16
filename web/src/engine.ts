@@ -492,6 +492,41 @@ export function headingTail(tr: Track, t: number, secs = HEADING_S): Vec[] {
   }
   return out;
 }
+// Task 59.3: the real pro's path as sampled (L.fan_path) up to `until`, and where he stands then, in pieces (display
+// only). It breaks where he dies (and so respawns), where two samples are more than PATH_GAP_S apart or further apart
+// than SNAP covers in that time (a recall, a flash), and where the straight line between them crosses a wall, so no
+// piece joins two places across the map. Samples while he is dead and pieces of one point are left out.
+export const PATH_GAP_S = 2;
+export const WALL_SLACK = WC;   // a line may run this far over unwalkable ground (a corner cut between two samples)
+export function realPieces(samples: [number, number, number][], tr: Track | null, walk: Walk, until: number): Vec[][] {
+  const pts = samples.filter(p => p[0] <= until && (!tr || tr.isAlive(p[0])));
+  const end = tr && tr.isAlive(until) ? tr.at(until) : null;
+  if (end && !Number.isNaN(end[0])) pts.push([until, end[0], end[1]]);
+  const pieces: Vec[][] = [];
+  let piece: Vec[] = [];
+  pts.forEach((b, i) => {
+    if (i && !joined(pts[i - 1], b, tr, walk)) { pieces.push(piece); piece = []; }
+    piece.push([b[1], b[2]]);
+  });
+  pieces.push(piece);
+  return pieces.filter(p => p.length > 1);
+}
+function joined(a: [number, number, number], b: [number, number, number], tr: Track | null, walk: Walk): boolean {
+  const dt = b[0] - a[0], d = Math.hypot(b[1] - a[1], b[2] - a[2]);
+  if (dt > PATH_GAP_S || d > SNAP * Math.max(dt, 1 / FPS)) return false;
+  if (tr && tr.alive.some(([ts, v]) => !v && ts > a[0] && ts <= b[0])) return false;
+  return !crossesWall(walk, [a[1], a[2]], [b[1], b[2]]);
+}
+// whether the straight line from a to b runs more than WALL_SLACK over unwalkable ground in a row
+export function crossesWall(walk: Walk, a: Vec, b: Vec): boolean {
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.ceil(len / (WC / 4));
+  let off = 0;
+  for (let k = 1; k < n; k++) {
+    off = walk.ok(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n) ? 0 : off + len / n;
+    if (off > WALL_SLACK) return true;
+  }
+  return false;
+}
 // The smallest gap, map units, from the start point to any living enemy player's or standing enemy tower's sight edge
 // over the first secs s of play, standing still (negative inside); Infinity with nothing to see it. The twin of
 // pipeline/publish.py start_gap, which writes it to the index as start_gap_5s and start_gap_6s for the daily pick.

@@ -5,7 +5,7 @@ import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { PerspectiveCamera, Vector3 } from 'three';
 import {
-  boardGeometry, simplify, sightRadius, groundCircleError, ribbon, cameraPose, screenPoint, distToSegment, bevelProfile,
+  boardGeometry, simplify, sightRadius, groundCircleError, ribbon, ribbons, cameraPose, screenPoint, distToSegment, bevelProfile,
   blobBevel, fairTilt, circleOnScreen, lookAhead, runnerSpan, WALL_H, BEVEL, BEVEL_H, SIMPLIFY, SLAB_FOV, FILM_TILT, FAIR_TILT_MIN,
 } from '../web/src/slabgeo';
 import { smoothContours, Pt, Loop } from '../web/src/walls';
@@ -228,6 +228,18 @@ describe('path ribbons', () => {
   });
   it('is empty for one point', () => {
     expect(ribbon([[5, 5]], 20, 12).index.length).toBe(0);
+  });
+  // Task 59.3: the real path in pieces is one geometry, and no triangle joins one piece to the next
+  it('keep pieces apart in one geometry', () => {
+    const r = ribbons([[[0, 0], [100, 0]], [[5000, 0], [5100, 0], [5100, 100]]], 20, 12);
+    expect(r.position.length).toBe(5 * 6);
+    expect(r.across.length).toBe(5 * 2);
+    expect(r.index.length).toBe(3 * 6);
+    for (let k = 0; k < r.index.length; k += 3) {
+      const tri = [...r.index.slice(k, k + 3)];
+      expect(tri.every(i => i < 4) || tri.every(i => i >= 4), `triangle ${tri}`).toBe(true);
+    }
+    expect([r.position[4 * 3], r.position[4 * 3 + 1]]).toEqual([5000, 10]);
   });
 });
 

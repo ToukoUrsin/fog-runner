@@ -1,4 +1,4 @@
-import { LevelData, Run, Walk, FPS, RC, MAPN, GOALR, downhill, wayPath, danger, alertLevel, closingSights, Closing } from './engine';
+import { LevelData, Run, Walk, FPS, RC, MAPN, GOALR, downhill, wayPath, danger, alertLevel, closingSights, Closing, realPieces } from './engine';
 import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, RUNNER_Z, RUNNER_HALO, drawMap, drawWorld, drawBump, drawClose, drawWait, drawGhost, drawGhostWord, ghostWordBox, GHOST_WAIT, GHOST_THIS_WAY, drawPing, drawSlabOverlay, drawGoalArrow, arrowFootprint, arrowBox, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN, dotRadius, drawSightMark, markNameWidth } from './render';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, miniScale, tagMin, resultScale, HUD_SMALLEST, MINI_SIZE } from './hud';
 import { Placed, Tag, placeTags, dotBox, underHud } from './labels';
@@ -790,7 +790,7 @@ function showResult(r: Run) {
   if (!touched && r.outcome!.t >= MOVE_GRACE_S) askStill();   // over inside its first second: no time to have moved
   resultView = layoutResult(r, route);
   cam = fitResult(r, resultView.box);
-  slab?.setPaths({ gold: goldPath(r), white: realPath(r), green: shownRoute?.route.pts ?? null, span: cam.span });
+  slab?.setPaths({ gold: [goldPath(r)], white: realPath(r), green: shownRoute ? [shownRoute.route.pts] : [], span: cam.span });
 }
 // Task 46.3: the result takes a press only after RESULT_DEAF_S with no arrow. A press inside that, or an arrow let go,
 // starts it again, so taps or a hold that go on across the level's end never skip the result. Task 56.1: only a new
@@ -847,14 +847,11 @@ function pointsLines(r: Run, route: Route | null): string[] {
   return [`${pts} · ${Math.round(r.progress() * 100)}% of the route · ${calls}`, `${pts} · ${calls}`];
 }
 
-// the fan's path up to where the light stopped, and the real pro's up to where he stood at that moment
+// the fan's path up to where the light stopped, and the real pro's up to where he stood at that moment, in pieces
+// broken at his deaths, blinks and gaps, never across a wall (engine.ts realPieces, Task 59.3)
 function goldPath(r: Run): [number, number][] { return [...r.path.map(p => [p[1], p[2]] as [number, number]), [r.x, r.y]]; }
-function realPath(r: Run): [number, number][] {
-  const t = r.outcome!.t;
-  const pts = r.L.fan_path.filter(p => p[0] <= t).map(p => [p[1], p[2]] as [number, number]);
-  const pro = r.allies.find(a => a.fan);
-  if (pro?.tr.isAlive(t)) { const at = pro.tr.at(t); if (!Number.isNaN(at[0])) pts.push(at); }
-  return pts;
+function realPath(r: Run): [number, number][][] {
+  return realPieces(r.L.fan_path, r.allies.find(a => a.fan)?.tr ?? null, r.walk, r.outcome!.t);
 }
 function resultFree(box: Box): Box { return [box[2] + FREE_GAP, 40, W - 40, H - 40]; }
 // the goal ring's left, right, bottom and top points (map units)
@@ -865,7 +862,7 @@ function goalRingPoints(L: LevelData): [number, number][] {
 // the start, all paths, the catch mark (the light's last point) and the whole goal ring inside the free area beside
 // the panel, FIT_PAD map units in from its edges
 function fitResult(r: Run, box: Box): Cam {
-  const pts = [r.L.start, ...goalRingPoints(r.L), ...goldPath(r), ...realPath(r), ...(shownRoute?.route.pts ?? [])];
+  const pts = [r.L.start, ...goalRingPoints(r.L), ...goldPath(r), ...realPath(r).flat(), ...(shownRoute?.route.pts ?? [])];
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
   const bw = Math.max(FIT_MIN, x1 - x0 + 2 * FIT_PAD), bh = Math.max(FIT_MIN, y1 - y0 + 2 * FIT_PAD);
@@ -1329,7 +1326,7 @@ function drawResult() {
     // the fan's path (gold), the real pro's path (white), then the route that existed on top (green, narrower)
     g.lineCap = 'round'; g.lineJoin = 'round';
     g.lineWidth = 9; g.strokeStyle = 'rgba(255,214,102,0.95)'; stroke(goldPath(r));
-    g.lineWidth = 4; g.strokeStyle = 'rgba(255,255,255,0.85)'; g.setLineDash([10, 8]); stroke(realPath(r)); g.setLineDash([]);
+    g.lineWidth = 4; g.strokeStyle = 'rgba(255,255,255,0.85)'; g.setLineDash([10, 8]); realPath(r).forEach(p => stroke(p)); g.setLineDash([]);
     if (shownRoute) { g.lineWidth = 5; g.strokeStyle = 'rgb(125,255,176)'; stroke(shownRoute.route.pts); }
   }
   for (const c of crosses) cross(c.at[0], c.at[1], c.color);
@@ -1372,8 +1369,8 @@ const LINE_TAG_COLOR: Record<string, string> = { gold: COL.gold, white: COL.text
 let lineTags: (Placed & { color: string })[] = [];
 function lineEnds(r: Run): { s: string; color: string; at: [number, number] }[] {
   const ends = [{ s: 'you', color: LINE_TAG_COLOR.gold, at: [r.x, r.y] as [number, number] }];
-  const real = realPath(r);
-  if (real.length > 1) ends.push({ s: `${r.L.fan} (real)`, color: LINE_TAG_COLOR.white, at: real[real.length - 1] });
+  const real = realPath(r), last = real[real.length - 1];
+  if (last) ends.push({ s: `${r.L.fan} (real)`, color: LINE_TAG_COLOR.white, at: last[last.length - 1] });
   const green = shownRoute?.route.pts;
   if (green && green.length > 1) ends.push({ s: 'unseen route', color: LINE_TAG_COLOR.green, at: green[green.length - 1] });
   return ends;
@@ -1395,7 +1392,7 @@ function drawLineTags(k: number) {
 }
 // the gold, white and green lines as drawn on the result screen, segment by segment: name tags keep off them (Task 23)
 function resultLines(r: Run): Seg[] {
-  return [goldPath(r), realPath(r), shownRoute?.route.pts ?? []].flatMap(pts => {
+  return [goldPath(r), ...realPath(r), shownRoute?.route.pts ?? []].flatMap(pts => {
     const on = pts.map(([x, y]) => onScreen(x, y));
     return on.slice(1).map(([x, y], i): Seg => [on[i][0], on[i][1], x, y]);
   });

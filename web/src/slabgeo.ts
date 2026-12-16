@@ -248,6 +248,20 @@ export function ribbon(pts: Pt[], width: number, z: number): Ribbon {
   for (let i = 0; i + 1 < n; i++) index.set([2 * i, 2 * i + 1, 2 * i + 3, 2 * i, 2 * i + 3, 2 * i + 2], i * 6);
   return { position, across, index };
 }
+// one strip per piece, in one geometry; nothing joins one piece to the next (Task 59.3: the real path's breaks)
+export function ribbons(pieces: Pt[][], width: number, z: number): Ribbon {
+  const parts = pieces.map(p => ribbon(p, width, z));
+  const size = (k: 'position' | 'across' | 'index') => parts.reduce((s, r) => s + r[k].length, 0);
+  const out: Ribbon = { position: new Float32Array(size('position')), across: new Float32Array(size('across')), index: new Uint32Array(size('index')) };
+  let at = 0, ix = 0;
+  for (const r of parts) {
+    out.position.set(r.position, at * 3);
+    out.across.set(r.across, at);
+    out.index.set(r.index.map(i => i + at), ix);
+    at += r.across.length; ix += r.index.length;
+  }
+  return out;
+}
 
 // ---------- camera ----------
 // A perspective camera that shows `span` map units across the screen height at the point it looks at (as the 2D

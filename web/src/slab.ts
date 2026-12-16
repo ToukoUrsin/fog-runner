@@ -18,7 +18,7 @@ import { W, H, COL, Cam, RUNNER_Z } from './render';
 import { Pt } from './walls';
 import { Tier, slabPixelRatio } from './speed';
 import {
-  boardGeometry, ribbon, cameraPose, sightCircles, alive, slabGoalRing, Geo, DOME_SEGMENTS, SLAB_FOV, GOAL_LIGHT_Z, GOAL_LIGHT_RANGE,
+  boardGeometry, ribbons, cameraPose, sightCircles, alive, slabGoalRing, Geo, DOME_SEGMENTS, SLAB_FOV, GOAL_LIGHT_Z, GOAL_LIGHT_RANGE,
 } from './slabgeo';
 
 export const PUCK_H = 70;            // map units; name tags sit on top of the puck
@@ -48,7 +48,8 @@ export interface SlabFrame {
   runner: [number, number] | null;       // the fan's light, if it is on the board
   pulse: number;                         // seconds, for the goal ring's pulse and the light's flicker
 }
-export interface SlabPaths { gold: Pt[]; white: Pt[]; green: Pt[] | null; span: number }
+// each path in pieces (the real pro's breaks where he dies or blinks, Task 59.3)
+export interface SlabPaths { gold: Pt[][]; white: Pt[][]; green: Pt[][]; span: number }
 
 // null when there is no WebGL2 (the 2D view stays); keepFrames keeps each frame readable for film capture and tests
 export function createSlab(canvas: HTMLCanvasElement, walkMask: Uint8Array, layer: HTMLCanvasElement, keepFrames: boolean, tier: Tier): Slab | null {
@@ -189,12 +190,12 @@ export class Slab {
 
   // the result screen's paths as glowing tubes, each whole from the first frame (null clears them)
   setPaths(p: SlabPaths | null) {
-    const pts = p ? [p.gold, p.white, p.green] : [null, null, null];
+    const lines = p ? [p.gold, p.white, p.green] : [[], [], []];
     this.paths.forEach((mesh, i) => {
       mesh.geometry.dispose();
-      const line = pts[i];
-      mesh.geometry = line && line.length > 1 ? ribbonGeometry(line, (i === 2 ? GREEN_PX : PATH_PX) * p!.span / H) : new BufferGeometry();
-      mesh.visible = !!line && line.length > 1;
+      const shown = lines[i].some(l => l.length > 1);
+      mesh.geometry = shown ? ribbonGeometry(lines[i], (i === 2 ? GREEN_PX : PATH_PX) * p!.span / H) : new BufferGeometry();
+      mesh.visible = shown;
     });
   }
 
@@ -468,8 +469,8 @@ function domeMaterial() {
 }
 
 // ---------- glowing paths ----------
-function ribbonGeometry(pts: Pt[], width: number) {
-  const r = ribbon(pts, width, PATH_Z);
+function ribbonGeometry(pieces: Pt[][], width: number) {
+  const r = ribbons(pieces, width, PATH_Z);
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(r.position, 3));
   g.setAttribute('across', new BufferAttribute(r.across, 1));
