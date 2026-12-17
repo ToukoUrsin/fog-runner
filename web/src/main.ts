@@ -1,5 +1,5 @@
-import { LevelData, Run, Walk, FPS, RC, MAPN, GOALR, downhill, wayPath, danger, alertLevel, closingSights, Closing, realPieces } from './engine';
-import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, RUNNER_Z, RUNNER_HALO, drawMap, drawWorld, drawBump, drawClose, drawWait, drawGhost, drawGhostWord, ghostWordBox, GHOST_WAIT, GHOST_THIS_WAY, drawPing, drawSlabOverlay, drawGoalArrow, arrowFootprint, arrowBox, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN, dotRadius, drawSightMark, markNameWidth } from './render';
+import { LevelData, Run, Walk, FPS, RC, ASSIST_POINTS, MAPN, GOALR, downhill, wayPath, danger, alertLevel, closingSights, Closing, realPieces } from './engine';
+import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, RUNNER_Z, RUNNER_HALO, drawMap, drawWorld, drawBump, drawClose, drawAssist, drawWait, drawGhost, drawGhostWord, ghostWordBox, GHOST_WAIT, GHOST_THIS_WAY, drawPing, drawSlabOverlay, drawGoalArrow, arrowFootprint, arrowBox, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN, dotRadius, drawSightMark, markNameWidth } from './render';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, miniScale, tagMin, resultScale, HUD_SMALLEST, MINI_SIZE } from './hud';
 import { Placed, Tag, placeTags, dotBox, underHud } from './labels';
 import { stackLines, stackScale, lineBox } from './card';
@@ -10,7 +10,7 @@ import { Dir, PadInput, readPads } from './pad';
 import { Press, PressQueue, SeenPress, Chords, pressedOn, padPresses } from './presses';
 import { touchDirs, touchEnd, stickKnob, keepClear } from './touch';
 import { LEVELS_PER_RUN, pickLevels as pickDaily, today, DailyEntry } from './daily';
-import { Recorder, rewindsFor, moves } from './record';
+import { Recorder, rewindsFor, moves, heardPings, pingsText, MAX_LEVEL_PINGS, type HeardPing } from './record';
 import { Bump, nextBump } from './bump';
 import { Route, replayRoute, guide, Guide, routeNext, TRAIL_S, ghostKeeper, GhostKeeper, ghostNearGoal } from './route';
 import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, mergeSigned, rankOf, makesBoard, newRunId } from './scores';
@@ -24,7 +24,7 @@ import { INTRO_S, INTRO_DEAF_S, WALK_OFF_S, INITIALS_DEAF_S, RESULT_DEAF_S, RESU
 import { LIVE_CHANNEL, LIVE_URL, LiveRun, LiveSender, Post, ServerRelay, allOf, liveRun } from './live';
 import { asSplit, calledLine, splitFor } from './line';
 import { isBoothCode, keepCode, keptPair } from './pairing';
-import { PING_UNITS, PING_WORD, asPingView, keepPings, markEnemies, pingPulse, pingedEnemy, pingedLine, type HeldPing, type Marked, type Ping } from './pings';
+import { PING_UNITS, PING_WORD, asPingView, keepPings, pingPulse, pingedLine, assistTitle, assistWho, assistsLine, type HeldPing, type Ping } from './pings';
 import type { BotKind } from '../../scripts/bots.ts';
 
 type IndexEntry = DailyEntry & { title: string };
@@ -70,8 +70,10 @@ let index: IndexEntry[] = [];
 let featured: string | null = null;   // the real moment every run ends on
 const cache = new Map<string, LevelData>();
 let walk: Walk;
-// ids and inputs (one record.ts string per level) are what the server replays to score the run
-let session: { ids: string[]; levels: LevelData[]; i: number; scores: number[]; outcomes: string[]; inputs: string[] } | null = null;
+// ids, inputs (one record.ts string per level) and pings (one record.ts pingsText per level, Task 61.2) are what the
+// server replays to score the run; assists: each finished level's line assists
+type Session = { ids: string[]; levels: LevelData[]; i: number; scores: number[]; outcomes: string[]; assists: number[]; inputs: string[]; pings: string[] };
+let session: Session | null = null;
 let run: Run | null = null;
 let recorder = new Recorder();
 let attractRun: Run | null = null;
@@ -152,7 +154,7 @@ async function boot() {
   const back = kept && comesBack(kept, reloaded(), Date.now()) ? kept : null;
   go('attract');
   // a reload during a run resumes it (resume.ts); a level that fails to load leaves attract, as a fresh start would
-  if (back) newSession(back.ids, back.inputs, back).catch(() => {});
+  if (back) newSession(back.ids, back.inputs, back.pings, back).catch(() => {});
   else if (startWhenReady) newSession();
   startWhenReady = false;
   await afterFirstFrame();
@@ -226,7 +228,7 @@ async function fetchBoard() {
 async function submitScore(ini: string, score: number) {
   const row = { initials: ini, score, at: Date.now(), run: newRunId() };
   showBoard(withRow(board, row), row);
-  await signRun({ initials: ini, levels: session!.ids, inputs: session!.inputs }, row);
+  await signRun({ initials: ini, levels: session!.ids, inputs: session!.inputs, pings: session!.pings }, row);
   const b = await loadBoard();
   boardOffline = b.offline;
   if (state === 'board') showBoard(mergeSigned(b.scores, row), row);
@@ -244,22 +246,23 @@ function keepForOffline() { cacheForOffline([`${dataDir}index.json`, ...pickLeve
 function pickLevels(day = today()): string[] { return pickDaily(index, featured, day); }
 let starting = false;   // two presses in one frame on attract start one session, not two
 let startWhenReady = false;   // a press came while the game was still loading: start once it is ready
-// inputs: the levels already finished, one record.ts input each, when a reload resumes the run (resume.ts); their
-// scores and outcomes are their replay. back: the run kept when the page left, to come back at that moment
-async function newSession(ids = pickLevels(), inputs: string[] = [], back: KeptRun | null = null) {
+// inputs and pings: the levels already finished, one record.ts input and pingsText each, when a reload resumes the run
+// (resume.ts); their scores and outcomes are their replay. back: the run kept when the page left, to come back then
+async function newSession(ids = pickLevels(), inputs: string[] = [], pings: string[] = [], back: KeptRun | null = null) {
   if (starting) return;
   starting = true;
   try {
     const levels = await Promise.all(ids.map(loadLevel));
-    session = { ids, levels, i: inputs.length, ...replayed(levels, walk, inputs), inputs: [...inputs] };
+    const kept = inputs.map((_, i) => pings[i] ?? '');
+    session = { ids, levels, i: inputs.length, ...replayed(levels, walk, inputs, kept), inputs: [...inputs], pings: kept };
     sessions++;
     keepSession();
-    if (back) resumeAt(back.at ?? 'intro', back.level ?? '');
+    if (back) resumeAt(back.at ?? 'intro', back.level ?? '', back.levelPings ?? '');
     else if (session.i < levels.length) startLevel(); else go('final');
   } finally { starting = false; }
 }
 // the run so far, kept for a reload in this tab: the levels and each finished level's input (resume.ts)
-function keepSession() { if (session) keepRun(sessionStorage, { day: today(), ids: session.ids, inputs: session.inputs }); }
+function keepSession() { if (session) keepRun(sessionStorage, { day: today(), ids: session.ids, inputs: session.inputs, pings: session.pings }); }
 // Task 59.6: how this page was opened: a reload of this tab, or a new navigation
 function reloaded() {
   const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
@@ -269,44 +272,57 @@ function reloaded() {
 function keepLeaving() {
   const at = state as Moment;
   if (!session || !MOMENTS.includes(at)) return;
-  keepRun(sessionStorage, { day: today(), ids: session.ids, inputs: session.inputs, at, level: at === 'play' ? recorder.text() : '', left: Date.now() });
+  const playing = at === 'play';
+  keepRun(sessionStorage, {
+    day: today(), ids: session.ids, inputs: session.inputs, pings: session.pings, at,
+    level: playing ? recorder.text() : '', levelPings: playing ? pingsText(levelPings) : '', left: Date.now(),
+  });
 }
 window.addEventListener('pagehide', keepLeaving);
 // a reloaded run comes back on the screen the page left: the level in play at the frame it reached (its input so far
 // played again), the result of the level just finished, the initials; else the next level's intro or the final screen
-function resumeAt(at: Moment, level: string) {
+function resumeAt(at: Moment, level: string, pings: string) {
   const s = session!;
   if (at === 'result' && s.i > 0) resumeResult();
   else if (s.i >= s.levels.length) go(at === 'initials' ? 'initials' : 'final');
-  else { startLevel(); if (at === 'play') resumePlay(level); }
+  else { startLevel(); if (at === 'play') resumePlay(level, pings); }
 }
 function resumeResult() {
   const s = session!;
   s.i--;
   startLevel();
-  playAgain(s.inputs[s.i]);
-  while (!run!.outcome) playFrame(run!, 0, 0);   // as the server's replay ends a level whose input ran out
+  const hear = playAgain(s.inputs[s.i], s.pings[s.i]);
+  while (!run!.outcome) { hear(); playFrame(run!, 0, 0); }   // as the server's replay ends a level whose input ran out
   showResult(run!);
 }
-function resumePlay(level: string) {
-  playAgain(level);
+function resumePlay(level: string, pings: string) {
+  playAgain(level, pings);
   go('play');
   cam = playCam(run!, viewSpan(FOLLOW_SPAN));
 }
-// the level's frames played again on a kept input, with the light's state and record kept as play keeps them, and no
-// sound; a rewind taken before the reload is not noted again
-function playAgain(input: string) {
+// the level's frames played again on a kept input and the line's pings it heard (each before the step it came at, as
+// record.ts replay hears them), with the light's state and record kept as play keeps them, and no sound; a rewind
+// taken before the reload is not noted again. Gives the hearing of the pings still due, for frames played on after it
+function playAgain(input: string, pings: string): () => void {
+  const due = heardPings(pings) ?? [];
+  let i = 0;
+  const hear = () => { for (; i < due.length && due[i][0] <= run!.steps; i++) markFor(run!, due[i][1], due[i][2], due[i][3]); };
   for (const [dx, dy] of moves(input)) {
     if (run!.outcome) break;
+    hear();
     playFrame(run!, dx, dy);
   }
+  hear();
   if (run!.rewound) rewoundAt = -Infinity;
+  return hear;
 }
 function startLevel() {
   run = new Run(session!.levels[session!.i], walk, rewindsFor(session!.i));
   playRoute = replayRoute(run.L, walk);
   ghostKeep = playRoute ? ghostKeeper(playRoute) : null;
   recorder = new Recorder();
+  levelPings = [];
+  assistAt = -1;
   touched = false;
   moved = false;
   nudge = null;
@@ -341,7 +357,7 @@ function frameIntro(r: Run): Cam {
 const introClock = () => (countFrom === null ? 0 : stateT - countFrom);
 function go(s: State) {
   if (state !== 'loading') screen++;   // a press on the loading screen is meant for attract: it starts the run (Task 22)
-  state = s; stateT = 0; idleT = 0; introIdleT = 0; asking = false; lineCalled = null; linePinged = null; heldPings = []; marked = []; resultHeardAt = 0;
+  state = s; stateT = 0; idleT = 0; introIdleT = 0; asking = false; lineCalled = null; linePinged = null; heldPings = []; resultHeardAt = 0;
   if (s !== 'result') slab?.setPaths(null);
   if (s === 'play') { startDrone(); sfx.start(); }
   if (s === 'result') { stopDrone(); }
@@ -670,25 +686,31 @@ function askPings(now: number) {
     .catch(() => {})
     .finally(() => { pingsAsking = false; });
 }
-// Task 46.3: each new ping on an enemy's dot or dome marks that enemy (pings.ts), whose real path ahead the fan's
-// screen and /board then draw. Tested where the enemies stand as the game hears it (at most PINGS_ASK_MS late, well
-// inside a dome).
-let marked: Marked[] = [];
+// Task 46.3: each new ping on an enemy's dot or dome marks that enemy, whose real path ahead the fan's screen and
+// /board then draw. Task 61.2: the engine marks him (Run.ping, LINE_MARK_S of play), tested where the enemies stand
+// as the game hears it (at most PINGS_ASK_MS late, well inside a dome), and each ping that marks one is kept with the
+// level's input (levelPings), at the step it came, for the server's replay. A ping from an older server counts as phone 1.
+let levelPings: HeardPing[] = [];
 function hearPings(heard: Ping[], now: number) {
   const known = new Set(heldPings.map(p => p.id));
   heldPings = keepPings(heldPings, heard, now);
-  const dots = enemyDots(run!, run!.t);
-  const hits = heldPings.filter(p => !known.has(p.id)).map(p => ({ name: pingedEnemy(dots, p.x, p.y, RC), at: p.at }));
-  marked = markEnemies(marked, hits, now);
+  for (const p of heard) if (!known.has(p.id)) markFor(run!, p.x, p.y, p.by ?? 1);
 }
-const markedNow = () => markEnemies(marked, [], performance.now()).map(m => m.name);
-function enemyDots(r: Run, t: number) {
-  const out: { name: string; x: number; y: number }[] = [];
-  for (const e of r.enemies) {
-    const [x, y] = e.tr.at(t);
-    if (e.tr.isAlive(t) && !Number.isNaN(x)) out.push({ name: e.name, x, y });
-  }
-  return out;
+function markFor(r: Run, x: number, y: number, by: number) {
+  if (levelPings.length < MAX_LEVEL_PINGS && r.ping(x, y, by)) levelPings.push([r.steps, x, y, by]);
+}
+const markedNow = () => run?.markedNow() ?? [];
+// Task 61.2: the level time the last line assist was counted (engine.ts), -1 if none: "LINE ASSIST +50" shows from then
+let assistAt = -1;
+function drawLineAssist(r: Run, t: number) {
+  const a = r.assists[r.assists.length - 1];
+  if (assistAt >= 0 && a) drawAssist(g, assistTitle(ASSIST_POINTS), assistWho(a.phones, a.name), t - assistAt);
+}
+// the run's line assists so far: the levels finished, and the one in play (a finished level's are in session.assists)
+function runAssists(): number {
+  if (!session) return 0;
+  const done = session.assists.reduce((a, b) => a + b, 0);
+  return state === 'play' ? done + (run?.assists.length ?? 0) : done;
 }
 // Task 41.4: while an intro shows, the game asks once a second for the booth code its server gave it, and the intro
 // card prints it, so a /board opened away from this game window can be told which game to show (null: no server, or
@@ -719,7 +741,8 @@ function liveNow(): LiveRun | null {
   const phase = state === 'intro' || state === 'play' || state === 'result' ? state : null;
   if (!phase || !run || !session) return null;
   const clock = clockAt(run.L, run.outcome?.t ?? run.t);
-  return liveRun(run, { level: session.i, levels: session.levels.length, phase, data: dataDir, goalName: goalLabel(run.L), clock }, markedNow());
+  const place = { level: session.i, levels: session.levels.length, phase, data: dataDir, goalName: goalLabel(run.L), clock, assists: runAssists() };
+  return liveRun(run, place, markedNow());
 }
 function update(dt: number) {
   stateT += dt; idleT += dt;
@@ -733,7 +756,9 @@ function update(dt: number) {
       acc -= 1 / FPS;
       const [dx, dy] = botDrive ? botDrive(run) : [(steer('r') ? 1 : 0) - (steer('l') ? 1 : 0), (steer('u') ? 1 : 0) - (steer('d') ? 1 : 0)];
       nudge = null;
+      const assisted = run.assists.length;
       if (playFrame(run, dx, dy)) { closeAt = run.t; sfx.close(); }
+      if (run.assists.length > assisted) { assistAt = run.t; sfx.close(); }
       const b = nextBump(bump, run.blocked, run.t, run.x, run.y, dx, dy);
       if (b) { bump = b; sfx.bump(); }
       if (run.rewound && rewoundAt === -1) noteRewind();
@@ -742,6 +767,7 @@ function update(dt: number) {
     sfx.tick(!run.outcome && shownWarning(run).alert === 2, dt);
     if (run.outcome) {
       session!.scores.push(run.score()); session!.outcomes.push(run.outcome.kind); session!.inputs.push(recorder.text());
+      session!.assists.push(run.assists.length); session!.pings.push(pingsText(levelPings));
       keepSession();
       if (run.outcome.kind === 'caught') sfx.caught(); else if (run.outcome.kind === 'reached') sfx.reached(); else sfx.timeout();
       showResult(run);
@@ -776,7 +802,7 @@ function playFrame(r: Run, dx: number, dy: number): boolean {
 // (Task 51.1: on the gold ghost's route, clear of every sight), under the rewind's note, then play goes on from there
 const REWIND_HOLD_S = 1.2;
 function noteRewind() {
-  rewoundAt = stateT; acc = 0; closeAt = -1; bump = null;
+  rewoundAt = stateT; acc = 0; closeAt = -1; assistAt = -1; bump = null;
   sfx.caught();
 }
 const rewindHeld = () => rewoundAt >= 0 && stateT - rewoundAt < REWIND_HOLD_S;
@@ -1180,6 +1206,7 @@ function drawPlay() {
   vignette(g, dangerEdge(r), vignetteStrength(r.t));
   if (closeAt >= 0) drawClose(g, ...runnerOnScreen(r), t - closeAt);
   drawPings(r);
+  drawLineAssist(r, t);
   if (guideNow(r)?.wait) drawWait(g, ...runnerOnScreen(r), t);
   if (word) drawGhostWord(g, ...ghost!.at, t, word);
   if (arrow) drawGoalArrow(g, arrow, arrowColor());
@@ -1392,7 +1419,8 @@ function drawResult() {
 // "The line called it: 7 of 10" and "The line pinged 4 times" in their own panel under the result panel, which stays
 // as laid out (Tasks 36, 39.1)
 const CALLED_SIZE = 36, CALLED_PAD = 18, CALLED_GAP = 16;
-const lineNotes = () => [lineCalled, linePinged].filter((s): s is string => !!s);
+// Task 61.2: and "The line's assists: 2 (+100)" for the run so far
+const lineNotes = () => [lineCalled, linePinged, assistsLine(runAssists(), ASSIST_POINTS)].filter((s): s is string => !!s);
 function calledBox(view: ResultView): Box | null {
   const n = lineNotes().length;
   if (!n) return null;
@@ -1587,6 +1615,8 @@ if (TEST) {
       called: lineCalled, calledBox: calledBox(resultView),
       // Task 39.1: "The line pinged 4 times" in the same panel (null when no phone pinged)
       pinged: linePinged,
+      // Task 61.2: "The line's assists: 2 (+100)" in the same panel (null when none)
+      assists: assistsLine(runAssists(), ASSIST_POINTS),
     } : null,
     // a key press from a test acts at once, as if a frame had passed
     press: (code: string) => { press(code); actOnPresses(); }, release: (code: string) => release(code),

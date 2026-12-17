@@ -515,6 +515,23 @@ export function drawPing(g: CanvasRenderingContext2D, sx: number, sy: number, si
   g.fillStyle = COL.gold; g.fillText(word, sx, sy - size - 12);
   g.restore();
 }
+// Task 61.2: a line assist counted: `title` ("LINE ASSIST +50") big in gold and `who` ("2 phones pinged Busio") under
+// it, centred at (x, y) (the fan's screen: the upper part, readable from two metres; /board: its live map), sized by
+// k, for ASSIST_SHOW_S seconds, popping in, then fading out; age: seconds since it was counted
+export const ASSIST_SHOW_S = 1.6;
+const ASSIST_FONT = 72, ASSIST_WHO_FONT = 40;
+export function drawAssist(g: CanvasRenderingContext2D, title: string, who: string, age: number, x = W / 2, y = H * 0.24, k = 1) {
+  if (age < 0 || age >= ASSIST_SHOW_S) return;
+  const f = age / ASSIST_SHOW_S, pop = 1 + 0.25 * Math.max(0, 1 - f * 6);
+  g.save();
+  g.globalAlpha = f < 0.75 ? 1 : (1 - f) / 0.25;
+  g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.lineJoin = 'round'; g.strokeStyle = 'rgba(3,6,12,0.9)';
+  g.font = `800 ${Math.round(ASSIST_FONT * k * pop)}px ${FONT.ui}`; g.lineWidth = 10 * k;
+  g.strokeText(title, x, y); g.fillStyle = COL.gold; g.fillText(title, x, y);
+  g.font = `700 ${Math.round(ASSIST_WHO_FONT * k)}px ${FONT.ui}`; g.lineWidth = 8 * k;
+  g.strokeText(who, x, y + 56 * k); g.fillStyle = COL.text; g.fillText(who, x, y + 56 * k);
+  g.restore();
+}
 // everything but the circle (x, y, r) on the 1920x1080 canvas
 function clipOut(g: CanvasRenderingContext2D, [x, y, r]: [number, number, number]) {
   g.beginPath(); g.rect(0, 0, W, H); g.arc(x, y, r, 0, Math.PI * 2, true); g.clip('evenodd');

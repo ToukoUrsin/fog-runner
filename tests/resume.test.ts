@@ -2,7 +2,7 @@
 // today's, on known levels, with valid inputs; the finished levels' scores are the replay the server scores with.
 import { describe, it, expect } from 'vitest';
 import { Run, Walk, LevelData, PlayerData, NWC } from '../web/src/engine';
-import { Recorder } from '../web/src/record';
+import { Recorder, pingStepper } from '../web/src/record';
 import { RESUME_KEY, RESUME_S, KeptRun, keepRun, dropRun, keptRun, replayed, comesBack } from '../web/src/resume';
 
 // sessionStorage as the game uses it
@@ -49,6 +49,16 @@ describe('the run kept for a reload', () => {
     expect(bad({ ...kept, at: 'board' })).toBeNull();
     expect(bad({ ...kept, at: 'play', level: 'not an input!' })).toBeNull();
     expect(bad({ ...kept, left: 'yesterday' })).toBeNull();
+    // Task 61.2: one recorded ping text per finished level, and one for the level in play
+    expect(bad({ ...kept, pings: ['', ''] })).toBeNull();
+    expect(bad({ ...kept, pings: ['x'] })).toBeNull();
+    expect(bad({ ...kept, at: 'play', levelPings: '5:1:1:1;4:1:1:1' })).toBeNull();
+  });
+
+  it("keeps the line's pings of each finished level and of the level in play (Task 61.2)", () => {
+    const s = store(), withPings = { ...kept, pings: ['0:4000:6180:1'], at: 'play' as const, level: '30e', levelPings: '12:5000:5000:2', left: 1 };
+    keepRun(s, withPings);
+    expect(keptRun(s, DAY, known)).toEqual(withPings);
   });
 
   it('keeps the moment the page left: the screen, the level in play so far, the time', () => {
@@ -115,11 +125,21 @@ describe('the finished levels of a resumed run', () => {
     const b = playLive(caught, walk, f => (f < 30 ? [0, 0] : [1, 0]));
     expect([a.r.outcome!.kind, b.r.outcome!.kind]).toEqual(['reached', 'caught']);
     expect(replayed([won, caught, won], walk, [a.input, b.input])).toEqual({
-      scores: [a.r.score(), b.r.score()], outcomes: ['reached', 'caught'],
+      scores: [a.r.score(), b.r.score()], outcomes: ['reached', 'caught'], assists: [0, 0],
     });
   });
 
+  it("score the line's assists from the pings each level heard, as the server replays them (Task 61.2)", () => {
+    const walk = room();
+    const won = level([{ name: 'Busio', team: 'enemy', fan: false, samples: [[0, 4000, 5000 + 1150 + 30]], alive: [] }]);
+    const r = new Run(won, walk), rec = new Recorder(), step = pingStepper(r, [[0, 4000, 6180, 1]]);
+    while (!r.outcome) { step(1, 0); rec.push(1, 0); }
+    expect(r.assists.length).toBe(1);
+    expect(replayed([won], walk, [rec.text()], ['0:4000:6180:1'])).toEqual({ scores: [r.score()], outcomes: ['reached'], assists: [1] });
+    expect(replayed([won], walk, [rec.text()]).assists).toEqual([0]);
+  });
+
   it('none finished: nothing scored yet', () => {
-    expect(replayed([level([])], room(), [])).toEqual({ scores: [], outcomes: [] });
+    expect(replayed([level([])], room(), [])).toEqual({ scores: [], outcomes: [], assists: [] });
   });
 });

@@ -1,10 +1,10 @@
 // The second monitor's live chase (Task 28.5, live.ts): the whole map in a square beside today's board, with the run
 // the game window is playing: the goal ring, the sights of the towers and the enemies, the runner's trail and light,
 // the level, the goal or the verdict, and the real game's clock. Readable from five metres, like the board.
-import { MAPN } from './engine';
+import { MAPN, ASSIST_POINTS } from './engine';
 import { LiveRun } from './live';
-import { W, COL, FONT, text, drawMapSquare, drawPing, setMap, setWalls, ringRadius, type Box } from './render';
-import { PING_UNITS, PING_WORD, pingPulse, type HeldPing } from './pings';
+import { W, COL, FONT, text, drawMapSquare, drawPing, drawAssist, setMap, setWalls, ringRadius, ASSIST_SHOW_S, type Box } from './render';
+import { PING_UNITS, PING_WORD, pingPulse, assistTitle, assistWho, type HeldPing } from './pings';
 
 export const LIVE_MAP = { x: 1030, y: 180, size: 850 };   // the map's square (1920x1080 canvas units)
 export const LIVE_BOARD_X = 500;                          // the board's centre while the chase shows beside it
@@ -56,7 +56,17 @@ export function drawLiveMap(g: CanvasRenderingContext2D, r: LiveRun, pings: Held
     drawPing(g, sx, sy, Math.max(30, scale(PING_UNITS)), PING_WORD, pingPulse(now - p.at), keepOff);
   }
   g.restore();
+  const a = liveAssist(r);
+  if (a) drawAssist(g, a.title, a.who, a.age, x0 + size / 2, y0 + 90, 0.8);
 }
+// Task 61.2: the level's last line assist while it shows (ASSIST_SHOW_S of the level clock), else null
+export function liveAssist(r: LiveRun): { title: string; who: string; age: number } | null {
+  const a = r.assist, age = a ? r.t - a.t : -1;
+  if (!a || age < 0 || age >= ASSIST_SHOW_S) return null;
+  return { title: assistTitle(ASSIST_POINTS), who: assistWho(a.phones, a.name), age };
+}
+// the run's line assists so far, in the header (null: none yet)
+export const liveAssists = (r: LiveRun): string | null => (r.assists ? `LINE ASSISTS ${r.assists}` : null);
 
 // map units to the square (y up on the map, down on the screen)
 function at(x: number, y: number): [number, number] {
@@ -123,6 +133,8 @@ function dot(g: CanvasRenderingContext2D, x: number, y: number, rad: number, col
 function drawHeader(g: CanvasRenderingContext2D, r: LiveRun) {
   const { x: x0, size } = LIVE_MAP;
   text(g, `LIVE CHASE   LEVEL ${r.level + 1}/${r.levels}`, x0, 96, 44, COL.text, 800);
+  const assists = liveAssists(r);
+  if (assists) text(g, assists, x0 + size, 96, 36, COL.gold, 800, 'right');
   const [line, color] = liveVerdict(r);
   text(g, line, x0, 156, 36, color, 800);
   text(g, r.clock, x0 + size, 156, 44, COL.text, 500, 'right', FONT.mono);

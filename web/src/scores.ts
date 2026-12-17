@@ -8,8 +8,9 @@ import { topRuns, sameRun } from './rows';
 
 export type Entry = { initials: string; score: number; at?: number; run?: string };   // run: the run id (rows.ts)
 export type Board = { scores: Entry[]; offline: boolean };
-// what the server replays: today's three level ids and one record.ts input string per level
-export type SignedRun = { id: string; initials: string; levels: string[]; inputs: string[] };
+// what the server replays: today's three level ids, one record.ts input string per level and (Task 61.2) one record.ts
+// pingsText per level, the line's pings each level heard (left out by a run signed before it)
+export type SignedRun = { id: string; initials: string; levels: string[]; inputs: string[]; pings?: string[] };
 
 export const CHANNEL = 'fog-board';   // BroadcastChannel from the game window to a board on the same machine
 const OUTBOX = 'fog-outbox';

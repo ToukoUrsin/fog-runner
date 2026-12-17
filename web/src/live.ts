@@ -28,14 +28,18 @@ export interface LiveRun {
   sightR: number; towerR: number; goalR: number;
   outcome: 'reached' | 'caught' | 'time' | null; by: string | null;
   tails: [number, number][][];   // Task 46.3: the real path ahead of each enemy the line pinged (pings.ts MARK_S)
+  // Task 61.2: the line's assists in the run so far, and the level's last one (t: the level time it was counted), which
+  // the board shows for ASSIST_SHOW_S after t (left out by an older game)
+  assists?: number; assist?: LiveAssist | null;
 }
+export interface LiveAssist { name: string; phones: number; t: number }
 // pair: the game window's code and secret key (pairing.ts, Task 50.4), on the server's copy only
 export interface LiveMessage { src: string; seq: number; run: LiveRun | null; pair?: Pair }
 
 // where the run stands: level (0-based) of levels; data: the level data folder the board loads the map from; clock:
-// the real game's clock at the run's time
-export interface LivePlace { level: number; levels: number; phase: Phase; data: string; goalName: string; clock: string }
-// marked: the enemies the line pinged (pings.ts markEnemies), whose path ahead the board draws
+// the real game's clock at the run's time; assists: the line's assists in the run so far (Task 61.2)
+export interface LivePlace { level: number; levels: number; phase: Phase; data: string; goalName: string; clock: string; assists?: number }
+// marked: the enemies the line pinged (engine.ts Run.ping), whose path ahead the board draws
 export function liveRun(r: Run, place: LivePlace, marked: string[] = []): LiveRun {
   const t = r.outcome?.t ?? r.t;
   return {
@@ -46,7 +50,12 @@ export function liveRun(r: Run, place: LivePlace, marked: string[] = []): LiveRu
     sightR: RC, towerR: RT, goalR: GOALR,
     outcome: r.outcome?.kind ?? null, by: r.outcome?.kind === 'caught' ? r.outcome.by : null,
     tails: r.enemies.filter(e => marked.includes(e.name)).map(e => tailAhead(e.tr, t)).filter(p => p.length > 1),
+    assists: place.assists ?? 0, assist: lastAssist(r),
   };
+}
+function lastAssist(r: Run): LiveAssist | null {
+  const a = r.assists[r.assists.length - 1];
+  return a ? { name: a.name, phones: a.phones, t: Math.round(a.t * 10) / 10 } : null;
 }
 // one point every 0.1 s (every third engine frame), as the trail keeps
 const tailAhead = (tr: Track, t: number) =>

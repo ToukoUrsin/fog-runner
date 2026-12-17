@@ -22,7 +22,7 @@ import { Entry, CHANNEL, localBoard, resendLost } from './scores';
 import { cacheForOffline } from './offline';
 import { LIVE_CHANNEL, LiveView, type LiveRun } from './live';
 import { freshRow } from './rows';
-import { drawLive, loadLiveMap, liveMapReady, liveBox, liveVerdict, LIVE_BOARD_X } from './livemap';
+import { drawLive, loadLiveMap, liveMapReady, liveBox, liveVerdict, liveAssist, liveAssists, LIVE_BOARD_X } from './livemap';
 import { qrCode, QR_QUIET, type QR } from './qr';
 import type { Split } from './calls';
 import { asSplit, boardCode, boardLine, callAddress, liveCode, offersCode, shortAddress, showsLive, splitFor, wantedCode, type Where } from './line';
@@ -337,7 +337,9 @@ if (import.meta.env.VITE_TEST === '1') {
     chase: () => {
       const r = chase.current(performance.now());
       // tails: the real paths ahead the chase draws for the enemies the line pinged (Task 46.3)
-      return r && { id: r.id, phase: r.phase, level: r.level, clock: r.clock, t: r.t, runner: r.runner, enemies: r.enemies.length, verdict: liveVerdict(r)[0], map: liveMapReady(), tails: (r.tails ?? []).length };
+      // assists: the run's line assists in the header, assist: the level's last one while it shows (Task 61.2)
+      return r && { id: r.id, phase: r.phase, level: r.level, clock: r.clock, t: r.t, runner: r.runner, enemies: r.enemies.length, verdict: liveVerdict(r)[0], map: liveMapReady(), tails: (r.tails ?? []).length,
+        assists: liveAssists(r), assist: liveAssist(r) };
     },
     heard: () => chase.heard,
     follow: (src: string) => { gameSrc = src; chase = new LiveView(); },

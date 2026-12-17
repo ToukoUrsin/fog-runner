@@ -2,7 +2,7 @@
 // within 300 units outside his sight, unseen, scores a LINE ASSIST (+50), and the server's replay of the recorded
 // pings scores the same. Tiny made-up rooms, so these run without level data.
 import { describe, it, expect } from 'vitest';
-import { Run, Walk, NWC, RC, LevelData, PlayerData, PROGRESS_POINTS, NEAR_MAX, NEAR_POINTS, REACHED_POINTS, ASSIST_POINTS, ASSIST_MAX, ASSIST_NEAR } from '../web/src/engine';
+import { Run, Walk, NWC, RC, FPS, LevelData, PlayerData, PROGRESS_POINTS, NEAR_MAX, NEAR_POINTS, REACHED_POINTS, ASSIST_POINTS, ASSIST_MAX, ASSIST_NEAR, LINE_MARK_S } from '../web/src/engine';
 import { replay, pingsText, heardPings, isPingsText, pingStepper, HeardPing, MAX_LEVEL_PINGS } from '../web/src/record';
 
 function room(): Walk {
@@ -41,6 +41,20 @@ describe('line assists', () => {
     const r = new Run(level([stander('Busio', 5000, 200)]), open);
     expect(r.ping(3000, 3000, 1)).toBeNull();
     expect(r.marks).toEqual([]);
+  });
+
+  it('a ping marks the enemy whose dot or dome holds the spot, the nearer of two, for 5 s of play', () => {
+    const r = new Run(level([stander('Busio', 5000, 0), stander('Quid', 6000, 0)]), open);
+    const y = ENEMY_Y(0);
+    expect(r.ping(5400, y, 1)).toBe('Busio');
+    expect(r.ping(5000, y + RC, 1)).toBe('Busio');
+    expect(r.ping(5000, y + RC + 1, 1)).toBeNull();
+    expect(r.ping(5600, y, 2)).toBe('Quid');
+    expect(r.markedNow()).toEqual(['Busio', 'Quid']);
+    for (let i = 0; i < LINE_MARK_S * FPS - 1; i++) r.step(0, 0);
+    expect(r.markedNow()).toEqual(['Busio', 'Quid']);
+    r.step(0, 0);
+    expect(r.markedNow()).toEqual([]);
   });
 
   it('a mark lasts 5 s; a new ping renews it and adds its phone to the count', () => {

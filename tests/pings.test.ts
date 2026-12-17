@@ -1,7 +1,8 @@
 // Task 39.1: the line's pings, the pure part (web/src/pings.ts): what a screen keeps, how the ring pulses, the result line.
 import { describe, it, expect } from 'vitest';
-import { asPingView, keepPings, pingPulse, pingedLine, pingNote, isMapSpot, pingedEnemy, markEnemies, PING_MS, MAX_PINGS, MARK_MS } from '../web/src/pings';
-import { LIVE_MAP, fromLiveMap } from '../web/src/livemap';
+import { asPingView, keepPings, pingPulse, pingedLine, pingNote, isMapSpot, assistTitle, assistWho, assistsLine, PING_MS, MAX_PINGS } from '../web/src/pings';
+import { LIVE_MAP, fromLiveMap, liveAssist, liveAssists } from '../web/src/livemap';
+import type { LiveRun } from '../web/src/live';
 
 describe('asPingView', () => {
   it("takes the server's answer as it is", () => {
@@ -85,33 +86,28 @@ describe("fromLiveMap (a tap on /call's map)", () => {
   });
 });
 
-// Task 46.3: a ping on an enemy's dot or dome marks that enemy for MARK_MS
-describe('pingedEnemy', () => {
-  const dots = [{ name: 'Busio', x: 1000, y: 1000 }, { name: 'Quid', x: 2000, y: 1000 }];
-  it('is the enemy whose dot or dome holds the spot, the nearer of two', () => {
-    expect(pingedEnemy(dots, 1000, 1000, 600)).toBe('Busio');
-    expect(pingedEnemy(dots, 1590, 1000, 600)).toBe('Quid');
-    expect(pingedEnemy(dots, 1400, 1000, 600)).toBe('Busio');
-    expect(pingedEnemy(dots, 1000, 1600, 600)).toBe('Busio');
+// Task 61.2: the words of a line assist (the marking itself is the engine's: tests/assist.test.ts)
+describe('line assist words', () => {
+  it('titles the assist with its points and says how many phones pinged whom', () => {
+    expect(assistTitle(50)).toBe('LINE ASSIST +50');
+    expect(assistWho(1, 'Busio')).toBe('1 phone pinged Busio');
+    expect(assistWho(3, 'Busio')).toBe('3 phones pinged Busio');
   });
-  it('is null off every dome, or with no enemy alive', () => {
-    expect(pingedEnemy(dots, 1000, 1601, 600)).toBeNull();
-    expect(pingedEnemy([], 1000, 1000, 600)).toBeNull();
+  it("sums the run's assists, and says nothing for none", () => {
+    expect(assistsLine(0, 50)).toBeNull();
+    expect(assistsLine(2, 50)).toBe("The line's assists: 2 (+100)");
   });
-});
 
-describe('markEnemies', () => {
-  it(`marks the enemy a ping hit for ${MARK_MS} ms from the ping, and drops it then`, () => {
-    const marked = markEnemies([], [{ name: 'Busio', at: 1000 }, { name: null, at: 1000 }], 1200);
-    expect(marked).toEqual([{ name: 'Busio', until: 1000 + MARK_MS }]);
-    expect(markEnemies(marked, [], 1000 + MARK_MS - 1)).toEqual(marked);
-    expect(markEnemies(marked, [], 1000 + MARK_MS)).toEqual([]);
-  });
-  it('a newer ping on the same enemy keeps it marked longer; an older one never shortens it', () => {
-    const marked = [{ name: 'Busio', until: 4000 }];
-    expect(markEnemies(marked, [{ name: 'Busio', at: 2500 }], 3000)).toEqual([{ name: 'Busio', until: 2500 + MARK_MS }]);
-    expect(markEnemies(marked, [{ name: 'Busio', at: 0 }], 3000)).toEqual(marked);
-    expect(markEnemies(marked, [{ name: 'Quid', at: 2900 }], 3000).map(m => m.name)).toEqual(['Busio', 'Quid']);
+  it("/board shows the level's last assist for 1.6 s of its clock, and the run's count", () => {
+    const at = (t: number, more: Partial<LiveRun> = {}) => ({ t, assists: 2, assist: { name: 'Busio', phones: 3, t: 10 }, ...more }) as LiveRun;
+    expect(liveAssist(at(10))).toEqual({ title: 'LINE ASSIST +50', who: '3 phones pinged Busio', age: 0 });
+    expect(liveAssist(at(11.5))?.age).toBeCloseTo(1.5);
+    expect(liveAssist(at(11.7))).toBeNull();
+    expect(liveAssist(at(9.9))).toBeNull();
+    expect(liveAssist(at(10, { assist: null }))).toBeNull();
+    expect(liveAssists(at(10))).toBe('LINE ASSISTS 2');
+    expect(liveAssists(at(10, { assists: 0 }))).toBeNull();
+    expect(liveAssists({ t: 0 } as LiveRun)).toBeNull();   // an older game sends none
   });
 });
 

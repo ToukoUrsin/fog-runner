@@ -715,8 +715,9 @@ export class Run {
     else this.marks.push({ k, name: this.enemies[k].name, until: this.steps + MARK_STEPS, phones: [by], along: this.gained(), used: false });
     return this.enemies[k].name;
   }
-  // the names of the enemies marked now
+  // the names of the enemies marked now (none once the level ended: its steps stop there)
   markedNow(): string[] {
+    if (this.outcome) return [];
     return [...new Set(this.marks.filter(m => m.until > this.steps).map(m => m.name))];
   }
   // the first pass of a marked enemy within ASSIST_NEAR outside his sight edge, made while progressing (this frame is unseen)
