@@ -6,7 +6,8 @@
 // (daily.ts firstPool), so it is what the booth draws from after `python3 publish.py --index`.
 // Task 50: on level 1's pool, also the ghost follower (scripts/bots.ts ghostRate), a fan who follows the gold ghost with
 // a 0.3 s reaction, from the same starts, without the rewind; every pool level needs GHOST_RATE_MIN. Task 50.2: and
-// with level 1's one rewind, which every pool level needs GHOST_RATE_MIN of and no less than without it (Task 55.1).
+// with level 1's rewinds (two since Task 61.3), which every pool level needs GHOST_RATE_MIN of and no less than
+// without them (Task 55.1).
 // Task 51.3: the ghost follower without the rewind plays every shipped level (the ghost as web/src/ghostTune.ts sets
 // it); its rates go to pipeline/out/ghost_rates.json, which publish.py writes into the index as ghost_rate, and level
 // 1's pool shown is the one both rates give. Task 54: level 1 is chosen by the ghost (daily.ts ghostPool), so the
@@ -44,7 +45,7 @@ const pool = new Set(firstPool(measured, index.featured).map(l => l.id));
 let lowest = 1, lowestGhost = 1, lowestRewound = 1, rewindLowers = 0;
 console.log(`the arrow follower from ${ARROW_STARTS} jittered starts; * level 1's pool`);
 console.log(`  then on the pool the ghost follower without the rewind, which needs ${GHOST_RATE_MIN * 100}%,`);
-console.log(`  and with level 1's rewind, which needs ${GHOST_RATE_MIN * 100}% and no less than without it`);
+console.log(`  and with level 1's ${rewindsFor(0)} rewinds, which needs ${GHOST_RATE_MIN * 100}% and no less than without them`);
 for (const [id, rate] of Object.entries(rates)) {
   let ghost = '';
   if (pool.has(id)) {
@@ -54,7 +55,7 @@ for (const [id, rate] of Object.entries(rates)) {
     lowestGhost = Math.min(lowestGhost, g);
     lowestRewound = Math.min(lowestRewound, gr);
     if (gr < g) rewindLowers++;
-    ghost = `  ghost ${percent(g)}  with the rewind ${percent(gr)}`;
+    ghost = `  ghost ${percent(g)}  with the rewinds ${percent(gr)}`;
   }
   const shown = rate === null ? 'no route' : percent(rate);
   console.log(`${pool.has(id) ? '*' : ' '} ${id.padEnd(40)} ${shown}${ghost}`);
@@ -63,9 +64,9 @@ console.log(`level 1's pool: ${pool.size} levels, lowest arrow rate ${Math.round
 const ghostOk = lowestGhost >= GHOST_RATE_MIN ? 'ok' : `UNDER ${GHOST_RATE_MIN * 100}%`;
 console.log(`the ghost follower on level 1's pool, without the rewind: lowest ${Math.round(lowestGhost * 100)}% (${ghostOk})`);
 const rewoundOk = lowestRewound >= GHOST_RATE_MIN ? 'ok' : `UNDER ${GHOST_RATE_MIN * 100}%`;
-console.log(`the ghost follower on level 1's pool, with the rewind: lowest ${Math.round(lowestRewound * 100)}% (${rewoundOk})`);
+console.log(`the ghost follower on level 1's pool, with the rewinds: lowest ${Math.round(lowestRewound * 100)}% (${rewoundOk})`);
 const lowersOk = rewindLowers === 0 ? 'ok' : 'LOWER THAN WITHOUT IT';
-console.log(`levels where the rewind lowers the ghost follower's rate: ${rewindLowers} (${lowersOk})`);
+console.log(`levels where the rewinds lower the ghost follower's rate: ${rewindLowers} (${lowersOk})`);
 console.log(`wrote ${RATES_FILE} and ${GHOST_FILE}`);
 
 function percent(rate) {

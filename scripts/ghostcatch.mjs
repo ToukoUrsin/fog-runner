@@ -2,9 +2,9 @@
 // (scripts/bots.ts playByGhost: 0.3 s reaction, without the rewind) plays from the ARROW_STARTS jittered starts; for
 // each catch: when and where, by whom, how far behind the route it was then (seconds behind the route's time at the
 // route point nearest it, and units from where the route is at that moment), and what the ghost showed the fan then
-// (WAIT, or how far ahead of the light it walked). Per level: the rate, the rate with level 1's rewind (engine.ts
-// rewind: back onto the route where it stays clear of every sight, Task 51.1), the catches by whom, and the first one
-// in full.
+// (WAIT, or how far ahead of the light it walked). Per level: the rate, the rate with level 1's rewinds (two since
+// Task 61.3; engine.ts rewind: back onto the route where it stays clear of every sight, Task 51.1), the catches by
+// whom, and the first one in full.
 // usage: node scripts/ghostcatch.mjs [web/public/data] [lead s] [early WAIT s]   (ghostTune.ts's by default)
 import path from 'node:path';
 import fs from 'node:fs';
@@ -35,7 +35,7 @@ for (const id of shippedIds(index)) {
   const catches = runs.filter(r => r.outcome.kind === 'caught').map(r => caughtAt(r, route));
   const rate = starts.length ? runs.filter(r => r.outcome.kind === 'reached').length / starts.length : 0;
   const rewound = ghostRate(L, walk, route, rewindsFor(0), ARROW_SEED, tune) ?? 0;
-  console.log(`${mark} ${id}: ${Math.round(rate * 100)}% out (${Math.round(rewound * 100)}% with the rewind), ${catches.length} caught of ${starts.length}`);
+  console.log(`${mark} ${id}: ${Math.round(rate * 100)}% out (${Math.round(rewound * 100)}% with the rewinds), ${catches.length} caught of ${starts.length}`);
   for (const [by, cs] of groupBy(catches)) console.log(`    by ${by}: ${summary(cs)}`);
   if (catches.length) console.log(`    first: ${detail(catches[0])}`);
 }

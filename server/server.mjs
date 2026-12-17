@@ -128,7 +128,7 @@ function walkMask() {
   walk ??= new Walk(new Uint8Array(fs.readFileSync(path.join(LEVELS, 'walk.bin'))));
   return walk;
 }
-// the run's score as the engine replays it (level 1 with its rewind and each level with the line's pings, as the game
+// the run's score as the engine replays it (level 1 with its rewinds and each level with the line's pings, as the game
 // played it), or null when the run is not on today's three levels
 function replayedScore(run, day) {
   const { ids, levels } = todaysLevels(day);

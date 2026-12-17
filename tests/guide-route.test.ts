@@ -327,7 +327,7 @@ describe("the ghost follower gets out of level 1's pool", () => {
       expect(replayRoute(readLevel(id), walk!), 'the level ships with a route that reaches the goal').not.toBeNull();
       expect(plainRate(id)).toBeGreaterThanOrEqual(GHOST_RATE_MIN);
     }, 300_000);
-    it(`${id}: with level 1's rewind the ghost follower gets out at least as often as without it, and from at least ${GHOST_RATE_MIN * 100}%`, () => {
+    it(`${id}: with level 1's ${rewindsFor(0)} rewinds the ghost follower gets out at least as often as without, and from at least ${GHOST_RATE_MIN * 100}%`, () => {
       const L = readLevel(id);
       const rewound = ghostRate(L, walk!, replayRoute(L, walk!)!, rewindsFor(0)) ?? 0;
       expect(rewound).toBeGreaterThanOrEqual(plainRate(id));
