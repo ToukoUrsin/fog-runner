@@ -302,7 +302,7 @@ function lineHears(b, r, was, now) {
 }
 const levelCalls = r => ({
   n: r.level, id: r.id, data: r.data, goal: typeof r.goalName === 'string' ? r.goalName.slice(0, 60) : '',
-  open: callsOpenAt(r), calls: new Map(), outcome: null, pinged: 0,
+  open: callsOpenAt(r), calls: new Map(), outcome: null, pinged: 0, pingers: new Map(),
 });
 function settle(line, outcome) {
   const L = line.level;
@@ -390,7 +390,7 @@ const freshPings = (b, now) => (b.pings = b.pings.filter(p => now - p.at < PING_
 function pingView(b, now, withLive) {
   const L = playing(b, now) ? b.line?.level : null;
   if (!L) return { ...NO_PINGS, pinged: b.line?.level?.pinged ?? 0 };
-  const pings = freshPings(b, now).map(p => ({ id: p.id, x: p.x, y: p.y, age: now - p.at }));
+  const pings = freshPings(b, now).map(p => ({ id: p.id, x: p.x, y: p.y, by: p.by, age: now - p.at }));
   return { run: b.line.n, level: L.n, id: L.id, pinged: L.pinged, live: withLive ? b.live : null, pings };
 }
 // { b, phone, run, level, x, y }: the booth, the run and level the phone saw playing, and the spot in map units
@@ -408,7 +408,9 @@ function takePing(p, now) {
   const last = b.pingedAt.get(p.phone);
   if (last !== undefined) return { code: 429, body: { error: 'wait', in: PING_EVERY_MS - (now - last) } };
   if (freshPings(b, now).length >= MAX_PINGS) return { code: 409, body: { error: 'full' } };
-  const ping = { id: ++lastPingId, x: Math.round(p.x), y: Math.round(p.y), at: now };
+  // Task 61.2: by, the phone's number on this level (1 for its first phone to ping), lets an assist count its phones
+  if (!L.pingers.has(p.phone)) L.pingers.set(p.phone, L.pingers.size + 1);
+  const ping = { id: ++lastPingId, x: Math.round(p.x), y: Math.round(p.y), by: L.pingers.get(p.phone), at: now };
   b.pings.push(ping); b.pingedAt.set(p.phone, now); L.pinged++;
   tallyPhone(p.phone, 'pings');
   pushPings(b, now);

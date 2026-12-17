@@ -1206,7 +1206,7 @@ describe('the line pings the danger (/api/pings)', () => {
   beforeAll(async () => { dataDir = tempDir('pings'); s = await startServer(dataDir, NOON, SITE.webRoot, BOOTH); });
   afterAll(() => s.stop());
 
-  type Pings = { run: number | null; level: number | null; id: string | null; pinged: number; live: Record<string, unknown> | null; pings: { id: number; x: number; y: number; age: number }[] };
+  type Pings = { run: number | null; level: number | null; id: string | null; pinged: number; live: Record<string, unknown> | null; pings: { id: number; x: number; y: number; by: number; age: number }[] };
   const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
   let seq = 0;
   const at = (level: number, phase: string, outcome: string | null = null) => ({
@@ -1252,7 +1252,7 @@ describe('the line pings the danger (/api/pings)', () => {
       expect(r).toMatchObject({ status: 200, body: { ok: true } });
       const phoneSees = await seen();
       expect(phoneSees).toMatchObject({ run: 1, level: 0, id: 'open-1', pinged: 1, live: { phase: 'play', runner: [1000, 1000] } });
-      expect(phoneSees.pings).toEqual([{ id: r.body.id, x: 5000, y: 6000, age: expect.any(Number) }]);
+      expect(phoneSees.pings).toEqual([{ id: r.body.id, x: 5000, y: 6000, by: 1, age: expect.any(Number) }]);
       expect(phoneSees.pings[0].age).toBeLessThan(2000);
       expect(await seen('game=booth')).toMatchObject({ run: 1, level: 0, pinged: 1, live: null, pings: [{ id: r.body.id, x: 5000, y: 6000 }] });
       expect(await w.nextPings(1)).toMatchObject({ b: 'TEST', run: 1, level: 0, pinged: 1, live: null, pings: [{ id: r.body.id, x: 5000, y: 6000 }] });
@@ -1284,6 +1284,8 @@ describe('the line pings the danger (/api/pings)', () => {
     for (const i of [11, 12, 13]) expect((await ping(i, 1000 * i, 1000)).status).toBe(200);
     expect(await ping(14)).toEqual({ status: 409, body: { error: 'full' } });
     expect((await seen()).pings.map(p => p.x)).toEqual([11000, 12000, 13000]);
+    // Task 61.2: each phone's number on the level, in the order they first pinged it (phone 1 pinged it first)
+    expect((await seen()).pings.map(p => p.by)).toEqual([2, 3, 4]);
     await later('13:00:13.000', at(0, 'play'));
     expect((await seen()).pings).toEqual([]);
     expect((await ping(14)).status).toBe(200);

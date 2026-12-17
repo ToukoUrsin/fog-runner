@@ -18,6 +18,11 @@ describe('asPingView', () => {
     ];
     expect(asPingView({ pings }).pings.map(p => p.id)).toEqual([1, 4, 6]);
   });
+
+  it("keeps a ping's phone number (Task 61.2) and drops a ping whose number is bad", () => {
+    const pings = [{ id: 1, x: 1, y: 1, by: 2, age: 0 }, { id: 2, x: 1, y: 1, by: 0, age: 0 }, { id: 3, x: 1, y: 1, by: 1.5, age: 0 }, { id: 4, x: 1, y: 1, by: '1', age: 0 }];
+    expect(asPingView({ pings }).pings).toEqual([{ id: 1, x: 1, y: 1, by: 2, age: 0 }]);
+  });
 });
 
 describe('isMapSpot', () => {

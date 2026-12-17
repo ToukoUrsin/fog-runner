@@ -17,8 +17,9 @@ export const PING_UNITS = 500;   // a ping ring's radius in map units
 export const MARK_MS = 3000;
 export const MARK_S = 3;
 
-// a ping as the server sends it: its id (unique on that server), the spot in map units, and its age in ms
-export interface Ping { id: number; x: number; y: number; age: number }
+// a ping as the server sends it: its id (unique on that server), the spot in map units, its age in ms and (Task 61.2)
+// by, the number of the phone that made it on that level (from 1; left out by an older server)
+export interface Ping { id: number; x: number; y: number; by?: number; age: number }
 // run, level and id: the level that plays (null: none plays); pinged: the pings it took; live: the booth's live run
 // while it plays, as the game sent it (null otherwise; /call checks it as /board does, through live.ts LiveView)
 export interface PingView { run: number | null; level: number | null; id: string | null; pinged: number; live: unknown; pings: Ping[] }
@@ -30,8 +31,10 @@ export const isMapSpot = (x: unknown, y: unknown): boolean =>
 
 const isPing = (p: unknown): p is Ping => {
   const q = p as Ping;
-  return !!q && typeof q === 'object' && Number.isInteger(q.id) && isMapSpot(q.x, q.y) && typeof q.age === 'number' && q.age >= 0 && q.age < PING_MS;
+  return !!q && typeof q === 'object' && Number.isInteger(q.id) && isMapSpot(q.x, q.y) && typeof q.age === 'number' && q.age >= 0 && q.age < PING_MS
+    && (q.by === undefined || isPhoneNumber(q.by));
 };
+export const isPhoneNumber = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= 9999;
 // the server's answer, or the empty view for anything else
 export function asPingView(v: unknown): PingView {
   const o = (v && typeof v === 'object' ? v : {}) as Partial<PingView>;
