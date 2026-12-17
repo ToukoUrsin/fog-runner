@@ -107,7 +107,7 @@ let moved = false;   // the light has left the level's start: the danger warning
 let nudge: Dir | null = null;   // the arrow that cut the intro short: the light's first step goes that way
 // the intro's countdown began at this stateT; null while an intro after a result waits for a press (no time limit)
 let countFrom: number | null = 0;
-// seconds on an intro waiting for its press since the card opened, or since the last press, held arrow or finger
+// seconds on an intro waiting for its press since the card opened or the last new press (a held key is not one)
 let introIdleT = 0;
 // arrows still held from the level before: they do not steer until released (or pressed again)
 const stale = new Set<Dir>();
@@ -809,12 +809,13 @@ function noteRewind() {
 const rewindHeld = () => rewoundAt >= 0 && stateT - rewoundAt < REWIND_HOLD_S;
 const rewindNote = () => (state === 'play' && rewindHeld() ? 'SEEN — TRY AGAIN FROM HERE' : '');
 // Task 39.3: an intro card never drops a run. One waiting for its press asks "Still playing?" after WALK_OFF_S with no
-// press, held arrow or finger, as a level played with no move input does; only no answer in STILL_S frees the booth.
-// Play has its own clock, the countdown ends in play, and the result moves on by itself (RESULT_WAIT_S).
+// new press, as a level played with no move input does; only no answer in STILL_S frees the booth. Task 61.4: a held
+// arrow, stick or finger is not activity (a stuck key kept the card up for minutes); only a key, button or finger
+// going down is (act). Play has its own clock, the countdown ends in play, and the result moves on by itself
+// (RESULT_WAIT_S).
 function watchIntroIdle(dt: number) {
   if (state !== 'intro' || countFrom !== null || asking) return;
-  if (ALL_DIRS.some(rawHeld)) introIdleT = 0;
-  else introIdleT += dt;
+  introIdleT += dt;
   if (introIdleT > WALK_OFF_S) askStill();
 }
 function askStill() { asking = true; askedAt = stateT; introIdleT = 0; }

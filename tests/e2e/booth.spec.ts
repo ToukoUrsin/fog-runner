@@ -926,6 +926,30 @@ test.describe('no input bleed', () => {
     expect([s.counting.state, s.counting.counting]).toEqual(['intro', true]);
   });
 
+  // Task 61.4: "A held arrow counts as activity, so a stuck key keeps a level intro card on screen indefinitely (64 s
+  // to 230 s)". The arrow that left the result stays down, the keyboard repeating it every half second
+  test('a stuck arrow does not hold an intro: after 45 s it asks "Still playing?", then goes back to attract', async ({ page }) => {
+    const intro = await toSecondIntro(page, 'ArrowRight', true);
+    expect([intro.state, intro.level, intro.counting]).toEqual(['intro', 1, false]);
+    const s = await page.evaluate(() => {
+      const f = (window as any).__fog;
+      const repeat = () => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowRight', key: 'ArrowRight', repeat: true }));
+      const holdFor = (seconds: number) => { for (let k = 0; k < seconds * 2; k++) { repeat(); f.tick(30); } };
+      holdFor(44);
+      const waiting = f.state();
+      holdFor(2);
+      const asked = f.state();
+      holdFor(11);
+      const after = f.state();
+      f.release('ArrowRight');
+      return { waiting, asked, after };
+    });
+    expect([s.waiting.state, s.waiting.counting, s.waiting.asking], 'a held arrow is not a press').toEqual(['intro', false, false]);
+    expect([s.asked.state, s.asked.level, s.asked.asking], 'held 45 s, the card asks').toEqual(['intro', 1, true]);
+    expect(s.asked.prompt).toMatch(/^Still playing\?/);
+    expect(s.after.state, 'unanswered, the booth is free again').toBe('attract');
+  });
+
   // Task 24: "the level 1 countdown says 'GO IN 2 · or press an arrow key'"
   test('every countdown says only GO IN 3, 2, 1', async ({ page }) => {
     await page.goto('/');
