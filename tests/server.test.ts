@@ -11,8 +11,8 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { Run, Walk, LevelData, NWC, RC, NEAR_POINTS } from '../web/src/engine.ts';
-import { Recorder, replay, rewindsFor, MAX_INPUT_CHARS } from '../web/src/record.ts';
+import { Run, Walk, LevelData, NWC, RC, NEAR_POINTS, ASSIST_POINTS } from '../web/src/engine.ts';
+import { Recorder, replay, rewindsFor, pingStepper, pingsText, HeardPing, MAX_INPUT_CHARS, MAX_LEVEL_PINGS } from '../web/src/record.ts';
 import { pickLevels } from '../web/src/daily.ts';
 
 const SERVER = path.join(__dirname, '..', 'server', 'server.mjs');
@@ -24,7 +24,7 @@ const NOON = `${DAY}T12:00:00.000Z`;
 const SECRET = 'TOP SECRET, NOT FOR THE BOOTH';
 
 type Entry = { initials: string; score: number };
-type RunBody = { initials: string; levels: string[]; inputs: string[]; id?: string; score?: number };
+type RunBody = { initials: string; levels: string[]; inputs: string[]; pings?: string[]; id?: string; score?: number };
 type Server = {
   url: string;
   port: number;
@@ -179,7 +179,7 @@ function paddedBody(bytes: number): string {
 }
 // distinct initials for the i-th run: the board lists each initials once
 const letters = (i: number) => 'O' + String.fromCharCode(65 + Math.floor(i / 26), 65 + (i % 26));
-const LIMIT = 20 * 1024;
+const LIMIT = 32 * 1024;
 const RATE_MAX_POSTS = 30;   // server.mjs: POSTs per IP per minute
 // GET /api/scores/stream through node:http; next(n) waits for the n-th board pushed, nextLive(n) for the n-th live
 // chase message (event: live, Task 35.4), nextCalls(n) for the n-th split of the line's calls (event: calls, Task 36.2),
@@ -486,6 +486,44 @@ describe('a replayed run with a near miss', () => {
   });
 });
 
+// Task 61.2: the open level with one enemy standing 200 units outside sight of the straight walk, halfway along it; a
+// phone pings him as the level starts, so walking right past him is a line assist
+const ASSIST_AT: [number, number] = [2000, 1000 + RC + 200];
+function assistLevel(id: string): LevelData {
+  return { ...openLevel(id), players: [{ name: 'Busio', team: 'enemy', fan: false, samples: [[0, ...ASSIST_AT]], alive: [] }] };
+}
+describe('a replayed run with line assists', () => {
+  let s: Server;
+  beforeAll(async () => { s = await startServer(tempDir('assist'), NOON, makeSite(true, assistLevel).webRoot); });
+  afterAll(() => s.stop());
+
+  const PINGS: HeardPing[] = [[0, ...ASSIST_AT, 1], [0, ...ASSIST_AT, 2]];
+  // as the game plays it: the pings heard, right held until the level ends, each engine frame recorded
+  function played(id: string): { live: Run; input: string } {
+    const live = new Run(assistLevel(id), new Walk(OPEN_WALK)), rec = new Recorder(), step = pingStepper(live, PINGS);
+    while (!live.outcome) { step(1, 0); rec.push(1, 0); }
+    return { live, input: rec.text() };
+  }
+
+  it('scores the assists from the recorded pings, as the game did; without them it scores none', async () => {
+    const games = IDS.map(played);
+    for (const g of games) expect(g.live.assists.map(a => [a.name, a.phones])).toEqual([['Busio', 2]]);
+    const inGame = games.reduce((sum, g) => sum + g.live.score(), 0);
+    expect(inGame).toBe(openScore([WIN, WIN, WIN]) + 3 * ASSIST_POINTS);
+    const withPings = await post(s, run('LAS', games.map(g => g.input), { pings: Array(3).fill(pingsText(PINGS)) }));
+    expect(withPings.status).toBe(200);
+    expect(JSON.parse(withPings.body).score).toBe(inGame);
+    const without = await post(s, run('NOP', games.map(g => g.input)));
+    expect(JSON.parse(without.body).score).toBe(inGame - 3 * ASSIST_POINTS);
+  });
+
+  it('answers pings that are not three recorded ping texts with 400', async () => {
+    const inputs = [WIN, WIN, WIN];
+    for (const pings of [['', ''], ['', '', 'x'], ['5:1:1:1;4:1:1:1', '', ''], 'none'])
+      expect((await post(s, { ...run('BAD', inputs), pings })).status).toBe(400);
+  });
+});
+
 // Task 50.2: the open level with one enemy 100 units inside sight of the straight walk to the goal: walking right is
 // seen near x = 2030; 200 units lower the walk passes it unseen
 function seenLevel(id: string): LevelData {
@@ -545,18 +583,19 @@ describe('POST /api/scores bodies', () => {
     });
   }
 
-  it('the limit fits three of the longest inputs', () => {
-    const longest = run('MAX', Array(3).fill('1e1f'.repeat(MAX_INPUT_CHARS / 4)), { id: 'x'.repeat(40) });
+  it('the limit fits three of the longest inputs with the most pings', () => {
+    const most = Array.from({ length: MAX_LEVEL_PINGS }, (_, k): HeardPing => [100000 + k, 14999, 14999, 9999]);
+    const longest = run('MAX', Array(3).fill('1e1f'.repeat(MAX_INPUT_CHARS / 4)), { id: 'x'.repeat(40), pings: Array(3).fill(pingsText(most)) });
     expect(Buffer.byteLength(JSON.stringify(longest))).toBeLessThan(LIMIT);
   });
 
-  it('accepts a body of exactly 20 KB', async () => {
+  it('accepts a body of exactly 32 KB', async () => {
     const body = paddedBody(LIMIT);
     expect(Buffer.byteLength(body)).toBe(LIMIT);
     expect((await post(s, body)).status).toBe(200);
   });
 
-  it('answers a body over 20 KB with 400', async () => {
+  it('answers a body over 32 KB with 400', async () => {
     const body = paddedBody(LIMIT + 1);
     expect(Buffer.byteLength(body)).toBe(LIMIT + 1);
     expect((await post(s, body)).status).toBe(400);
@@ -566,7 +605,7 @@ describe('POST /api/scores bodies', () => {
     expect((await post(s, paddedBody(2000000))).status).toBe(400);
   });
 
-  it('stored only the 20 KB run and is still up', async () => {
+  it('stored only the 32 KB run and is still up', async () => {
     expect(stored(dataDir)).toEqual([{ initials: 'PAD', score: pts(10) }]);
     await healthy(s);
   });

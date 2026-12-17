@@ -9,7 +9,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Walk } from '../web/src/engine.ts';
-import { replay, isInput, rewindsFor } from '../web/src/record.ts';
+import { replay, isInput, isPingsText, rewindsFor } from '../web/src/record.ts';
 import { LEVELS_PER_RUN, pickLevels, today } from '../web/src/daily.ts';
 import { topRuns } from '../web/src/rows.ts';
 import { boothCodeFrom, isBoothCode, isPair, newBoothCode } from '../web/src/pairing.ts';
@@ -30,7 +30,7 @@ const HOST = process.env.HOST || undefined;
 const TRUST_FLY_IP = !!process.env.FLY_APP_NAME;
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png',
   '.woff2': 'font/woff2', '.bin': 'application/octet-stream', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webp': 'image/webp', '.mp4': 'video/mp4' };
-const MAX_BODY_BYTES = 20 * 1024;   // three recorded levels (record.ts MAX_INPUT_CHARS each) and the rest
+const MAX_BODY_BYTES = 32 * 1024;   // three recorded levels (record.ts MAX_INPUT_CHARS and MAX_LEVEL_PINGS each) and the rest
 const BOARD_SIZE = 10;
 const KEPT_PER_DAY = 200;
 const RATE_WINDOW_MS = 60000;
@@ -98,17 +98,19 @@ function heldRuns(asked) {
   return ids.filter(id => kept.has(id));
 }
 
-// ---------- runs: { initials, levels: today's three ids, inputs: one record.ts string per level, id? } ----------
+// ---------- runs: { initials, levels: today's three ids, inputs: one record.ts string per level, pings?: the line's
+// pings each level heard (record.ts pingsText, Task 61.2; none when left out), id? } ----------
 const isList = (v, ok) => Array.isArray(v) && v.length === LEVELS_PER_RUN && v.every(ok);
+const NO_PINGS = Array(LEVELS_PER_RUN).fill('');
 function parseRun(body) {
   let v;
   try { v = JSON.parse(body); } catch { return null; }
   if (!v || typeof v !== 'object') return null;
-  const { initials, levels, inputs, id } = v;
+  const { initials, levels, inputs, pings = NO_PINGS, id } = v;
   if (typeof initials !== 'string' || !/^[A-Za-z]{3}$/.test(initials)) return null;
-  if (!isList(levels, l => typeof l === 'string') || !isList(inputs, isInput)) return null;
+  if (!isList(levels, l => typeof l === 'string') || !isList(inputs, isInput) || !isList(pings, isPingsText)) return null;
   if (id !== undefined && !(typeof id === 'string' && RUN_ID.test(id))) return null;
-  return { initials: initials.toUpperCase(), levels, inputs, id };
+  return { initials: initials.toUpperCase(), levels, inputs, pings, id };
 }
 const readJson = f => JSON.parse(fs.readFileSync(f, 'utf8'));
 let todays = { day: '', ids: [], levels: [] };
@@ -126,13 +128,13 @@ function walkMask() {
   walk ??= new Walk(new Uint8Array(fs.readFileSync(path.join(LEVELS, 'walk.bin'))));
   return walk;
 }
-// the run's score as the engine replays it (level 1 with its rewind, as the game played it), or null when the run is
-// not on today's three levels
+// the run's score as the engine replays it (level 1 with its rewind and each level with the line's pings, as the game
+// played it), or null when the run is not on today's three levels
 function replayedScore(run, day) {
   const { ids, levels } = todaysLevels(day);
   if (run.levels.some((id, i) => id !== ids[i])) return null;
   const w = walkMask();
-  return levels.reduce((sum, L, i) => sum + replay(L, w, run.inputs[i], rewindsFor(i)).score(), 0);
+  return levels.reduce((sum, L, i) => sum + replay(L, w, run.inputs[i], rewindsFor(i), run.pings[i]).score(), 0);
 }
 // a run sent twice (an offline booth retrying) is stored once
 function storeRun(day, run, score) {
