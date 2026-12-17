@@ -7,8 +7,9 @@ import type { SightMark } from './guide';
 export type { Box, Seg };
 
 export const W = 1920, H = 1080;
-// the film's palette in both views: red sight (1.0, 0.1, 0.07), a warm runner (1.0, 0.62, 0.22), a mint goal
-// (0.25, 1.0, 0.8); the table and the walls below (TEAL, TABLE, WALL)
+// the booth palette in both views (Task 61.1, high contrast from 3 m): red sight (1.0, 0.1, 0.07) with a solid edge
+// and a 25% fill, a gold runner in a white halo, a mint goal (0.25, 1.0, 0.8); the light table and the near-black
+// walls below (TEAL, TABLE, WALL)
 export const COL = {
   bg: '#03050a', ally: '#58c8ff', enemy: '#ff2a1f', fan: '#ffe6c8', fanGlow: 'rgba(255,158,56,', goal: '#40ffcc',
   text: '#eef3ff', dim: 'rgba(225,235,255,0.62)', faint: 'rgba(225,235,255,0.35)', gold: '#ffd666',
@@ -50,11 +51,14 @@ export function goalLabel(L: LevelData) {
 
 // One wall look: every area that blocks the light is the smooth outline of walk.bin (walls.ts, within half a cell of the
 // mask that really blocks it, small blobs included), one graphite fill, a soft inner shadow and a thin light edge.
-// The floor is the film's teal table (tealTable), never darker than TABLE, so no floor detail is ever as dark as a
+// The floor is the light teal table (tealTable), never darker than TABLE, so no floor detail is ever as dark as a
 // wall and none of it has an outline. Built once into one layer (m[i * NWC + j], i = x cell, j = y cell, y up) when
 // both the art and the mask are in; the map and the minimap both draw that layer.
 const WALL_PX = 12;   // layer pixels per walk cell
-export const WALL = '#15191c', TABLE = '#0b4a52', TEAL = '#14b8b0';   // the film's teal table (hue about 180-187)
+// Task 61.1: the floor lifted from the film's dark teal (#0b4a52 to #14b8b0, luminance about 60 to 150) to a lighter
+// one (about 100 to 175: still under the gold runner and its white halo, the brightest things on the map), the walls
+// near black
+export const WALL = '#06080a', TABLE = '#2e6e74', TEAL = '#6cc4be';   // the teal table (hue about 180-187)
 let mapImg: HTMLImageElement | null = null, walkMask: Uint8Array | null = null;
 let mapLayer: HTMLCanvasElement | null = null;
 export function setMap(img: HTMLImageElement) { mapImg = img; buildMapLayer(); }
@@ -74,7 +78,7 @@ function buildMapLayer() {
   w.strokeStyle = 'rgba(205,225,255,0.4)'; w.lineWidth = 2; w.lineJoin = 'round'; w.stroke(floor);
   mapLayer = c;
 }
-// The film's table: a dark-to-teal ramp, TABLE where no pro walked up to TEAL on the most worn paths (the footprint
+// The table: a teal ramp, TABLE where no pro walked up to TEAL on the most worn paths (the footprint
 // art's brightness, map.webp or map.png, tinted teal), never darker than TABLE.
 function tealTable(w: CanvasRenderingContext2D, img: HTMLImageElement, side: number) {
   const tint = document.createElement('canvas');
@@ -142,8 +146,12 @@ function glowDot(g: CanvasRenderingContext2D, x: number, y: number, r: number, c
 }
 
 // Task 46.1: every sight's edge is a strong red line, readable from 3 m, just inside its radius (a light touching it
-// from outside is not drawn over it)
-const SIGHT_EDGE = 'rgba(255,48,36,0.95)', SIGHT_EDGE_W = 5;
+// from outside is not drawn over it); Task 61.1: solid, over a flat 25% red fill (SIGHT_FILL)
+const SIGHT_EDGE = 'rgb(255,48,36)', SIGHT_EDGE_W = 5;
+export const SIGHT_FILL = 'rgba(255,42,31,0.25)';
+function sightFill(g: CanvasRenderingContext2D, x: number, y: number, R: number) {
+  g.fillStyle = SIGHT_FILL; g.beginPath(); g.arc(x, y, R, 0, Math.PI * 2); g.fill();
+}
 function sightEdge(g: CanvasRenderingContext2D, x: number, y: number, R: number) {
   g.strokeStyle = SIGHT_EDGE; g.lineWidth = SIGHT_EDGE_W;
   g.beginPath(); g.arc(x, y, Math.max(0, R - SIGHT_EDGE_W / 2), 0, Math.PI * 2); g.stroke();
@@ -170,7 +178,7 @@ function nearness(d: number, R: number) { return Math.max(0, Math.min(1, (1.5 * 
 // The warning (engine.ts danger()): a thin amber ring, pulsing, where each warning sight circle will be WARN_AHEAD s
 // from now, faster when an edge is under WARN_CLOSE; and the runner's halo turns amber. Both views draw it.
 export interface Warning { threats: Threat[]; alert: Alert }
-const AMBER = 'rgba(255,150,40,', HALO_GOLD = 'rgba(255,158,56,', HALO_WARNED = 'rgba(255,96,24,';   // the film's warm orange halo turns a deeper red-orange while warned
+const AMBER = 'rgba(255,150,40,', HALO_WHITE = 'rgba(255,255,255,', HALO_WARNED = 'rgba(255,96,24,';   // the white halo turns a deep red-orange while warned
 const WARN_PULSE = [0, 6, 14];   // radians per second, by alert
 function drawWarning(g: CanvasRenderingContext2D, w: Warning | null, t: number, project: Project) {
   if (!w || w.alert === 0) return;
@@ -245,22 +253,16 @@ export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: numb
   g.globalAlpha = 1;
   // enemy towers and sight
   if (circles) {
-    g.globalCompositeOperation = 'lighter';
     for (const w of run.enemyTowersAt(t)) {
       const [x, y] = toScreen(c, w.x, w.y);
-      const gr = g.createRadialGradient(x, y, RT * s * 0.2, x, y, RT * s);
-      gr.addColorStop(0, 'rgba(255,42,31,0.02)'); gr.addColorStop(0.85, 'rgba(255,42,31,0.10)'); gr.addColorStop(1, 'rgba(255,42,31,0.22)');
-      g.fillStyle = gr; g.beginPath(); g.arc(x, y, RT * s, 0, Math.PI * 2); g.fill();
+      sightFill(g, x, y, RT * s);
     }
     for (const e of run.enemies) {
       if (!e.tr.isAlive(t)) continue;
       const [ex, ey] = e.tr.at(t); if (Number.isNaN(ex)) continue;
       const [x, y] = toScreen(c, ex, ey);
-      const gr = g.createRadialGradient(x, y, RC * s * 0.15, x, y, RC * s);
-      gr.addColorStop(0, 'rgba(255,42,31,0.03)'); gr.addColorStop(0.8, 'rgba(255,42,31,0.13)'); gr.addColorStop(1, 'rgba(255,42,31,0.30)');
-      g.fillStyle = gr; g.beginPath(); g.arc(x, y, RC * s, 0, Math.PI * 2); g.fill();
+      sightFill(g, x, y, RC * s);
     }
-    g.globalCompositeOperation = 'source-over';
     const runner = opts.runner ? toScreen(c, opts.runner[0], opts.runner[1]) : null;
     for (const w of run.enemyTowersAt(t)) {
       const [x, y] = toScreen(c, w.x, w.y);
@@ -386,8 +388,8 @@ function nameTag(g: CanvasRenderingContext2D, p: Placed) {
 }
 
 // The runner reads from three metres in both views (Task 46.1): a bright gold core of radius RUNNER_R on the 1080p
-// screen whatever the zoom, white at its heart, in the film's warm orange halo (a deeper, denser red-orange while
-// warned) with a bright rim, and "YOU" in bold above it. The halo stays about as wide as before (RUNNER_HALO), so the
+// screen whatever the zoom, in a white halo (Task 61.1; a deeper, denser red-orange while warned) with a bright rim,
+// and "YOU" in bold above it. The halo stays about as wide as before (RUNNER_HALO), so the
 // intro still frames it clear of the card (guide.ts FRAME_BOX).
 const RUNNER_R = 22;          // 44 px across at 1080p, as large as the slab's pearl at the play span
 const HALO_K = 2.2;           // the halo's radius, in core radii
@@ -397,13 +399,12 @@ const flicker = (t: number) => 1 + 0.08 * Math.sin(t * 23) + 0.05 * Math.sin(t *
 export const RUNNER_HALO = RUNNER_R * HALO_K * 1.13;   // the core's halo at its widest flicker: the light as drawn
 function runnerCore(g: CanvasRenderingContext2D, x: number, y: number, flick: number, amber = false) {
   const R = RUNNER_R * HALO_K * flick;
-  const col = amber ? HALO_WARNED : HALO_GOLD;
+  const col = amber ? HALO_WARNED : HALO_WHITE;
   const halo = g.createRadialGradient(x, y, RUNNER_R * 0.8, x, y, R);
   halo.addColorStop(0, col + '0.95)'); halo.addColorStop(0.5, col + (amber ? '0.6)' : '0.45)')); halo.addColorStop(1, col + '0)');
   g.fillStyle = halo; g.beginPath(); g.arc(x, y, R, 0, Math.PI * 2); g.fill();
   g.strokeStyle = '#fffbea'; g.lineWidth = 3; g.beginPath(); g.arc(x, y, RUNNER_R + 3, 0, Math.PI * 2); g.stroke();
   g.fillStyle = COL.gold; g.beginPath(); g.arc(x, y, RUNNER_R, 0, Math.PI * 2); g.fill();
-  g.fillStyle = '#fffbea'; g.beginPath(); g.arc(x, y, RUNNER_R * 0.55, 0, Math.PI * 2); g.fill();
 }
 // "YOU" above the light at (sx, sy) on screen, else under it, else beside it or at a corner, stepping out up to eight
 // dot radii (r) and 120 px more, where the spot is not taken (the fan's real pro starts on the light, other pros may
@@ -534,7 +535,8 @@ function drawFan(g: CanvasRenderingContext2D, c: Cam, run: Run, x: number, y: nu
   const flick = flicker(t);
   g.globalCompositeOperation = 'lighter';
   const gr = g.createRadialGradient(sx, sy, 0, sx, sy, rr * 4.5 * flick);
-  gr.addColorStop(0, 'rgba(255,230,200,0.95)'); gr.addColorStop(0.18, (amber ? HALO_WARNED : HALO_GOLD) + '0.55)'); gr.addColorStop(1, 'rgba(255,120,30,0)');
+  // added over the light table: fainter than over the film's dark one, so the walls near the light still read
+  gr.addColorStop(0, 'rgba(255,255,255,0.8)'); gr.addColorStop(0.18, (amber ? HALO_WARNED + '0.55)' : HALO_WHITE + '0.3)')); gr.addColorStop(1, HALO_WHITE + '0)');
   g.fillStyle = gr; g.beginPath(); g.arc(sx, sy, rr * 4.5 * flick, 0, Math.PI * 2); g.fill();
   g.globalCompositeOperation = 'source-over';
   runnerCore(g, sx, sy, flick, amber);

@@ -1,5 +1,5 @@
 // The slab view: the play view drawn in 3D as the film draws it (three.js, WebGL2): a teal table with a glossy coat,
-// graphite stone with rounded tops, red glass sight domes, graphite pucks with a glow under them, a pearl runner with
+// graphite stone with rounded tops, red glass sight domes, graphite pucks with a glow under them, a gold runner with
 // a warm light, a mint goal ring that lights the table, a cool key light and a warm rim, ACES filmic tone mapping.
 // The rules, the input and the HUD are untouched: main.ts draws the HUD, labels and cards on the 2D canvas on top.
 // Two tiers (speed.ts): full adds the key light's soft shadows (one SHADOW_MAP map) and a tilt-shift focus (two blur
@@ -32,8 +32,9 @@ const GREEN_CORE_PX = 6, GREEN_PX = 22; // the green route, drawn last: narrower
 const KEY = new Color(0.75, 0.85, 1.0), KEY_I = 3, KEY_DIR = new Vector3(0.45, 0.3, 0.84).normalize();
 const RIM = new Color(1.0, 0.72, 0.45), RIM_I = 1.1, RIM_DIR = new Vector3(-0.55, 0.7, 0.45).normalize();
 const WARM = new Color(1.0, 0.62, 0.22), MINT = new Color(0.25, 1.0, 0.8), SIGHT = new Color(1.0, 0.1, 0.07);
-const GRAPHITE = '#111215';
-// the runner: a pearl with a warm light that lights the table around it, and a small halo. Task 46.1: at the closer
+// Task 61.1: the booth palette (render.ts): stone near black on the light table, a gold runner in a white halo
+const GRAPHITE = '#07080a';
+// the runner: a gold pearl with a warm light that lights the table around it, and a small halo. Task 46.1: at the closer
 // play span the pearl (55 radius) is about 42 px across at 1080p and the halo (HALO units across) about 100, as the
 // 2D view draws them (render.ts RUNNER_R, HALO_K)
 const LIGHT_Z = 170, LIGHT_RANGE = 900, LIGHT_I = 3e4, HALO = 260;
@@ -102,9 +103,9 @@ export class Slab {
     this.glows = glowDiscs();
     this.domeLook = domeMaterial();
     this.domes = domeMesh(this.domeLook);
-    this.runner = new Mesh(new SphereGeometry(55, 24, 16), new MeshPhysicalMaterial({ color: '#fff6ea', emissive: WARM, emissiveIntensity: 0.9, roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.1 }));
+    this.runner = new Mesh(new SphereGeometry(55, 24, 16), new MeshPhysicalMaterial({ color: COL.gold, emissive: COL.gold, emissiveIntensity: 0.9, roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.1 }));
     // blended, not added: added over the core it would burn to white, and over a dome it would wash out the red
-    this.halo = new Sprite(new SpriteMaterial({ map: glowTexture('255,170,80'), depthWrite: false, depthTest: false, transparent: true }));
+    this.halo = new Sprite(new SpriteMaterial({ map: glowTexture('255,255,255'), depthWrite: false, depthTest: false, transparent: true }));
     this.halo.renderOrder = 3;
     this.light = new PointLight(WARM, LIGHT_I, LIGHT_RANGE, 2);
     this.goalLook = new MeshBasicMaterial({ color: MINT, transparent: true, blending: AdditiveBlending, depthWrite: false });
@@ -257,7 +258,7 @@ export class Slab {
     (this.domeLook.uniforms.uRunner.value as Vector2).set(runner?.[0] ?? NOWHERE, runner?.[1] ?? NOWHERE);
   }
 
-  // the runner: a pearl with a warm light that lights the table around it (kept in the scene so the lights never change)
+  // the runner: a gold pearl with a warm light that lights the table around it (kept in the scene so the lights never change)
   private placeRunner(at: [number, number] | null, pulse: number) {
     this.runner.visible = this.halo.visible = !!at;
     this.light.intensity = at ? LIGHT_I : 0;
@@ -429,9 +430,9 @@ function domeGeometry() {
   return g;
 }
 // Red glass: the shell is clear where it faces the camera and bright at its rim (fresnel), lit from inside; the floor
-// disc brightens toward its edge, and a solid bright band marks the ground circle (the edge of sight, readable by
-// shape as well as colour and, Task 46.1, from 3 m; it widens on the side facing a runner within 1.5x the radius, as
-// in 2D). No depth writes, so the pieces inside stay seen.
+// disc is a flat 25% red (Task 61.1, as render.ts SIGHT_FILL), and a solid bright band marks the ground circle (the
+// edge of sight, readable by shape as well as colour and, Task 46.1, from 3 m; it widens on the side facing a runner
+// within 1.5x the radius, as in 2D). No depth writes, so the pieces inside stay seen.
 function domeMaterial() {
   return new ShaderMaterial({
     uniforms: { uRunner: { value: new Vector2(NOWHERE, NOWHERE) }, uColor: { value: SIGHT.clone() }, uRingOnly: { value: 0 } },
@@ -458,7 +459,7 @@ function domeMaterial() {
         float facing = d > 0.0 && r > 0.0 ? max(0.0, dot(vLocal.xy / r, toRunner / d)) : 0.0;
         float band = 0.955 - 0.05 * near * facing;
         float edge = smoothstep(band - 0.012, band, r) * (1.0 - smoothstep(0.0, 0.07, vLocal.z));
-        float fill = onFloor * (0.05 + 0.14 * smoothstep(0.55, 1.0, r));
+        float fill = onFloor * 0.25;
         float fresnel = pow(1.0 - abs(dot(normalize(vNormal), normalize(vView))), 3.0);
         float glass = (1.0 - onFloor) * (0.03 + 0.8 * fresnel);
         if (uRingOnly > 0.5) { if (onFloor * edge <= 0.0) discard; gl_FragColor = vec4(uColor, onFloor * edge); return; }
