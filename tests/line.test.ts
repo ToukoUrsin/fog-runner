@@ -1,7 +1,7 @@
 // Task 36: what /board and the result screen say about the line's calls, and the /call address in /board's QR code.
 // Task 39.2: the address carries the booth code of the game in the chase.
 import { describe, it, expect } from 'vitest';
-import { asSplit, boardCode, boardLine, callAddress, calledLine, isLoopbackHost, liveCode, offersCode, shortAddress, showsLive, splitFor, splitLine, wantedCode } from '../web/src/line';
+import { asSplit, boardCode, boardLine, callAddress, calledLine, isLoopbackHost, liveCode, shortAddress, showsLive, splitFor, splitLine, wantedCode } from '../web/src/line';
 import type { Split } from '../web/src/calls';
 import { qrCode } from '../web/src/qr';
 
@@ -144,24 +144,17 @@ describe('the one game a board shows (Task 41.4)', () => {
   });
 });
 
-// Task 59.5: a /board opened cold shows the game live on the server most recently
-describe('the game a board opened cold shows (Task 59.5)', () => {
-  const hosted = { host: null, port: 8080, code: null, newest: 'HJKL', games: 1 };
-  it('wants the newest live game when it was given no code and the server has none of its own', () => {
-    expect(wantedCode(null, hosted)).toBe('HJKL');
-    expect(boardCode(null, hosted)).toBe('HJKL');
-    expect(wantedCode(null, { ...hosted, newest: null, games: 0 })).toBeNull();
-    expect(wantedCode(null, { ...hosted, newest: 'hjkl' })).toBeNull();
-  });
-  it('keeps a code it was given, and the booth server\'s own, over the newest', () => {
+// Task 61.5: a /board opened cold on the hosted server shows no stranger's game; a booth server's shows its own
+describe('the game a board opened cold shows (Task 61.5)', () => {
+  const hosted = { host: null, port: 8080, code: null };
+  it('wants no game on the hosted server until a code is given, even if an older answer named a newest', () => {
+    expect(wantedCode(null, hosted)).toBeNull();
+    expect(boardCode(null, hosted)).toBeNull();
+    expect(wantedCode(null, { ...hosted, newest: 'HJKL', games: 1 } as never)).toBeNull();
     expect(wantedCode('WXYZ', hosted)).toBe('WXYZ');
-    expect(wantedCode(null, { ...hosted, code: 'ABCD' })).toBe('ABCD');
   });
-  it('offers to type a code only while it shows the newest of several live games', () => {
-    expect(offersCode(null, { ...hosted, games: 2 })).toBe(true);
-    expect(offersCode(null, hosted)).toBe(false);
-    expect(offersCode('WXYZ', { ...hosted, games: 2 })).toBe(false);
-    expect(offersCode(null, { ...hosted, code: 'ABCD', games: 2 })).toBe(false);
-    expect(offersCode(null, null)).toBe(false);
+  it("wants the booth server's own code, whose game is the one playing at the booth", () => {
+    expect(wantedCode(null, { ...hosted, code: 'ABCD' })).toBe('ABCD');
+    expect(callAddress(new URL('https://hk-cloud9.fly.dev/board'), hosted, wantedCode(null, hosted))).toBe('https://hk-cloud9.fly.dev/call');
   });
 });

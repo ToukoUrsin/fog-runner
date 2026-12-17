@@ -562,7 +562,7 @@ test.describe('the hosted server pairs each game with its own code', () => {
       await board.waitForFunction(() => (window as any).__board.asking() === true, null, { timeout: 5000, polling: 50 });
       await board.waitForTimeout(1000);
       expect(await board.evaluate(() => (window as any).__board.chase())).toBeNull();
-      expect((await line(board)).url).toBeNull();
+      expect((await line(board)).url, 'Task 61.5: while it asks, /call with no code').toBe(`${hosted.url}/call`);
 
       const game = a.contexts[0].pages()[0];
       await game.waitForFunction(() => (window as any).__fog.code() !== null, null, { timeout: 5000, polling: 100 });
@@ -580,9 +580,10 @@ test.describe('the hosted server pairs each game with its own code', () => {
     }
   });
 
-  // Task 59.5: a /board opened cold (no code, another browser) shows the QR code of the game whose run started last
-  // on this server in the last 2 minutes, and with several live still offers to type a code
-  test('a /board opened cold shows the newest game, and offers to type a code', async ({ browser }) => {
+  // Task 61.5: "A fresh /board on the hosted site, with no game in that browser, showed a stranger's live chase." A
+  // /board opened cold (no code, another browser) while two games play shows today's board and "SCAN TO WATCH A RUN"
+  // (the QR code of /call with no code) beside it, no chase, until a code is typed
+  test('a /board opened cold shows no stranger\'s chase, only the board and SCAN TO WATCH A RUN', async ({ browser }) => {
     const errors: string[] = [];
     const a = await visitor(browser, errors), b = await visitor(browser, errors);
     const elsewhere = await boothContext(browser, hosted.url, { width: 1920, height: 1080 });
@@ -595,17 +596,26 @@ test.describe('the hosted server pairs each game with its own code', () => {
       });
       await board.goto('/board');
       await board.waitForFunction(() => (window as any).__board?.live() === true, null, { timeout: 10000 });
-      const newest = (await line(b.board)).code;
-      await board.waitForFunction(c => { const l = (window as any).__board.line(); return l.shown && l.code === c; }, newest, { timeout: 8000, polling: 50 });
-      expect(await board.evaluate(() => (window as any).__board.asking())).toBe(false);
-      expect(await board.evaluate(() => (window as any).__board.choosing())).toBe(true);
-      expect((await line(board)).url).toBe(`${hosted.url}/call?b=${newest}`);
+      await board.waitForFunction(() => (window as any).__board.scan() !== null, null, { timeout: 5000, polling: 50 });
+      await board.waitForTimeout(2000);   // both games keep sending meanwhile
+      const cold = await board.evaluate(() => {
+        const f = (window as any).__board;
+        return { asking: f.asking(), chase: f.chase(), scan: f.scan(), line: f.line(), boxes: f.boxes() };
+      });
+      expect(cold.asking).toBe(true);
+      expect(cold.chase, 'no stranger\'s chase').toBeNull();
+      expect(cold.line.shown).toBe(false);
+      expect(cold.scan.url, 'the QR code opens /call with no code').toBe(`${hosted.url}/call`);
+      const [x0, y0, x1, y1] = cold.scan.box, [bx0, by0, bx1, by1] = cold.boxes.board;
+      expect(x1 <= 1920 && y1 <= 1080 && x0 >= 0 && y0 >= 0, 'the scan panel is on the canvas').toBe(true);
+      expect(x0 >= bx1 || x1 <= bx0 || y0 >= by1 || y1 <= by0, 'the scan panel does not cover the board').toBe(true);
 
-      // typing the other game's code shows that game
+      // typing a game's code shows that game, and its own QR code instead
       const other = (await line(a.board)).code;
+      expect(other).not.toBe((await line(b.board)).code);
       await board.keyboard.type(other.toLowerCase());
-      await board.waitForFunction(c => (window as any).__board.line().code === c, other, { timeout: 5000, polling: 50 });
-      expect(await board.evaluate(() => (window as any).__board.choosing())).toBe(false);
+      await board.waitForFunction(c => { const l = (window as any).__board.line(); return l.shown && l.code === c; }, other, { timeout: 5000, polling: 50 });
+      expect(await board.evaluate(() => (window as any).__board.scan())).toBeNull();
       expect(errors).toEqual([]);
     } finally {
       await Promise.all([...a.contexts, ...b.contexts, elsewhere].map(c => c.close()));

@@ -4,9 +4,8 @@ import { CALL_WORD, type Split } from './calls';
 import { isBoothCode } from './pairing';
 
 // GET api/where: the host a phone reaches the server at (null: it listens on this machine only), its port, and a booth
-// server's code (null on the hosted server, where each game has its own); Task 59.5: the code of the game window live
-// on the server most recently in the last 2 minutes (newest) and how many codes were live then (games)
-export interface Where { host: string | null; port: number; code?: string | null; newest?: string | null; games?: number }
+// server's code (null on the hosted server, where each game has its own)
+export interface Where { host: string | null; port: number; code?: string | null }
 
 const LOOPBACK = /^(localhost|127(\.\d{1,3}){3}|\[::1\])$/;
 export const isLoopbackHost = (hostname: string) => LOOPBACK.test(hostname);
@@ -45,18 +44,13 @@ export function boardCode(chase: string | null, where: Where | null, asked: stri
   return wantedCode(asked, where);
 }
 // Task 41.4: /board and its QR code belong to one game. The code a board was given (/board?b=CODE, or typed off the
-// game's intro card), else the booth server's own (the booth laptop's server has one code), else (Task 59.5) the code
-// of the game live on the server most recently
+// game's intro card), else the booth server's own (the booth laptop's server has one code: its newest game, Task
+// 59.5). Task 61.5: never another game on the hosted server, so a fresh /board there shows no stranger's chase
 export function wantedCode(asked: string | null, where: Where | null): string | null {
+  const own = where?.code;
   if (isBoothCode(asked)) return asked;
-  const own = where?.code, newest = where?.newest;
-  if (isBoothCode(own)) return own;
-  return isBoothCode(newest) ? newest : null;
+  return isBoothCode(own) ? own : null;
 }
-// Task 59.5: whether a board showing the most recent game still offers to type a code: no code was given and the
-// server has several games live, so the newest may be someone else's
-export const offersCode = (asked: string | null, where: Where | null) =>
-  !isBoothCode(asked) && !isBoothCode(where?.code) && (where?.games ?? 0) > 1;
 // whether /board shows a live message: from the game window in its own browser (src) when it has one, else from the
 // game the server put the wanted code on; with neither it shows no chase (and asks for the code)
 export function showsLive(m: unknown, src: string | null, code: string | null): boolean {

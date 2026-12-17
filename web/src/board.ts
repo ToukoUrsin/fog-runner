@@ -12,9 +12,9 @@
 // Task 41.4: the board and its QR code belong to one game: the game window in this browser once it sends (its live src),
 // else the game holding the code the board was given (/board?b=CODE, typed, or the booth server's own at localhost).
 // With neither, while the server is live, the board shows no chase and asks for the code on the game's intro card.
-// Task 59.5: opened cold (no code given) it shows the game live on the server most recently in the last 2 minutes
-// (api/where's newest, asked on any host) and asks for the code only when there is none; with several it shows the
-// newest and still offers to type one.
+// Task 61.5: opened cold on the hosted server (no game in this browser, no code given) it shows no chase, only today's
+// board, the code to type and "SCAN TO WATCH A RUN" with the QR code of /call (which asks the phone for the code);
+// a booth server's board follows the booth's one code, so its newest game (Task 59.5).
 // Task 43.2: a window taller than wide (a phone upright, 390 px wide) draws a tall 1080x1920 canvas instead: the
 // line's panel with a smaller QR code on top, the board under it, the chase (scaled down) under the board.
 import { W, H, COL, FONT, text, panel, type Box } from './render';
@@ -25,7 +25,7 @@ import { freshRow } from './rows';
 import { drawLive, loadLiveMap, liveMapReady, liveBox, liveVerdict, liveAssist, liveAssists, LIVE_BOARD_X } from './livemap';
 import { qrCode, QR_QUIET, type QR } from './qr';
 import type { Split } from './calls';
-import { asSplit, boardCode, boardLine, callAddress, liveCode, offersCode, shortAddress, showsLive, splitFor, wantedCode, type Where } from './line';
+import { asSplit, boardCode, boardLine, callAddress, liveCode, shortAddress, showsLive, splitFor, wantedCode, type Where } from './line';
 import { CODE_LENGTH, CODE_LETTERS, boothCodeFrom } from './pairing';
 import { asPingView, keepPings, type HeldPing } from './pings';
 
@@ -143,11 +143,9 @@ const code = () => boardCode(chaseCode.src === chase.source() ? chaseCode.code :
 const wanted = () => wantedCode(asked, where);
 // the board asks for a code while the server (which hands out codes) is live and it knows no game to show
 const asking = () => live && !gameSrc && !wanted();
-// it shows the newest of several live games and lets a fan type theirs instead (Task 59.5)
-const choosing = () => live && !gameSrc && offersCode(asked, where);
 const codeSplit = () => splits.get(code() ?? '') ?? null;
-// the booth server's network address and code, and the games live on the server (api/where); the address is used at
-// localhost only, elsewhere /call is on this page's site
+// the booth server's network address and code (api/where); the address is used at localhost only, elsewhere /call is
+// on this page's site
 async function findWhere() {
   where = await fetch('api/where', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null);
   findCallAddress();
@@ -155,8 +153,8 @@ async function findWhere() {
 }
 // the address phones reach /call at, with the chase's code: worked out each frame and as soon as the code or the
 // address changes (a board behind the game window draws no frames; its QR code and the code under it never disagree,
-// Task 57.2), its QR code only when it changes
-function findCallAddress() { setCallAddress(asking() ? null : callAddress(new URL(window.location.href), where, code())); }
+// Task 57.2), its QR code only when it changes; while the board asks, /call with no code (Task 61.5)
+function findCallAddress() { setCallAddress(callAddress(new URL(window.location.href), where, asking() ? null : code())); }
 function setCallAddress(url: string | null) {
   if (url === callUrl) return;
   callUrl = url;
@@ -190,7 +188,7 @@ function hearLive(m: unknown) {
 }
 // a code typed on the board's keyboard while it asks (letters, Backspace); four letters take it
 function typeCode(e: KeyboardEvent) {
-  if (!asking() && !choosing()) return;
+  if (!asking()) return;
   const k = e.key.toUpperCase();
   if (e.key === 'Backspace') typed = typed.slice(0, -1);
   else if (k.length === 1 && CODE_LETTERS.includes(k)) typed += k;
@@ -229,10 +227,11 @@ function draw(now: number) {
   panel(g, cx - 500, lay.rowY - 62, 1000, SHOWN * lay.rowH + 34, 0.6);
   if (!rows.length) text(g, 'No runs yet today', cx, lay.rowY + 4 * lay.rowH, 60, COL.dim, 700, 'center');
   rows.forEach((e, i) => drawRow(e, i, now, lay));
-  if (asking() || (choosing() && !lineShown(now))) drawAsk(lay);
+  if (asking()) drawAsk(lay);
   else if (lay.foot !== null) text(g, rows.length ? `Beat today's best: ${rows[0].score}` : 'Be the first on the board', cx, lay.foot, 60, COL.gold, 800, 'center');
   if (run) drawChase(run, now);
   if (run && callQr && lay.line) drawLine(run, callQr, lay.line);
+  if (asking() && callQr) drawScan(callQr);
   requestAnimationFrame(draw);
 }
 // the chase, drawn in wide units, placed on the canvas by the frame
@@ -255,7 +254,7 @@ function boardBox(now: number): Box {
   const x = boardX(now), lay = layout(now);
   return [x - 500, lay.rowY - 62, x + 500, lay.rowY - 28 + SHOWN * lay.rowH];
 }
-const lineBox = (p: LinePanel): Box => [p.x, p.y, p.x + p.w, p.y + p.h];
+const lineBox = (p: { x: number; y: number; w: number; h: number }): Box => [p.x, p.y, p.x + p.w, p.y + p.h];
 // the chase's box as placed on the canvas
 function chaseBox(): Box {
   const [x0, y0, x1, y1] = liveBox(), { s, x, y } = frame.chase;
@@ -273,15 +272,32 @@ function drawLine(run: LiveRun, q: QR, p: LinePanel) {
   text(g, shortAddress(callUrl ?? ''), tx, p.y + 146, 38, COL.text, 600, 'left', FONT.mono);
   const s = splitFor(codeSplit(), run);
   text(g, boardLine(s), tx, p.y + 222, 34, s?.outcome ? COL.goal : COL.text, 700);
-  if (choosing()) text(g, `Not yours? Type its code ${typedLetters()}`, tx, p.y + 272, 30, COL.dim, 700);
+}
+// Task 61.5: while the board asks, beside it (under it on the tall canvas) the QR code of /call with no code: the phone
+// asks for the code on the game's intro card, then watches and calls that run
+interface ScanPanel { x: number; y: number; w: number; h: number; qr: number }
+const SCAN: ScanPanel = { x: 1490, y: 256, w: 400, h: 520, qr: 340 };
+const TALL_SCAN: ScanPanel = { x: 40, y: 1620, w: 1000, h: 270, qr: 240 };
+const scanPanel = () => (frame === WIDE ? SCAN : TALL_SCAN);
+function drawScan(q: QR) {
+  const p = scanPanel();
+  panel(g, p.x, p.y, p.w, p.h, 0.6);
+  if (frame === WIDE) {
+    text(g, 'SCAN TO', p.x + p.w / 2, p.y + 66, 48, COL.gold, 800, 'center');
+    text(g, 'WATCH A RUN', p.x + p.w / 2, p.y + 124, 48, COL.gold, 800, 'center');
+    drawQr(q, p.x + (p.w - p.qr) / 2, p.y + 156, p.qr);
+    return;
+  }
+  drawQr(q, p.x + 14, p.y + 14, p.qr);
+  text(g, 'SCAN TO WATCH A RUN', p.x + 300, p.y + 120, 48, COL.gold, 800);
+  text(g, shortAddress(callUrl ?? ''), p.x + 300, p.y + 190, 34, COL.text, 600, 'left', FONT.mono);
 }
 const typedLetters = () => typed.padEnd(CODE_LENGTH, '_').split('').join(' ');
 // under the board, in place of its last line: what to type (on one line on the wide canvas, stacked on the tall one),
 // and the letters typed so far
 function drawAsk(lay: Layout) {
   const y = lay.foot ?? frame.h - 44;
-  const say = stale ? ['That code is on no game now.', "Type the code on the game's intro card"]
-    : choosing() ? ['Not your game?', 'Type the code on its intro card'] : ["Type the booth code on the game's intro card"];
+  const say = stale ? ['That code is on no game now.', "Type the code on the game's intro card"] : ["Type the booth code on the game's intro card"];
   const lines = frame === WIDE ? [say.join(' ')] : say;
   lines.forEach((l, i) => text(g, l, cx, y - 36 - (lines.length - 1 - i) * 52, 40, COL.gold, 800, 'center'));
   text(g, typedLetters(), cx, y + 24, 52, COL.text, 700, 'center', FONT.mono);
@@ -345,8 +361,9 @@ if (import.meta.env.VITE_TEST === '1') {
     follow: (src: string) => { gameSrc = src; chase = new LiveView(); },
     // Task 41.4: whether the board asks for a code, and the code it was given (null: none)
     asking: () => asking(), asked: () => asked,
-    // Task 59.5: whether it shows the newest of several live games and offers to type a code
-    choosing: () => choosing(),
+    // Task 61.5: the /call address in the "SCAN TO WATCH A RUN" QR code and its panel's box while the board asks
+    // (null: not drawn)
+    scan: () => (asking() && callQr ? { url: callUrl, box: lineBox(scanPanel()) } : null),
     // Task 43.2: the canvas's size in its units ([1920, 1080] wide, [1080, 1920] tall) and the QR code's drawn square
     boxes: () => {
       const lay = layout(performance.now()), p = lineShown(performance.now()) ? lay.line ?? null : null;

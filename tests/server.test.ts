@@ -1601,42 +1601,35 @@ describe('booth codes (Task 39.2)', () => {
     });
   });
 
-  // Task 59.5: a /board opened cold shows the game live most recently in the last 2 minutes
-  describe('the newest live game (api/where)', () => {
+  // Task 61.5: "A fresh /board on the hosted site, with no game in that browser, showed a stranger's live chase."
+  // api/where on the hosted server names no game, before or while games play
+  describe('api/where names no stranger\'s game on the hosted server', () => {
     let s: Server;
-    beforeAll(async () => { s = await startServer(tempDir('newest'), NOON, SITE.webRoot, { PAIRING: 'game' }); });
+    beforeAll(async () => { s = await startServer(tempDir('nostranger'), NOON, SITE.webRoot, { PAIRING: 'game' }); });
     afterAll(() => s.stop());
 
     let seq = 0;
     const intro = { id: IDS[0], level: 0, levels: 3, phase: 'intro', data: 'data/', goalName: 'the goal', runner: [1000, 1000], trail: [], enemies: [], outcome: null };
-    async function live(src: string, run: unknown = intro) {
-      const body = JSON.stringify({ src, seq: ++seq, run });
+    async function live(src: string) {
+      const body = JSON.stringify({ src, seq: ++seq, run: intro });
       expect((await fetch(s.url + '/api/live', { method: 'POST', headers: { 'content-type': 'application/json' }, body })).status).toBe(204);
       await new Promise(res => setTimeout(res, 70));
     }
     const codeOf = async (src: string): Promise<string | null> => (await (await fetch(s.url + `/api/calls?game=${src}`)).json()).b;
 
-    it('names no game before any plays', async () => {
-      expect(await where(s)).toMatchObject({ code: null, newest: null, games: 0 });
-    });
-
-    it('names the game whose run started last, and counts the games live', async () => {
+    it('names no game before or while games play', async () => {
+      expect(await where(s)).toMatchObject({ code: null });
       await live('first');
-      expect(await where(s)).toMatchObject({ newest: await codeOf('first'), games: 1 });
       await live('second');
-      expect(await where(s)).toMatchObject({ newest: await codeOf('second'), games: 2 });
-      // the first game still sending (ten times a second in play) does not take the board back
-      await live('first');
-      expect(await where(s)).toMatchObject({ newest: await codeOf('second'), games: 2 });
-      // its next run does
-      await live('first', null);
-      await live('first');
-      expect(await where(s)).toMatchObject({ newest: await codeOf('first'), games: 2 });
-    });
-
-    it('names none once every game has been quiet for 2 minutes', async () => {
-      await s.setClock(`${DAY}T12:02:30.000Z`);
-      expect(await where(s)).toMatchObject({ newest: null, games: 0 });
+      const named = await where(s);
+      expect(named.code).toBeNull();
+      expect(named).not.toHaveProperty('newest');
+      expect(named).not.toHaveProperty('games');
+      for (const src of ['first', 'second']) {
+        const code = await codeOf(src);
+        expect(code, 'each game has its code').toMatch(/^[A-HJ-NP-Z]{4}$/);
+        expect(JSON.stringify(named)).not.toContain(code!);
+      }
     });
   });
 

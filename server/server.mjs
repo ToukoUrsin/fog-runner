@@ -202,8 +202,8 @@ function liveLimited(key, max) {
 const PAIRING = ['booth', 'game'].includes(process.env.PAIRING) ? process.env.PAIRING : process.env.FLY_APP_NAME ? 'game' : 'booth';
 const CODE_IDLE_MS = 30 * 60000;
 const MAX_BOOTHS = 200;
-// code -> { code, key: its game window's secret (Task 50.4), src: its game (PAIRING=game), followed, line, runs, runAt:
-// when its current run started (Task 59.5), lastSplit, live, pings, pingedAt } (the last three: the line's pings, Task 39.1)
+// code -> { code, key: its game window's secret (Task 50.4), src: its game (PAIRING=game), followed, line, runs,
+// lastSplit, live, pings, pingedAt } (the last three: the line's pings, Task 39.1)
 const booths = new Map();
 const codeOfGame = new Map();   // live src -> code (PAIRING=game)
 const BOOTH_CODE = PAIRING === 'booth' ? boothCodeFrom(process.env.BOOTH_CODE) ?? freshCode() : null;
@@ -216,7 +216,7 @@ function freshCode() {
 }
 function newBooth(code, key = '') {
   return {
-    code, key, src: '', followed: { src: '', seq: 0, at: -Infinity, place: '' }, line: null, runs: 0, runAt: -Infinity, lastSplit: '',
+    code, key, src: '', followed: { src: '', seq: 0, at: -Infinity, place: '' }, line: null, runs: 0, lastSplit: '',
     live: null, pings: [], pingedAt: new Map(),
   };
 }
@@ -290,7 +290,6 @@ function follow(b, m, now) {
 function lineHears(b, r, was, now) {
   if (was === null || !b.line || (r.level === 0 && !was.startsWith('0 '))) {
     b.line = { n: ++b.runs, levels: r.levels, right: new Map(), level: null };
-    b.runAt = now;
     b.tallied = startRun(tallyNow(), now);
   }
   tallyHears(b.tallied, r, now);
@@ -615,16 +614,12 @@ const PAGES = { '/board': '/board.html', '/call': '/call.html' };
 // where phones reach this server (Task 36.3): /board opened at localhost puts this address in its QR code. Asked each
 // time, as the booth laptop may join the venue's Wi-Fi after the server started. code: a booth server's code (Task
 // 39.2), which /board puts in the QR code before any game plays (null on the hosted server: one code a game).
-// Task 59.5: newest, the code of the game live here in the last LIVE_RECENT_MS whose run started last (not the last to
-// send: every game sends ten times a second, so the board would flip between them), and games, how many codes were
-// live then, so a /board opened cold shows that game's QR code and asks only when unsure
-const LIVE_RECENT_MS = 2 * 60000;
+// Task 61.5: it never names another game on the hosted server (Task 59.5's newest showed a fresh /board a stranger's
+// chase): a board there shows a game only from its own browser or a code typed; a booth server's board follows its
+// one code, whose game is the one playing there now
 function where() {
-  const recent = recentGames(Date.now());
-  return { host: reachableHost(HOST, os.networkInterfaces()), port: server.address().port, code: BOOTH_CODE, newest: recent[0]?.code ?? null, games: recent.length };
+  return { host: reachableHost(HOST, os.networkInterfaces()), port: server.address().port, code: BOOTH_CODE };
 }
-// the booths whose game sent a followed live message in the last LIVE_RECENT_MS, the run started last first
-const recentGames = now => [...booths.values()].filter(b => now - b.followed.at < LIVE_RECENT_MS).sort((a, b) => b.runAt - a.runAt);
 const server = http.createServer((req, res) => {
   try { route(req, res); } catch { if (res.headersSent) res.destroy(); else send(res, 400, { error: 'bad request' }); }
 });
