@@ -293,12 +293,13 @@ test.describe('the route that existed', () => {
   });
 });
 
-// Task 50.2: level 1's first catch is taken back under "SEEN — TRY AGAIN FROM HERE", held 1.2 s; the second ends it.
-// Task 51.1: back to a frame before the catch, the light clear of every sight there by REWIND_GAP
+// Task 50.2: level 1's first catch is taken back under "SEEN — TRY AGAIN FROM HERE", held 1.2 s. Task 61.3: so is the
+// second; the third ends it. Task 51.1: back to a frame before the catch, the light clear of every sight there by
+// REWIND_GAP
 test.describe('the rewind on level 1', () => {
   test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
 
-  test('the first catch rewinds to a clear spot under its note, the second catch ends the level', async ({ page }) => {
+  test('the first two catches rewind to a clear spot under the note, the third ends the level', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(String(e)));
     await page.goto('/');
@@ -328,10 +329,12 @@ test.describe('the rewind on level 1', () => {
       f.tick(30, 30);
       const held = { note: f.rewind().note, t: f.run().t };
       f.tick(10, 30);
-      const after = { note: f.rewind().note, t: f.run().t, state: f.state().state };
+      const after = { note: f.rewind().note, t: f.run().t, state: f.state().state, left: f.rewind().left };
+      while (f.state().state === 'play' && f.rewind().left > 0) { toEnemy(); f.tick(1, 30); }
+      const second = { note: f.rewind().note, state: f.state().state, left: f.rewind().left };
       while (f.state().state === 'play') { toEnemy(); f.tick(1, 30); }
       all();
-      return { rewound, at, held, after, end: f.state() };
+      return { rewound, at, held, after, second, end: f.state() };
     });
     expect(r.rewound, 'level 1 was seen once and rewound').not.toBeNull();
     expect(r.at).toMatchObject({ note: 'SEEN \u2014 TRY AGAIN FROM HERE', state: 'play' });
@@ -341,8 +344,10 @@ test.describe('the rewind on level 1', () => {
     expect(r.after.note, 'the note is gone after 1.2 s').toBe('');
     expect(r.after.state).toBe('play');
     expect(r.after.t, 'play goes on from where the rewind put it').toBeGreaterThan(r.at.t);
+    expect(r.after.left, 'one rewind is left after the first').toBe(1);
+    expect(r.second, 'the second catch is taken back too').toEqual({ note: 'SEEN \u2014 TRY AGAIN FROM HERE', state: 'play', left: 0 });
     expect(r.end.state).toBe('result');
-    expect(r.end.outcome.kind, 'a second catch ends the level').toBe('caught');
+    expect(r.end.outcome.kind, 'a third catch ends the level').toBe('caught');
     expect(errors).toEqual([]);
   });
 });

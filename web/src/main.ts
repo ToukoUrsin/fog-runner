@@ -88,7 +88,7 @@ let shownRoute: { route: Route; label: string } | null = null;
 let playRoute: Route | null = null;
 let bump: Bump | null = null;   // the last time a wall stopped the light (see bump.ts)
 let closeAt = -1;   // the level time the last near miss was counted (engine.ts), -1 if none: "CLOSE!" shows from then
-// Task 50.2: stateT when level 1's rewind took the run back, -1 if it has not, -Infinity if it did before a reload
+// Task 50.2: stateT when one of level 1's rewinds last took the run back (Task 61.3: it has two), -1 if none has
 let rewoundAt = -1;
 let resultView: ResultView | null = null;   // the result panel, laid out once when the level ends
 let asking = false;   // "Still playing?": the level ended with no move input after its first second, or an intro waited WALK_OFF_S
@@ -302,7 +302,8 @@ function resumePlay(level: string, pings: string) {
 }
 // the level's frames played again on a kept input and the line's pings it heard (each before the step it came at, as
 // record.ts replay hears them), with the light's state and record kept as play keeps them, and no sound; a rewind
-// taken before the reload is not noted again. Gives the hearing of the pings still due, for frames played on after it
+// taken before the reload is not noted again (only play's update notes one). Gives the hearing of the pings still due,
+// for frames played on after it
 function playAgain(input: string, pings: string): () => void {
   const due = heardPings(pings) ?? [];
   let i = 0;
@@ -313,7 +314,6 @@ function playAgain(input: string, pings: string): () => void {
     playFrame(run!, dx, dy);
   }
   hear();
-  if (run!.rewound) rewoundAt = -Infinity;
   return hear;
 }
 function startLevel() {
@@ -756,12 +756,12 @@ function update(dt: number) {
       acc -= 1 / FPS;
       const [dx, dy] = botDrive ? botDrive(run) : [(steer('r') ? 1 : 0) - (steer('l') ? 1 : 0), (steer('u') ? 1 : 0) - (steer('d') ? 1 : 0)];
       nudge = null;
-      const assisted = run.assists.length;
+      const assisted = run.assists.length, rewinds = run.rewinds;
       if (playFrame(run, dx, dy)) { closeAt = run.t; sfx.close(); }
       if (run.assists.length > assisted) { assistAt = run.t; sfx.close(); }
       const b = nextBump(bump, run.blocked, run.t, run.x, run.y, dx, dy);
       if (b) { bump = b; sfx.bump(); }
-      if (run.rewound && rewoundAt === -1) noteRewind();
+      if (run.rewinds < rewinds) noteRewind();
     }
     sfx.danger(warningsOn(run.t, moved) ? nearestMargin(run) : Infinity, dt);
     sfx.tick(!run.outcome && shownWarning(run).alert === 2, dt);
@@ -798,8 +798,9 @@ function playFrame(r: Run, dx: number, dy: number): boolean {
   recorder.push(dx, dy);
   return r.nearMisses.length > near;
 }
-// Task 50.2: level 1's first catch (engine.ts rewind) holds the game REWIND_HOLD_S on the run where the rewind put it
-// (Task 51.1: on the gold ghost's route, clear of every sight), under the rewind's note, then play goes on from there
+// Task 50.2: each catch level 1 takes back (engine.ts rewind; Task 61.3: the first two) holds the game REWIND_HOLD_S
+// on the run where the rewind put it (Task 51.1: on the gold ghost's route, clear of every sight), under the rewind's
+// note, then play goes on from there
 const REWIND_HOLD_S = 1.2;
 function noteRewind() {
   rewoundAt = stateT; acc = 0; closeAt = -1; assistAt = -1; bump = null;
@@ -1691,8 +1692,9 @@ if (TEST) {
     goalArrow: () => (state === 'play' && run && shownArrow ? { ...shownArrow, goal: onScreen(run.L.goal[0], run.L.goal[1]) } : null),
     // Task 42.1: the guide shows WAIT on the light now (the route waits there)
     guideWait: () => !!(run && guideNow(run)?.wait),
-    // Task 50.2: the rewind's note as drawn in play ('' when none shows), and the catch the rewind took back
-    rewind: () => ({ note: rewindNote(), rewound: run?.rewound ?? null }),
+    // Task 50.2: the rewind's note as drawn in play ('' when none shows), the latest catch a rewind took back, and the
+    // rewinds left (Task 61.3)
+    rewind: () => ({ note: rewindNote(), rewound: run?.rewound ?? null, left: run?.rewinds ?? 0 }),
     // Task 50.1: level 1's gold ghost as last drawn in play (screen point, WAIT shown) and whether it is within
     // GHOST_GOAL of the goal (the goal marker may show); null on the other levels
     ghost: () => (state === 'play' && run && shownGhost ? { ...shownGhost, nearGoal: ghostNearsGoal(run) } : null),

@@ -63,9 +63,10 @@ export function* moves(input: string): Generator<Move> {
   }
 }
 
-// Task 50.2: the rewinds the session's level i (0 is level 1) gets, in the game and in the server's replay alike: one
-// on level 1, so once a session
-export function rewindsFor(i: number): number { return i === 0 ? 1 : 0; }
+// Task 50.2: the rewinds the session's level i (0 is level 1) gets, in the game and in the server's replay alike: only
+// level 1 has any, two of them since Task 61.3 (level 1 forgives twice)
+export const LEVEL1_REWINDS = 2;
+export function rewindsFor(i: number): number { return i === 0 ? LEVEL1_REWINDS : 0; }
 
 // The level played again on the recorded input, with the rewinds it had and the line's pings it heard (pingsText).
 // Input after the level ended is ignored; once the input runs out the light stands still until the level ends.

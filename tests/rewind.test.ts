@@ -1,7 +1,8 @@
 // Task 50.2: one rewind on level 1: the first catch does not end the run; a second catch ends the level; the replay
-// with the same rewinds scores what the game did. Task 51.1: the rewind goes back to the latest frame before the catch
-// at which the level's route stands at least REWIND_GAP outside every sight for REWIND_S s, the light on the route there
-// (the start without a route), so following the gold ghost from there is a real second chance.
+// with the same rewinds scores what the game did. Task 61.3: level 1 forgives twice (two rewinds, the third catch ends
+// it). Task 51.1: the rewind goes back to the latest frame before the catch at which the level's route stands at least
+// REWIND_GAP outside every sight for REWIND_S s, the light on the route there (the start without a route), so following
+// the gold ghost from there is a real second chance.
 import { describe, it, expect } from 'vitest';
 import { Run, Walk, LevelData, NWC, RC, FPS, NEAR_HOLD, REWIND_GAP, replayRoute } from '../web/src/engine.ts';
 import { Recorder, replay, rewindsFor } from '../web/src/record.ts';
@@ -34,8 +35,8 @@ function walkIntoIt(r: Run) {
 const fromEnemy = (x: number, y: number) => Math.hypot(x - 6000, y - 1000 - SIDE);
 
 describe('the rewind', () => {
-  it('gives level 1 one rewind and the other levels none', () => {
-    expect([0, 1, 2].map(rewindsFor)).toEqual([1, 0, 0]);
+  it('gives level 1 two rewinds and the other levels none', () => {
+    expect([0, 1, 2].map(rewindsFor)).toEqual([2, 0, 0]);
   });
 
   it('a run without one ends at the first catch, as before', () => {
@@ -95,6 +96,21 @@ describe('the rewind', () => {
     while (!r.outcome) r.step(1, 0);
     expect(r.outcome?.kind).toBe('caught');
     expect(r.outcome!.t).toBeCloseTo(r.rewound!.t, 9);
+  });
+
+  it("level 1's two rewinds take back two catches; the third ends the level", () => {
+    const r = new Run(level(), OPEN, rewindsFor(0));
+    const catches: number[] = [];
+    while (!r.outcome) {
+      const left = r.rewinds;
+      r.step(1, 0);
+      if (r.rewinds < left) { catches.push(r.rewound!.t); expect([r.frame, r.x, r.y]).toEqual([0, ...level().start]); }
+    }
+    expect(catches).toHaveLength(2);
+    expect(r.rewinds).toBe(0);
+    expect(r.outcome?.kind).toBe('caught');
+    expect(catches[1]).toBeCloseTo(catches[0], 9);
+    expect(r.outcome!.t).toBeCloseTo(catches[0], 9);
   });
 
   it('pays no close call for the part taken back, nor for playing it again; a pass after the catch counts', () => {
