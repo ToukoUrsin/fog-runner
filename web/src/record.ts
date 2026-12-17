@@ -2,7 +2,7 @@
 // One of 9 directions per engine frame, run-length encoded: "45e120f3i" is 45 frames still, 120 right, 3 up-right.
 // server/server.mjs imports this file as it is (Node type stripping): no TypeScript-only syntax, type imports
 // marked "import type", and imports name the .ts file.
-import { Run } from './engine.ts';
+import { Run, MAPN } from './engine.ts';
 import type { LevelData, Walk } from './engine.ts';
 
 export type Move = [number, number];   // dx, dy in {-1, 0, 1}, as Run.step takes them
@@ -31,6 +31,31 @@ export function isInput(s: unknown): s is string {
   return typeof s === 'string' && s.length <= MAX_INPUT_CHARS && INPUT.test(s);
 }
 
+// Task 61.2: the line's pings a level heard, kept with its input so the replay marks the same enemies at the same
+// step: "120:5300:7200:2;400:..." is a ping heard before step 121 (after 120 steps) at (5300, 7200), from the level's
+// phone number 2. Steps never go down.
+export type HeardPing = [number, number, number, number];   // steps taken, x, y, phone number
+export const MAX_LEVEL_PINGS = 100;
+const PING_PART = /^(\d{1,6}):(\d{1,5}):(\d{1,5}):(\d{1,4})$/;
+export function pingsText(pings: HeardPing[]): string { return pings.map(p => p.join(':')).join(';'); }
+// the pings in a text, or null when it is not one
+export function heardPings(s: unknown): HeardPing[] | null {
+  if (s === '') return [];
+  if (typeof s !== 'string') return null;
+  const parts = s.split(';');
+  if (parts.length > MAX_LEVEL_PINGS) return null;
+  const out: HeardPing[] = [];
+  for (const part of parts) {
+    const m = PING_PART.exec(part);
+    if (!m) return null;
+    const p = m.slice(1).map(Number) as HeardPing;
+    if (p[1] > MAPN || p[2] > MAPN || (out.length && p[0] < out[out.length - 1][0])) return null;
+    out.push(p);
+  }
+  return out;
+}
+export const isPingsText = (s: unknown): s is string => heardPings(s) !== null;
+
 export function* moves(input: string): Generator<Move> {
   for (const [, n, c] of input.matchAll(/(\d+)([a-i])/g)) {
     const m = dirMove(c);
@@ -42,14 +67,23 @@ export function* moves(input: string): Generator<Move> {
 // on level 1, so once a session
 export function rewindsFor(i: number): number { return i === 0 ? 1 : 0; }
 
-// The level played again on the recorded input, with the rewinds it had. Input after the level ended is ignored;
-// once the input runs out the light stands still until the level ends.
-export function replay(L: LevelData, walk: Walk, input: string, rewinds = 0): Run {
+// The level played again on the recorded input, with the rewinds it had and the line's pings it heard (pingsText).
+// Input after the level ended is ignored; once the input runs out the light stands still until the level ends.
+export function replay(L: LevelData, walk: Walk, input: string, rewinds = 0, pings = ''): Run {
   const r = new Run(L, walk, rewinds);
+  const step = pingStepper(r, heardPings(pings) ?? []);
   for (const [dx, dy] of moves(input)) {
     if (r.outcome) break;
-    r.step(dx, dy);
+    step(dx, dy);
   }
-  while (!r.outcome) r.step(0, 0);
+  while (!r.outcome) step(0, 0);
   return r;
+}
+// a step of r that first hears the pings due by then
+export function pingStepper(r: Run, pings: HeardPing[]): (dx: number, dy: number) => void {
+  let i = 0;
+  return (dx, dy) => {
+    for (; i < pings.length && pings[i][0] <= r.steps; i++) r.ping(pings[i][1], pings[i][2], pings[i][3]);
+    r.step(dx, dy);
+  };
 }

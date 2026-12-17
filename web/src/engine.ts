@@ -558,6 +558,22 @@ export type NearMiss = { k: number; name: string; t: number; frame: number; gap:
 export const REWIND_S = 3;
 export const REWIND_GAP = 400;
 const REWIND_FRAMES = REWIND_S * FPS;
+// Task 61.2: the line's assists. A phone's ping on an enemy player (his dot or sight dome holds the spot) marks him for
+// LINE_MARK_S s of play. A light that then slips past his sight edge, within ASSIST_NEAR outside it, having gained
+// NEAR_GAIN along the route since the mark (so drifting beside him pays nothing), and stays unseen NEAR_HOLD frames
+// after (or to an unseen end), scores a LINE ASSIST: ASSIST_POINTS, once per mark, at most ASSIST_MAX a level, so a level
+// not made still scores under REACHED_POINTS. Marks count Run.steps (every step taken, a rewind's too), so the replay of
+// the recorded pings (record.ts) marks the same enemy at the same step. A ping never moves an enemy or changes his sight.
+export const LINE_MARK_S = 5;
+export const ASSIST_NEAR = 300;
+export const ASSIST_POINTS = 50;
+export const ASSIST_MAX = 5;
+const MARK_STEPS = LINE_MARK_S * FPS;
+// k: the enemy's index in Run.enemies; until: the Run.steps it lasts to; phones: the numbers of the phones that pinged
+// it (the server's, one per phone on that level); along: the route gained when it was made; used: it gave its assist
+export type LineMark = { k: number; name: string; until: number; phones: number[]; along: number; used: boolean };
+// phones: how many phones pinged the enemy for this assist
+export type Assist = { k: number; name: string; t: number; frame: number; phones: number };
 
 export class Run {
   t = 0;               // seconds since the level started
@@ -577,6 +593,10 @@ export class Run {
   nearMisses: NearMiss[] = [];   // counted: passed close and stayed unseen NEAR_HOLD frames (or to an unseen end)
   nearPending: NearMiss[] = [];  // passed close, not yet held long enough
   rewinds: number;     // rewinds left (Task 50.2)
+  steps = 0;           // step calls so far, rewinds or not: the line's marks count these (Task 61.2)
+  marks: LineMark[] = [];
+  assists: Assist[] = [];        // counted as near misses are
+  assistPending: Assist[] = [];
   rewound: Catch | null = null;  // the catch the rewind took back
   quietUntil = 0;      // no near miss is noted up to this frame: the span a rewind took back
   route: Route | null; // where a rewind puts the light (the level's own route unless given)
@@ -606,6 +626,7 @@ export class Run {
   // one fixed step of 1/FPS s; dx, dy in {-1,0,1} (arrow keys)
   step(dx: number, dy: number) {
     if (this.outcome) return;
+    this.steps++;
     if (dx !== this.arrows[0] || dy !== this.arrows[1]) { this.arrows = [dx, dy]; this.across = [0, 0]; }
     const [nx, ny, across] = slide(this.walk, this.x, this.y, dx, dy, this.across, this.field);
     this.across = across;
@@ -620,9 +641,11 @@ export class Run {
     if (by && this.rewinds > 0) { this.rewind({ kind: 'caught', t: this.t, by, x: this.x, y: this.y }); return; }
     if (by) { this.outcome = { kind: 'caught', t: this.t, by, x: this.x, y: this.y }; return; }
     this.noteNearMisses();
+    this.noteAssists();
     if (this.goalDist() < GOALR) this.outcome = { kind: 'reached', t: this.t };
     else if (this.t >= this.L.dur) this.outcome = { kind: 'time', t: this.t };
     this.countNearMisses(this.outcome !== null);
+    this.countAssists(this.outcome !== null);
   }
   // back to rewindFrame, the light on the route there (or the start)
   rewind(caught: Catch) {
@@ -635,6 +658,7 @@ export class Run {
     if (later > 0) this.path.length = later;
     this.gainedTo = [0, 0];
     this.nearMisses = this.nearMisses.filter(n => n.frame + NEAR_HOLD <= f); this.nearPending = [];
+    this.assists = this.assists.filter(a => a.frame + NEAR_HOLD <= f); this.assistPending = [];
   }
   // the latest frame before now and REWIND_S s before the route arrives at which the route stays clear (clearFrom), else 0
   rewindFrame(): number {
@@ -671,6 +695,48 @@ export class Run {
     this.nearPending = this.nearPending.filter(n => !due.includes(n));
     for (const n of due) if (this.nearMisses.length < NEAR_MAX) this.nearMisses.push(n);
   }
+  // the enemy a ping at (x, y) is on now: the nearest living enemy player whose dot or sight dome holds it, else -1
+  enemyAt(x: number, y: number): number {
+    let best = -1, bestD = RC;
+    this.enemies.forEach((e, k) => {
+      if (!e.tr.isAlive(this.t)) return;
+      const [ex, ey] = e.tr.at(this.t);
+      const d = Math.hypot(ex - x, ey - y);
+      if (d <= bestD) { best = k; bestD = d; }
+    });
+    return best;
+  }
+  // a phone's ping (by: its number on this level) marks the enemy it is on, or renews his mark; his name, or null
+  ping(x: number, y: number, by: number): string | null {
+    const k = this.outcome ? -1 : this.enemyAt(x, y);
+    if (k < 0) return null;
+    const m = this.marks.find(n => n.k === k && !n.used && n.until > this.steps);
+    if (m) { m.until = this.steps + MARK_STEPS; if (!m.phones.includes(by)) m.phones.push(by); }
+    else this.marks.push({ k, name: this.enemies[k].name, until: this.steps + MARK_STEPS, phones: [by], along: this.gained(), used: false });
+    return this.enemies[k].name;
+  }
+  // the names of the enemies marked now
+  markedNow(): string[] {
+    return [...new Set(this.marks.filter(m => m.until > this.steps).map(m => m.name))];
+  }
+  // the first pass of a marked enemy within ASSIST_NEAR outside his sight edge, made while progressing (this frame is unseen)
+  noteAssists() {
+    if (this.frame <= this.quietUntil) return;
+    for (const m of this.marks) {
+      const e = this.enemies[m.k];
+      if (m.used || m.until <= this.steps || !e.tr.isAlive(this.t)) continue;
+      const [ex, ey] = e.tr.at(this.t);
+      if (!(Math.hypot(this.x - ex, this.y - ey) < RC + ASSIST_NEAR) || this.gained() < m.along + NEAR_GAIN) continue;
+      m.used = true;
+      this.assistPending.push({ k: m.k, name: m.name, t: this.t, frame: this.frame, phones: m.phones.length });
+    }
+  }
+  // an assist counts as a near miss does: once the light stayed unseen NEAR_HOLD frames since, or ended unseen
+  countAssists(endedUnseen: boolean) {
+    const due = this.assistPending.filter(a => endedUnseen || this.frame - a.frame >= NEAR_HOLD);
+    this.assistPending = this.assistPending.filter(a => !due.includes(a));
+    for (const a of due) if (this.assists.length < ASSIST_MAX) this.assists.push(a);
+  }
   // the units of the level's route the light has gained: its path walked in order, then where it is now (gainAt);
   // standing still or wandering off the way on adds nothing
   gained(): number {
@@ -687,12 +753,13 @@ export class Run {
   }
   // a light that never left its start scores nothing; caught or out of time pays for the most of the route it gained,
   // the same either way, so hiding until the time runs out never beats trying (Task 41.2); each counted near miss adds
-  // NEAR_POINTS on top (a caught run keeps those counted before it was seen). Task 56.4: short of the goal, at most
-  // PROGRESS_POINTS + NEAR_MAX * NEAR_POINTS, under REACHED_POINTS, so a level made always outscores one not made.
+  // NEAR_POINTS on top (a caught run keeps those counted before it was seen), and each line assist ASSIST_POINTS (Task
+  // 61.2). Task 56.4: short of the goal, at most PROGRESS_POINTS + NEAR_MAX * NEAR_POINTS + ASSIST_MAX * ASSIST_POINTS,
+  // under REACHED_POINTS, so a level made always outscores one not made.
   score(): number {
     const o = this.outcome;
     if (!o || !this.moved) return 0;
-    return this.outcomePoints(o) + NEAR_POINTS * this.nearMisses.length;
+    return this.outcomePoints(o) + NEAR_POINTS * this.nearMisses.length + ASSIST_POINTS * this.assists.length;
   }
   outcomePoints(o: Outcome): number {
     if (o.kind === 'reached') return REACHED_POINTS + Math.round((this.L.dur - o.t) * 20);
@@ -702,6 +769,7 @@ export class Run {
   fork(): Run {
     const r: Run = Object.assign(Object.create(Run.prototype), this);
     r.path = [...this.path]; r.nearMisses = [...this.nearMisses]; r.nearPending = [...this.nearPending];
+    r.marks = this.marks.map(m => ({ ...m, phones: [...m.phones] })); r.assists = [...this.assists]; r.assistPending = [...this.assistPending];
     return r;
   }
 }
