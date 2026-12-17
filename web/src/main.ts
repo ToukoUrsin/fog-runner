@@ -19,7 +19,7 @@ import { keepRun, dropRun, keptRun, replayed, comesBack, KeptRun, Moment, MOMENT
 import { lessonIn, countWords, reallyLine, clockAt, whoLine, taskLine, madeItLine, waitLine, callsPhrase } from './lesson';
 import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
 import { routeText, unrouteText, needsTextLayer } from './textlayer';
-import { introCam, frameAll, introPoints, followCam, blendCam, FOLLOW_SPAN, edgeArrow, arrowRunBox, ARROW_BOX, clearOfHud, markGap, clearOfSight, Circle, vignetteStrength, warningsOn, introLayout, ontoMap, IntroLayout, TOP_LAYOUT, BAND_FADE, cardAlpha, sightMark, SightMark, layMarks, markLabelAt, markBox, sightTarget, widenFor } from './guide';
+import { introCam, frameAll, introPoints, followCam, FOLLOW_SPAN, edgeArrow, arrowRunBox, ARROW_BOX, clearOfHud, markGap, clearOfSight, Circle, vignetteStrength, warningsOn, introLayout, ontoMap, IntroLayout, TOP_LAYOUT, BAND_FADE, cardAlpha, sightMark, SightMark, layMarks, markLabelAt, markBox, boothFrame, easeCam, STILL } from './guide';
 import { INTRO_S, INTRO_DEAF_S, WALK_OFF_S, INITIALS_DEAF_S, RESULT_DEAF_S, RESULT_WAIT_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
 import { LIVE_CHANNEL, LIVE_URL, LiveRun, LiveSender, Post, ServerRelay, allOf, liveRun } from './live';
 import { asSplit, calledLine, splitFor } from './line';
@@ -76,6 +76,7 @@ let run: Run | null = null;
 let recorder = new Recorder();
 let attractRun: Run | null = null;
 let cam: Cam = { cx: 7500, cy: 7500, span: 15600 };
+let camVel = STILL;   // the play camera's rates (guide.ts easeCam), still when play starts
 let acc = 0;
 let initials = ['A', 'A', 'A']; let initPos = 0; let initChanged = false;
 // the unseen route the level search found, drawn green on the result screen (see routeToShow)
@@ -757,8 +758,8 @@ function update(dt: number) {
   // idle reset: a fan who walks away never blocks the next one
   if (state === 'board' && stateT > IDLE_S) go('attract');
   // camera (guide.ts): the intro frames the runner and the goal, then eases into the follow camera play keeps
-  if (state === 'intro') cam = introCam([run!.x, run!.y], run!.L.goal, introClock(), viewSpan(FOLLOW_SPAN), introFrame);
-  if (state === 'play') cam = blendCam(cam, playCam(run!, viewSpan(FOLLOW_SPAN)), 1 - Math.pow(0.02, dt));
+  if (state === 'intro') { cam = introCam([run!.x, run!.y], run!.L.goal, introClock(), viewSpan(FOLLOW_SPAN), introFrame); camVel = STILL; }
+  if (state === 'play') ({ cam, vel: camVel } = easeCam({ cam, vel: camVel }, playCam(run!), dt));
   if (state === 'play' && slab) easeSlabCam(run!, dt);
 }
 // one engine frame of play on the move given, with the light's state and its record kept; whether it made a near miss
@@ -1239,12 +1240,13 @@ function miniWay(r: Run): [number, number][] {
 // Task 28.4: on a short screen (a phone held sideways) the grown top HUD covered enemies coming from the top edge. The
 // play camera's centre moves down there by the top HUD's height, so the runner is drawn that much below the middle of
 // the screen; an enemy dot the HUD still covers gets an edge mark (sightsShown). The booth screen (hudK 1) is unchanged.
-// Task 34: it widens (guide.ts widenFor) to keep the soonest closing sight in frame with the runner.
-function playCam(r: Run, span: number): Cam {
+// Task 61.1: it frames the runner, the goal's direction and every live enemy sight near the runner (guide.ts
+// boothFrame), zooming between a third and two thirds of the map's width; update eases it there (easeCam).
+function playCam(r: Run): Cam {
   const drop = hudK > 1 ? topHudBottom() : 0;
-  const near = closingSights(r.L, r.t, r.x, r.y)[0];
-  const wide = widenFor([r.x, r.y], near ? sightTarget([r.x, r.y], near.at, near.r) : null, span);
-  return followCam(r.x, r.y + drop * wide / H, wide, !slab);
+  const f = boothFrame([r.x, r.y], r.L.goal, sightCircles(r, r.t));
+  const span = viewSpan(f.span);
+  return followCam(f.cx, f.cy + drop * span / H, span, !slab);
 }
 // Task 34: no catch from off the screen. Every sight closing in on the runner (engine.ts closingSights) as last drawn:
 // whether its dome shows on the screen, and its red chevron on the screen's edge while its dot is off the screen.

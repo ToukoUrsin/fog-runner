@@ -4,12 +4,12 @@
 // may run into a wall). At level start the red vignette is light, so the first
 // frame reads: you, the goal's direction, the walls. Pure: main.ts and render.ts draw what these return.
 import { W, H, Cam, Box, MARK_LABEL } from './render';
-import { MAPN, GOALR, RC, MARK_AHEAD } from './engine';
+import { MAPN, GOALR, MARK_AHEAD } from './engine';
 import { overlaps } from './labels';
 
 type Pt = [number, number];
 // the play camera: map units across the screen height. Task 46.1: close enough to read from 3 m, a third of the map's
-// width across the 16:9 screen (the minimap shows the rest)
+// width across the 16:9 screen (the minimap shows the rest); Task 61.1: the closest the booth camera comes
 export const FOLLOW_SPAN = MAPN / 3 * H / W;
 export const INTRO_MIN_SPAN = 7600;        // the intro frames no closer than this (the play span before Task 46)
 // screen area the intro frames the runner and the goal's ring in: below its text band (to y 460) and above its prompt
@@ -174,23 +174,53 @@ function addMark(laid: SightMark[], m: SightMark, k: number, width: (s: string) 
   const merged = { ...(o.size >= m.size ? o : m), names, name: closingWord(names.length) };
   return addMark(laid.filter((_, i) => i !== hit), merged, k, width);
 }
-// The play camera widens, up to WIDEN_MAX times its span, to keep the nearest closing sight in frame with the runner:
-// the part of its dome SIGHT_DEPTH map units deep on the runner's side, within WIDEN_IN of the screen's half-size
-// from the runner. sightTarget: that point for a sight of radius r at `at` (null when the runner is inside it already).
-export const WIDEN_MAX = 1.3;
-const SIGHT_DEPTH = 500;
-const WIDEN_IN = 0.85;
-export function sightTarget(runner: Pt, at: Pt, r = RC): Pt | null {
-  const d = Math.hypot(runner[0] - at[0], runner[1] - at[1]);
-  if (d <= r) return null;
-  const k = (d - r + SIGHT_DEPTH) / d;
-  return [runner[0] + (at[0] - runner[0]) * k, runner[1] + (at[1] - runner[1]) * k];
+// Task 61.1: the booth camera, read from 3 m ("the line watches a glowing dot in fog"). It frames the runner, a point
+// GOAL_LEAD toward the goal (its direction) and the centre of every live enemy sight whose edge is within FRAME_REACH
+// of the runner (its dot, and with it the dome's side facing the runner), each FRAME_PAD map units inside the screen,
+// at a span from SPAN_MIN (a third of the map's width across the 16:9 screen) to SPAN_MAX (two thirds). When they do
+// not fit at SPAN_MAX the runner stays within RUNNER_KEEP of the screen's half-size from its centre.
+export const FRAME_REACH = 2500;
+export const SPAN_MIN = FOLLOW_SPAN, SPAN_MAX = 2 * FOLLOW_SPAN;
+export const GOAL_LEAD = 1500;
+export const FRAME_PAD = 300;
+export const RUNNER_KEEP = 0.7;
+export type SightCircle = [number, number, number];   // x, y, radius (slabgeo.ts sightCircles)
+export function framedSights(runner: Pt, sights: SightCircle[]): SightCircle[] {
+  return sights.filter(([x, y, r]) => Math.hypot(x - runner[0], y - runner[1]) - r <= FRAME_REACH);
 }
-// the span, from `span` up to WIDEN_MAX times it, at which `p` shows with the runner at the camera's centre
-export function widenFor(runner: Pt, p: Pt | null, span: number): number {
-  if (!p) return span;
-  const need = Math.max(2 * Math.abs(p[1] - runner[1]), 2 * Math.abs(p[0] - runner[0]) * H / W) / WIDEN_IN;
-  return Math.min(span * WIDEN_MAX, Math.max(span, need));
+export function boothFrame(runner: Pt, goal: Pt, sights: SightCircle[]): Cam {
+  const pts: Pt[] = [runner, towardGoal(runner, goal), ...framedSights(runner, sights).map(([x, y]): Pt => [x, y])];
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const lx = Math.min(...xs) - FRAME_PAD, hx = Math.max(...xs) + FRAME_PAD;
+  const ly = Math.min(...ys) - FRAME_PAD, hy = Math.max(...ys) + FRAME_PAD;
+  const span = Math.min(SPAN_MAX, Math.max(SPAN_MIN, hy - ly, (hx - lx) * H / W));
+  const keepY = span / 2 * RUNNER_KEEP, keepX = keepY * W / H;
+  return {
+    cx: Math.max(runner[0] - keepX, Math.min(runner[0] + keepX, (lx + hx) / 2)),
+    cy: Math.max(runner[1] - keepY, Math.min(runner[1] + keepY, (ly + hy) / 2)),
+    span,
+  };
+}
+// the point GOAL_LEAD from the runner toward the goal, or the goal when it is nearer
+export function towardGoal(runner: Pt, goal: Pt): Pt {
+  const d = Math.hypot(goal[0] - runner[0], goal[1] - runner[1]);
+  const k = d > GOAL_LEAD ? GOAL_LEAD / d : 1;
+  return [runner[0] + (goal[0] - runner[0]) * k, runner[1] + (goal[1] - runner[1]) * k];
+}
+// The play camera eases in and out toward the frame: a critically damped spring (CAM_SPRING per second) on its centre
+// and on the log of its span (so the zoom reads steady), stepped exactly for any dt, so it settles without ringing and
+// never jumps. vel: the rates of cx, cy and ln span, per second.
+export const CAM_SPRING = 5;
+export interface CamMotion { cam: Cam; vel: [number, number, number] }
+export const STILL: [number, number, number] = [0, 0, 0];
+export function easeCam({ cam, vel }: CamMotion, to: Cam, dt: number): CamMotion {
+  const [cx, vx] = spring(cam.cx, vel[0], to.cx, dt), [cy, vy] = spring(cam.cy, vel[1], to.cy, dt);
+  const [ls, vs] = spring(Math.log(cam.span), vel[2], Math.log(to.span), dt);
+  return { cam: { cx, cy, span: Math.exp(ls) }, vel: [vx, vy, vs] };
+}
+function spring(x: number, v: number, to: number, dt: number): [number, number] {
+  const d = x - to, c = v + CAM_SPRING * d, e = Math.exp(-CAM_SPRING * dt);
+  return [to + (d + c * dt) * e, (v - CAM_SPRING * c * dt) * e];
 }
 
 // k = 0: a, k = 1: b; the span blends geometrically, so the zoom reads steady

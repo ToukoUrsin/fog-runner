@@ -1,9 +1,9 @@
 // Task 34: no catch from off the screen. engine.ts closingSights() lists every sight that can reach the light within
-// MARK_AHEAD s; guide.ts puts a chevron on the screen's edge for one whose dot is off the screen and widens the play
-// camera to keep the nearest one in frame. Made-up levels, no GRID data.
+// MARK_AHEAD s; guide.ts puts a chevron on the screen's edge for one whose dot is off the screen, and (Task 61.1) the
+// booth camera frames every sight near the runner. Made-up levels, no GRID data.
 import { describe, it, expect } from 'vitest';
 import { closingSights, Run, Walk, RC, RT, SPEED, FPS, NWC, MARK_AHEAD, LevelData, PlayerData, TowerData } from '../web/src/engine';
-import { sightMark, sightTarget, widenFor, followCam, layMarks, markBox, closingWord, clearOfHud, markGap, SightMark, ARROW_BOX, MARK_MIN, MARK_MAX, WIDEN_MAX, FOLLOW_SPAN } from '../web/src/guide';
+import { sightMark, boothFrame, easeCam, towardGoal, layMarks, markBox, closingWord, clearOfHud, markGap, SightMark, SightCircle, ARROW_BOX, MARK_MIN, MARK_MAX, SPAN_MIN, SPAN_MAX, FRAME_REACH, FRAME_PAD, GOAL_LEAD, RUNNER_KEEP, STILL } from '../web/src/guide';
 import { overlaps } from '../web/src/labels';
 import { toScreen, W, H } from '../web/src/render';
 import { random } from '../scripts/bots';
@@ -161,24 +161,67 @@ describe('the edge chevrons laid out', () => {
   });
 });
 
-describe('the widening play camera', () => {
-  const runner: [number, number] = [7000, 7000];
+// Task 61.1: "Enemies are mostly off-screen and shown only as edge arrows". The booth camera frames the runner, the
+// goal's direction and every live enemy sight within FRAME_REACH, between a third and two thirds of the map's width.
+describe('the booth play camera', () => {
+  const runner: [number, number] = [7000, 7000], goal: [number, number] = [7000, 7000 + 5000];
+  const onScreen = (c: { cx: number; cy: number; span: number }, p: [number, number], pad = 0) => {
+    const [x, y] = toScreen(c, ...p), k = H / c.span * pad;
+    return x >= k && x <= W - k && y >= k && y <= H - k;
+  };
 
-  it('aims SIGHT_DEPTH into the dome on the runner\'s side, and at nothing once the runner is inside', () => {
-    const p = sightTarget(runner, [7000 + RC + 1000, 7000])!;
-    expect(p[0]).toBeCloseTo(7000 + 1500, 6); expect(p[1]).toBeCloseTo(7000, 6);
-    expect(sightTarget(runner, [7000 + RC - 10, 7000])).toBeNull();
-    expect(sightTarget(runner, [7000, 7000 + RT + 200], RT)![1]).toBeCloseTo(7700, 6);
+  it('stays at a third of the map with nothing near, the goal\'s direction in frame', () => {
+    const c = boothFrame(runner, goal, []);
+    expect(c.span).toBeCloseTo(SPAN_MIN, 6);
+    expect(onScreen(c, runner)).toBe(true);
+    expect(onScreen(c, towardGoal(runner, goal))).toBe(true);
+    expect(towardGoal(runner, goal)).toEqual([7000, 7000 + GOAL_LEAD]);
+    expect(towardGoal(runner, [7000, 7200])).toEqual([7000, 7200]);
   });
 
-  it('keeps the span when the point shows, widens to show it, and never past WIDEN_MAX', () => {
-    expect(widenFor(runner, null, FOLLOW_SPAN)).toBe(FOLLOW_SPAN);
-    expect(widenFor(runner, [7100, 7100], FOLLOW_SPAN)).toBe(FOLLOW_SPAN);
-    const p: [number, number] = [7000, 7000 + FOLLOW_SPAN * 0.55];
-    const span = widenFor(runner, p, FOLLOW_SPAN);
-    expect(span).toBeGreaterThan(FOLLOW_SPAN);
-    const [, sy] = toScreen(followCam(runner[0], runner[1], span), ...p);
-    expect(sy).toBeGreaterThanOrEqual(0); expect(sy).toBeLessThanOrEqual(H);
-    expect(widenFor(runner, [7000, 7000 + 10 * FOLLOW_SPAN], FOLLOW_SPAN)).toBeCloseTo(FOLLOW_SPAN * WIDEN_MAX, 6);
+  it('zooms out to show every sight within FRAME_REACH, dot and padding inside the screen', () => {
+    const sights: SightCircle[] = [[7000 + RC + 2000, 7000, RC], [7000, 7000 - RC - 1500, RC], [7000 - RT - 800, 7400, RT]];
+    const c = boothFrame(runner, goal, sights);
+    expect(c.span).toBeGreaterThan(SPAN_MIN);
+    expect(c.span).toBeLessThanOrEqual(SPAN_MAX);
+    for (const [x, y] of sights) expect(onScreen(c, [x, y], FRAME_PAD - 1), `${x},${y}`).toBe(true);
+    expect(onScreen(c, runner)).toBe(true);
+  });
+
+  it('leaves out sights farther than FRAME_REACH', () => {
+    const far: SightCircle = [7000 + RC + FRAME_REACH + 100, 7000, RC];
+    expect(boothFrame(runner, goal, [far])).toEqual(boothFrame(runner, goal, []));
+  });
+
+  it('never passes two thirds of the map, and keeps the runner well inside the screen then', () => {
+    const rand = random(61);
+    for (let n = 0; n < 300; n++) {
+      const r: [number, number] = [1000 + rand() * 13000, 1000 + rand() * 13000];
+      const sights: SightCircle[] = Array.from({ length: Math.floor(rand() * 7) }, () => {
+        const a = rand() * 2 * Math.PI, d = RC + rand() * (FRAME_REACH + 500);
+        return [r[0] + d * Math.cos(a), r[1] + d * Math.sin(a), RC];
+      });
+      const c = boothFrame(r, [rand() * 15000, rand() * 15000], sights);
+      expect(c.span).toBeGreaterThanOrEqual(SPAN_MIN - 1e-6); expect(c.span).toBeLessThanOrEqual(SPAN_MAX + 1e-6);
+      const [x, y] = toScreen(c, ...r);
+      expect(Math.abs(y - H / 2)).toBeLessThanOrEqual(H / 2 * RUNNER_KEEP + 1e-6);
+      expect(Math.abs(x - W / 2)).toBeLessThanOrEqual(W / 2 * RUNNER_KEEP + 1e-6);
+    }
+  });
+
+  it('eases to the frame without jumping or overshooting, at any frame rate', () => {
+    const from = { cx: 7000, cy: 7000, span: SPAN_MIN }, to = { cx: 9000, cy: 6000, span: SPAN_MAX };
+    for (const fps of [30, 60, 144]) {
+      let m = { cam: from, vel: STILL }, last = from;
+      for (let i = 0; i < fps * 3; i++) {
+        m = easeCam(m, to, 1 / fps);
+        // a critically damped spring peaks at CAM_SPRING / e of the distance a second: under twice the distance
+        expect(Math.abs(m.cam.cx - last.cx), `${fps} fps`).toBeLessThan(2 * 2000 / fps);
+        expect(m.cam.cx).toBeLessThanOrEqual(to.cx + 1e-6); expect(m.cam.cy).toBeGreaterThanOrEqual(to.cy - 1e-6);
+        expect(m.cam.span).toBeLessThanOrEqual(to.span + 1e-6);
+        last = m.cam;
+      }
+      expect(m.cam.cx).toBeCloseTo(to.cx, 0); expect(m.cam.span).toBeCloseTo(to.span, 0);
+    }
   });
 });
