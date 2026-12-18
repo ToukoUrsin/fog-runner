@@ -381,14 +381,14 @@ function postCall(req, res) {
 // readable), and PINGS_IP_MAX_PER_S per IP (phone ids are the phones' own word). In memory only; the pings go when the
 // level stops playing, the count of the level's pings stays with its calls for the result screen.
 let lastPingId = 0;
-const NO_PINGS = { run: null, level: null, id: null, pinged: 0, live: null, pings: [] };
+const NO_PING_VIEW = { run: null, level: null, id: null, pinged: 0, live: null, pings: [] };
 const playing = (b, now) => !!b.live && b.live.phase === 'play' && now - b.followed.at < FOLLOW_STALE_MS;
 const freshPings = (b, now) => (b.pings = b.pings.filter(p => now - p.at < PING_MS));
 // what a phone, /board or the game sees: the level playing, the pings of the booth's current level (also after it
 // played, for the result screen), the pings with their age and, for a phone, the live state it draws the map from
 function pingView(b, now, withLive) {
   const L = playing(b, now) ? b.line?.level : null;
-  if (!L) return { ...NO_PINGS, pinged: b.line?.level?.pinged ?? 0 };
+  if (!L) return { ...NO_PING_VIEW, pinged: b.line?.level?.pinged ?? 0 };
   const pings = freshPings(b, now).map(p => ({ id: p.id, x: p.x, y: p.y, by: p.by, age: now - p.at }));
   return { run: b.line.n, level: L.n, id: L.id, pinged: L.pinged, live: withLive ? b.live : null, pings };
 }
@@ -433,7 +433,7 @@ function getPings(q, res) {
   const now = Date.now();
   if (q.has('game')) {
     const src = q.get('game'), b = boothNamed(BOOTH_CODE ?? codeOfGame.get(src));
-    return send(res, 200, b && src && src === b.followed.src ? pingView(b, now, false) : NO_PINGS);
+    return send(res, 200, b && src && src === b.followed.src ? pingView(b, now, false) : NO_PING_VIEW);
   }
   const b = boothNamed(q.get('b'));
   if (!b) return send(res, 404, { error: 'code' });

@@ -298,7 +298,7 @@ function resumeResult() {
 function resumePlay(level: string, pings: string) {
   playAgain(level, pings);
   go('play');
-  cam = playCam(run!, viewSpan(FOLLOW_SPAN));
+  cam = playCam(run!); camVel = STILL;
 }
 // the level's frames played again on a kept input and the line's pings it heard (each before the step it came at, as
 // record.ts replay hears them), with the light's state and record kept as play keeps them, and no sound; a rewind
