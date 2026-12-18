@@ -19,7 +19,7 @@ import { keepRun, dropRun, keptRun, replayed, comesBack, KeptRun, Moment, MOMENT
 import { lessonIn, countWords, reallyLine, clockAt, whoLine, taskLine, madeItLine, waitLine, callsPhrase } from './lesson';
 import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
 import { routeText, unrouteText, needsTextLayer } from './textlayer';
-import { introCam, frameAll, introPoints, followCam, flatCam, FOLLOW_SPAN, edgeArrow, arrowRunBox, ARROW_BOX, ARROW_CLEAR, clearOfHud, markGap, clearOfSight, Circle, vignetteStrength, warningsOn, introLayout, ontoMap, IntroLayout, TOP_LAYOUT, BAND_FADE, cardAlpha, sightMark, SightMark, layMarks, markLabelAt, markBox, boothFrame, easeCam, STILL } from './guide';
+import { introCam, frameAll, introPoints, followCam, flatCam, FOLLOW_SPAN, edgeArrow, arrowTarget, arrowRunBox, ARROW_BOX, ARROW_CLEAR, clearOfHud, markGap, clearOfSight, Circle, vignetteStrength, warningsOn, introLayout, ontoMap, IntroLayout, TOP_LAYOUT, BAND_FADE, cardAlpha, sightMark, SightMark, layMarks, markLabelAt, markBox, boothFrame, easeCam, STILL } from './guide';
 import { INTRO_S, INTRO_DEAF_S, WALK_OFF_S, INITIALS_DEAF_S, RESULT_DEAF_S, RESULT_WAIT_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
 import { LIVE_CHANNEL, LIVE_URL, LiveRun, LiveSender, Post, ServerRelay, allOf, liveRun } from './live';
 import { asSplit, calledLine, splitFor } from './line';
@@ -1227,13 +1227,13 @@ function drawPlay() {
   const r = run!; const L = r.L;
   const t = r.t + Math.min(acc, 1 / FPS);
   const hud = playHud();
+  seeSights(r);   // aims the slab first: the arrow and the ghost are placed through this frame's camera (Task 65.3)
   const arrow = goalArrow(r, t);
   shownArrow = arrow;
   const warning = shownWarning(r);
   const ghost = ghostNow(r);
   shownGhost = ghost;
   const word = ghost && ghostWord(ghost);
-  seeSights(r);
   const avoid = [...hud, ...shownMarks.map(m => m.box), ...(word ? [ghostWordBox(g, ...ghost!.at, word)] : [])];
   if (slab) {
     drawSlab(slabCam(), slabTilt, 0, r, t, true, [r.x, r.y], t);
@@ -1400,7 +1400,7 @@ const arrowColor = () => (trailShown() ? COL.text : COL.gold);
 function goalArrow(r: Run, t: number): EdgeArrow | null {
   if (guideNow(r)?.wait) return null;
   if (trailShown() && !ghostNearsGoal(r)) return null;
-  const goal = onScreen(r.L.goal[0], r.L.goal[1]);
+  const goal = arrowTarget(onScreen, camAt(), r.L.goal, cam.span);
   // Task 61.6: on a short screen the goal line is in the level panel, so the arrow keeps clear of every HUD part
   const box = compactHud() ? clearOfHud(ARROW_BOX, playHud(), ARROW_CLEAR) : arrowRunBox(bannerBox()[1]);
   const a = edgeArrow(goal, box);
@@ -1433,6 +1433,8 @@ function goalWay(r: Run): [number, number] | null {
   return [to[0] - from[0], to[1] - from[1]];
 }
 function onScreen(x: number, y: number) { return slab ? onSlab(x, y, 0) : toScreen(cam, x, y); }
+// the map point at the screen's centre: the slab looks a little ahead of the play camera (slabAim)
+const camAt = (): [number, number] => (slab && state === 'play' ? slabAim() : [cam.cx, cam.cy]);
 // the runner's light on the screen (the slab draws it RUNNER_Z high)
 const runnerLight = (r: Run) => (slab ? onSlab(r.x, r.y, RUNNER_Z) : toScreen(cam, r.x, r.y));
 function runnerLightBox(r: Run): Box {
@@ -1739,9 +1741,12 @@ if (TEST) {
     },
     // the screen direction on along the route from the runner (the gold arrow pointed this way before Task 59.2)
     goalWay: () => (run ? goalWay(run) : null),
-    // Task 59.2: the goal arrow as last drawn in play (its point and angle, null when not drawn) and the goal's point
-    // on the screen, both in canvas units
-    goalArrow: () => (state === 'play' && run && shownArrow ? { ...shownArrow, goal: onScreen(run.L.goal[0], run.L.goal[1]) } : null),
+    // Task 59.2: the goal arrow as last drawn in play (its point and angle, null when not drawn) and the point it aims
+    // at on the screen, both in canvas units (Task 65.3: the goal as drawn, or far along its way when behind the
+    // slab's camera); at: the map point at the screen's centre, and mapGoal: the goal on the map
+    goalArrow: () => (state === 'play' && run && shownArrow
+      ? { ...shownArrow, goal: arrowTarget(onScreen, camAt(), run.L.goal, cam.span), at: camAt(), mapGoal: run.L.goal }
+      : null),
     // Task 42.1: the guide shows WAIT on the light now (the route waits there)
     guideWait: () => !!(run && guideNow(run)?.wait),
     // Task 50.2: the rewind's note as drawn in play ('' when none shows), the latest catch a rewind took back, and the

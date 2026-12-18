@@ -256,6 +256,24 @@ export function edgeArrow(p: Pt, box: Box = ARROW_BOX): Arrow | null {
   if (p[0] >= 0 && p[0] <= W && p[1] >= 0 && p[1] <= H) return null;
   return toEdge(inBox(CAM_CENTRE, box), p, box);
 }
+// Task 65.3: "Level 2: at the start the off-screen goal marker 'SOUTH PIT' sits at the top edge pointing up; the pit is
+// south." The slab's tilted camera stands well south of what it looks at, and a goal behind it projects mirrored
+// (three.js keeps no point behind the eye), so a far-south pit came out above the screen. The ground line from the
+// camera's aim (the map point at the screen's centre) to the goal is drawn as a straight screen line through the
+// centre; a step of ARROW_STEP spans along it shows which way it leaves. A goal drawn on that side is where the
+// arrow points; one drawn on the other side is behind the camera, and the arrow points at a point ARROW_FAR screen
+// widths out along the step instead. project: map point to the screen as drawn.
+export const ARROW_STEP = 0.25, ARROW_FAR = 4;
+export function arrowTarget(project: (x: number, y: number) => Pt, aim: Pt, goal: Pt, span: number): Pt {
+  const d = Math.hypot(goal[0] - aim[0], goal[1] - aim[1]);
+  const seen = project(goal[0], goal[1]);
+  if (d <= ARROW_STEP * span) return seen;
+  const k = ARROW_STEP * span / d, [cx, cy] = project(aim[0], aim[1]);
+  const [sx, sy] = project(aim[0] + (goal[0] - aim[0]) * k, aim[1] + (goal[1] - aim[1]) * k);
+  const ux = sx - cx, uy = sy - cy, len = Math.hypot(ux, uy) || 1;
+  if ((seen[0] - cx) * ux + (seen[1] - cy) * uy > 0) return seen;
+  return [cx + ux / len * ARROW_FAR * W, cy + uy / len * ARROW_FAR * W];
+}
 const inBox = ([x, y]: Pt, [x0, y0, x1, y1]: Box): Pt => [Math.min(x1, Math.max(x0, x)), Math.min(y1, Math.max(y0, y))];
 // the arrow at (x, y), pointing at p
 export const aimAt = (x: number, y: number, p: Pt): Arrow => ({ x, y, angle: Math.atan2(p[1] - y, p[0] - x) });

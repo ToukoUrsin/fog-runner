@@ -1,11 +1,11 @@
 // Where to go: the intro shows the runner and the goal together, then lands on the follow camera; the arrow sits on
 // the screen's edge and points at an off-screen goal; the vignette is light at level start.
 import { describe, it, expect } from 'vitest';
-import { introCam, frameBoth, frameAll, introPoints, followCam, blendCam, edgeArrow, CAM_CENTRE, arrowRunBox, ARROW_CLEAR, clearOfSight, boxInCircle, Arrow, Circle, vignetteStrength, warningsOn, CALM_WARN_S, FRAME_BOX, FRAME_S, EASE_S, CARD_FADE_S, cardAlpha, ARROW_BOX, FOLLOW_SPAN, INTRO_MIN_SPAN, introLayout, sideLayout, ontoMap, TOP_LAYOUT, IntroLayout } from '../web/src/guide';
+import { introCam, frameBoth, frameAll, introPoints, followCam, blendCam, edgeArrow, arrowTarget, CAM_CENTRE, arrowRunBox, ARROW_CLEAR, clearOfSight, boxInCircle, Arrow, Circle, vignetteStrength, warningsOn, CALM_WARN_S, FRAME_BOX, FRAME_S, EASE_S, CARD_FADE_S, cardAlpha, ARROW_BOX, FOLLOW_SPAN, INTRO_MIN_SPAN, introLayout, sideLayout, ontoMap, TOP_LAYOUT, IntroLayout } from '../web/src/guide';
 import { toScreen, W, H, Box, RUNNER_HALO } from '../web/src/render';
 import { INTRO_S } from '../web/src/session';
 import { GOALR, MAPN } from '../web/src/engine';
-import { slabFrame, cameraPose, screenPoint, SLAB_FOV, FAIR_TILT_MIN } from '../web/src/slabgeo';
+import { slabFrame, cameraPose, screenPoint, SLAB_FOV, FAIR_TILT_MIN, FILM_TILT, Pose } from '../web/src/slabgeo';
 
 const inside = ([x, y]: [number, number], [x0, y0, x1, y1]: Box, slack = 1e-6) =>
   x >= x0 - slack && x <= x1 + slack && y >= y0 - slack && y <= y1 + slack;
@@ -254,6 +254,56 @@ describe('the goal arrow', () => {
   it('hides while the goal is on the screen', () => {
     expect(edgeArrow([W / 2, H / 2])).toBeNull();
     expect(edgeArrow([W - 1, 1])).toBeNull();
+  });
+});
+
+// Task 65.3: "Level 2: at the start the off-screen goal marker 'SOUTH PIT' sits at the top edge pointing up; the pit is
+// south." The slab projects as three.js does: a point behind the camera comes out mirrored through the centre.
+function mirrored(pose: Pose): (x: number, y: number) => [number, number] {
+  const [px, py, pz] = pose.position, [tx, ty, tz] = pose.target;
+  const fl = Math.hypot(tx - px, ty - py, tz - pz), f = [(tx - px) / fl, (ty - py) / fl, (tz - pz) / fl];
+  const up = pose.up, r0 = [f[1] * up[2] - f[2] * up[1], f[2] * up[0] - f[0] * up[2], f[0] * up[1] - f[1] * up[0]];
+  const rl = Math.hypot(r0[0], r0[1], r0[2]), r = r0.map(v => v / rl);
+  const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
+  const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  return (x, y) => {
+    const v = [x - px, y - py, -pz], k = H / 2 / Math.tan(SLAB_FOV * Math.PI / 360) / dot(v, f);
+    return [W / 2 + dot(v, r) * k, H / 2 - dot(v, u) * k];
+  };
+}
+describe('the goal arrow points the goal\'s way from a tilted camera', () => {
+  const aim: [number, number] = [7500, 9000], span = FOLLOW_SPAN;
+
+  it('a goal far south, behind the slab camera: the arrow at the bottom edge pointing down (the bug: top, up)', () => {
+    const project = mirrored(cameraPose(aim[0], aim[1], span, FILM_TILT, 0, SLAB_FOV));
+    const goal: [number, number] = [7500, 1000];
+    expect(project(...goal)[1], 'mirrored above the screen, as reported').toBeLessThan(0);
+    const a = edgeArrow(arrowTarget(project, aim, goal, span))!;
+    expect(a.y).toBeGreaterThan(H / 2);
+    expect(Math.sin(a.angle)).toBeGreaterThan(0.99);
+  });
+
+  it('in every direction and distance, at every play tilt: the arrow on the goal\'s side, pointing its way', () => {
+    for (const tilt of [FILM_TILT, FAIR_TILT_MIN]) {
+      const project = mirrored(cameraPose(aim[0], aim[1], span, tilt, 0, SLAB_FOV));
+      for (let n = 0; n < 32; n++) {
+        for (const far of [1.2, 2, 4, 8]) {
+          const t = n * Math.PI / 16, goal: [number, number] = [aim[0] + far * span * Math.cos(t), aim[1] + far * span * Math.sin(t)];
+          const p = arrowTarget(project, aim, goal, span), at = `tilt ${tilt.toFixed(2)}, ${n}, ${far} spans`;
+          const a = edgeArrow(p);
+          const truth = screenPoint(cameraPose(aim[0], aim[1], span, tilt, 0, SLAB_FOV), SLAB_FOV, ...goal);
+          if (!a) { expect(truth && inside(truth, [0, 0, W, H]), `${at}: no arrow only while the goal is on the screen`).toBeTruthy(); continue; }
+          // yaw 0: a ground direction keeps the signs of its east and north parts on the screen (north is up)
+          if (Math.abs(Math.cos(t)) > 0.05) expect(Math.sign(Math.cos(a.angle)), `${at}: east or west`).toBe(Math.sign(Math.cos(t)));
+          if (Math.abs(Math.sin(t)) > 0.05) expect(Math.sign(Math.sin(a.angle)), `${at}: north or south`).toBe(-Math.sign(Math.sin(t)));
+        }
+      }
+    }
+  });
+
+  it('leaves the flat view alone: the goal as drawn', () => {
+    const c = { cx: aim[0], cy: aim[1], span }, goal: [number, number] = [1000, 2000];
+    expect(arrowTarget((x, y) => toScreen(c, x, y), aim, goal, span)).toEqual(toScreen(c, ...goal));
   });
 });
 

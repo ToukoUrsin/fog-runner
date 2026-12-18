@@ -2048,13 +2048,19 @@ for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
 // Task 59.2: "the NORTH PIT arrow sat bottom-left pointing down while the pit was up-left on the minimap". On every
 // daily level of today and the next 7 days, played as level 2 (the gold arrow), with the camera 5000 map units from
 // the goal in 8 directions: the arrow, when drawn, sits on the goal's side of the camera centre and points at the goal.
+// Task 65.3: "Level 2: at the start the off-screen goal marker 'SOUTH PIT' sits at the top edge pointing up; the pit is
+// south." Run by both projects: the arrow also points the goal's way on the map from the screen's centre (north up, so
+// east and west, north and south keep their signs), in the slab view too, where a goal behind the camera came out
+// mirrored.
 test.describe('the goal arrow points at the goal', () => {
   test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
 
-  test('from every camera position, on the daily levels of today and the next 7 days', async ({ page }) => {
+  test('from every camera position, on the daily levels of today and the next 7 days, in the flat and the slab view', async ({ page }) => {
     test.setTimeout(600000);
     await page.goto('/');
     await waitState(page, 'attract', 30000);
+    await page.waitForFunction(() => (window as any).__fog.state().ready);   // the slab is set up (Task 64)
+    await page.evaluate(() => (window as any).__fog.lite());
     const days = Array.from({ length: 8 }, (_, k) => new Date(Date.now() + k * 86400000).toISOString().slice(0, 10));
     const ids: string[] = await page.evaluate(days => {
       const f = (window as any).__fog;
@@ -2067,6 +2073,7 @@ test.describe('the goal arrow points at the goal', () => {
         f.manual(true);
         await f.playFirst(id, true);
         for (let k = 0; k < 40 && f.state().state !== 'play'; k++) f.tick(30);
+        out.push({ d: 'at level start', arrow: f.goalArrow() });   // Task 65.3: as the play camera draws it
         const [gx, gy] = f.run().L.goal;
         for (let d = 0; d < 8; d++) {
           const t = d * Math.PI / 4;
@@ -2082,6 +2089,10 @@ test.describe('the goal arrow points at the goal', () => {
         expect((arrow.x - 960) * (gx - 960) + (arrow.y - 540) * (gy - 540), `${at}: on the goal's side`).toBeGreaterThan(0);
         const toGoal = Math.atan2(gy - arrow.y, gx - arrow.x);
         expect(Math.cos(arrow.angle - toGoal), `${at}: points at the goal`).toBeCloseTo(1, 6);
+        const east = arrow.mapGoal[0] - arrow.at[0], north = arrow.mapGoal[1] - arrow.at[1], far = Math.hypot(east, north);
+        // only clear parts: an arrow slid off a sight (clearOfSight) turns a little
+        if (Math.abs(east) > 0.3 * far) expect(Math.sign(Math.cos(arrow.angle)), `${at}: east or west, as on the map`).toBe(Math.sign(east));
+        if (Math.abs(north) > 0.3 * far) expect(Math.sign(Math.sin(arrow.angle)), `${at}: north or south, as on the map`).toBe(-Math.sign(north));
       }
       await page.evaluate(() => (window as any).__fog.manual(false));
       await operatorCombo(page);
