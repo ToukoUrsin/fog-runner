@@ -1,8 +1,9 @@
-// The tier ladder: full -> lite -> flat when frames are slow, spikes ignored, never back up, kept in sessionStorage only.
+// The tier ladder: full -> lite -> flat when frames are slow, spikes ignored, never back up; the tier of a load in
+// sessionStorage, the device's measured tier in localStorage (Task 69.4).
 import { describe, it, expect } from 'vitest';
 import {
-  chosenView, ladderFor, rememberView, verdict, median, FrameWindow, TierLadder, backingScale, slabPixelRatio, Store,
-  GUARD_S, SLOW_MS, STEP_GAP_S, TIER_KEY, VIEW_KEY,
+  chosenView, ladderFor, measuredTier, rememberView, verdict, median, FrameWindow, TierLadder, backingScale, slabPixelRatio, Store,
+  DEVICE_KEY, GUARD_S, SLOW_MS, STEP_GAP_S, TIER_KEY, VIEW_KEY,
 } from '../web/src/speed';
 
 const frames = (ms: number, seconds = GUARD_S) => Array.from({ length: Math.ceil(seconds * 1000 / ms) }, () => ms);
@@ -45,6 +46,28 @@ describe('the view chosen by hand', () => {
     expect(ladderFor('slab', false)).toEqual({ start: 'full', floor: 'lite' });
     expect(ladderFor('flat', false)).toEqual({ start: 'flat', floor: 'flat' });
     expect(ladderFor('flat', true)).toEqual({ start: 'full', floor: 'full' });
+  });
+  it("starts at the device's measured tier when no view was chosen by hand, and only then", () => {
+    expect(ladderFor(null, false, 'flat')).toEqual({ start: 'flat', floor: 'flat' });
+    expect(ladderFor(null, false, 'lite')).toEqual({ start: 'lite', floor: 'flat' });
+    expect(ladderFor('slab', false, 'flat')).toEqual({ start: 'full', floor: 'lite' });
+    expect(ladderFor(null, true, 'flat')).toEqual({ start: 'full', floor: 'full' });
+  });
+  it('?view=slab forgets the measured tier, so the next plain load measures again', () => {
+    const local = store();
+    local.setItem(DEVICE_KEY, 'flat');
+    rememberView('flat', local);
+    expect(measuredTier(local)).toBe('flat');
+    rememberView('slab', local);
+    expect(measuredTier(local)).toBeNull();
+  });
+  it('reads only a tier as measured', () => {
+    const local = store();
+    expect(measuredTier(local)).toBeNull();
+    local.setItem(DEVICE_KEY, 'fast');
+    expect(measuredTier(local)).toBeNull();
+    local.setItem(DEVICE_KEY, 'lite');
+    expect(measuredTier(local)).toBe('lite');
   });
 });
 
@@ -124,12 +147,50 @@ describe('the tier ladder', () => {
     expect(session.getItem(TIER_KEY)).toBe('flat');
     expect([...session.data.keys()]).toEqual([TIER_KEY]);
   });
-  it('starts a new load at full again, whatever the last load stepped to', () => {
-    const session = store();
-    play(new TierLadder('full', 'flat', session), frames(50, GUARD_S * 2 + 1));
-    const { start, floor } = ladderFor(chosenView(null, null), false);
-    expect(new TierLadder(start, floor, session).tier).toBe('full');
-    expect(session.getItem(TIER_KEY)).toBe('full');
+});
+
+// Task 69.4: "The same build renders the flat 2D view on some loads and the 3D slab view on others."
+describe("the device's view, the same on every load", () => {
+  // a load as main.ts makes it with no view chosen: from the device's measured tier, measuring into the same store
+  const load = (local: Store, session = store()) => {
+    const { start, floor } = ladderFor(chosenView(null, null), false, measuredTier(local));
+    return new TierLadder(start, floor, session, local);
+  };
+
+  it('measures a new device once: the first ok window keeps its tier', () => {
+    const local = store();
+    const l = load(local);
+    expect(local.getItem(DEVICE_KEY)).toBeNull();
+    play(l, frames(16, GUARD_S + 1));
+    expect(local.getItem(DEVICE_KEY)).toBe('full');
+    const writes = local.writes;
+    play(l, frames(16, 30));
+    expect(local.writes, 'measured once, not on every ok window').toBe(writes);
+  });
+  it('keeps the tier a slow streak stepped to, and every later load starts there: no flip on reload', () => {
+    const local = store();
+    play(load(local), frames(50, GUARD_S * 2 + 1));
+    expect(local.getItem(DEVICE_KEY)).toBe('flat');
+    for (let i = 0; i < 5; i++) {
+      const again = load(local);
+      expect(again.tier).toBe('flat');
+      play(again, frames(16, GUARD_S + 1));   // a quick load does not step back up
+      expect(local.getItem(DEVICE_KEY)).toBe('flat');
+    }
+  });
+  it('a fast device stays on the slab on every load, whatever a load measures fast', () => {
+    const local = store();
+    play(load(local), frames(16, GUARD_S + 1));
+    for (let i = 0; i < 5; i++) expect(load(local).tier).toBe('full');
+  });
+  it('re-measures only on a slow streak: a lone hitch on a later load changes nothing', () => {
+    const local = store();
+    play(load(local), frames(16, GUARD_S + 1));
+    const later = load(local);
+    play(later, [...frames(16, GUARD_S), 2000, ...frames(16, GUARD_S)]);
+    expect([later.tier, local.getItem(DEVICE_KEY)]).toEqual(['full', 'full']);
+    play(later, frames(50, GUARD_S + 1));
+    expect([load(local).tier, local.getItem(DEVICE_KEY)]).toEqual(['lite', 'lite']);
   });
 });
 

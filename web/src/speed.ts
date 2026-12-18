@@ -3,10 +3,14 @@
 // watches the last GUARD_S seconds of attract and play for as long as the booth runs: whenever their median frame is
 // longer than SLOW_MS it steps down one tier, at most once every STEP_GAP_S, and never back up within a page load.
 // A flat view that is still slow then draws at a lower resolution, one step of RES_STEPS at a time, by the same rule.
-// The tier lives in sessionStorage only (TIER_KEY): every load starts at full again, so a booth PC that stuttered once
-// keeps the film's look on the next load. localStorage (VIEW_KEY) is written only for an explicit ?view= choice.
-// ?view=slab keeps the slab (the guard may still step full -> lite), ?view=flat the flat view; ?film pins full. Pure:
-// main.ts feeds it the wall-clock frame times.
+// Task 69.4: "The same build renders the flat 2D view on some loads and the 3D slab view on others." The view is
+// decided once per device: the tier its frames were measured at is kept in localStorage (DEVICE_KEY), written when the
+// first window of frames judges 'ok' and again only when a slow streak steps it down, and every load starts there, so
+// a reload never flips the view. Only a load with no view chosen by hand measures the device. TIER_KEY in
+// sessionStorage still says the tier of this load. localStorage (VIEW_KEY) is written for an explicit ?view= choice.
+// ?view=slab keeps the slab (the guard may still step full -> lite) and forgets the device's measured tier, so the
+// next plain load measures again; ?view=flat the flat view; ?film pins full. Pure: main.ts feeds it the wall-clock
+// frame times.
 
 export type Tier = 'full' | 'lite' | 'flat';
 export const TIERS: Tier[] = ['full', 'lite', 'flat'];
@@ -16,6 +20,7 @@ export const SPIKE_MS = 500;       // a single frame longer than this is a hitch
 export const STEP_GAP_S = 3;       // at most one step in this many seconds
 export const VIEW_KEY = 'fog-view';
 export const TIER_KEY = 'fog-tier';
+export const DEVICE_KEY = 'fog-device-tier';
 // test build only: 'off' here keeps the guard from acting (the Playwright projects, whose software WebGL is slow on
 // purpose); it still measures, so a test that turns it on (__fog.slow) gets a verdict at once
 export const GUARD_OFF_KEY = 'fog-guard';
@@ -24,11 +29,17 @@ export interface Store { getItem(k: string): string | null; setItem(k: string, v
 
 const forced = (view: string | null): view is 'slab' | 'flat' => view === 'slab' || view === 'flat';
 
-// what an explicit ?view= choice leaves on this device: ?view=flat is remembered, ?view=slab forgets it; no ?view (or
-// any other value) leaves localStorage alone, whatever the guard did
+// what an explicit ?view= choice leaves on this device: ?view=flat is remembered, ?view=slab forgets it and the
+// device's measured tier; no ?view (or any other value) leaves localStorage alone
 export function rememberView(query: string | null, local: Store) {
   if (query === 'flat') local.setItem(VIEW_KEY, 'flat');
-  if (query === 'slab') local.removeItem(VIEW_KEY);
+  if (query === 'slab') { local.removeItem(VIEW_KEY); local.removeItem(DEVICE_KEY); }
+}
+
+// the tier this device was measured at, or null before it was
+export function measuredTier(local: Store): Tier | null {
+  const t = local.getItem(DEVICE_KEY);
+  return TIERS.includes(t as Tier) ? (t as Tier) : null;
 }
 
 // the view chosen by hand: the URL's ?view, else one remembered from an earlier ?view=flat; null when none
@@ -37,11 +48,12 @@ export function chosenView(query: string | null, remembered: string | null): 'sl
   return remembered === 'flat' ? 'flat' : null;
 }
 
-// the tier a load starts at, and the lowest the guard may step to
-export function ladderFor(chosen: 'slab' | 'flat' | null, film: boolean): { start: Tier; floor: Tier } {
+// the tier a load starts at, and the lowest the guard may step to; with no view chosen, the device's measured tier
+export function ladderFor(chosen: 'slab' | 'flat' | null, film: boolean, measured: Tier | null = null): { start: Tier; floor: Tier } {
   if (film) return { start: 'full', floor: 'full' };
   if (chosen === 'flat') return { start: 'flat', floor: 'flat' };
-  return { start: 'full', floor: chosen === 'slab' ? 'lite' : 'flat' };
+  if (chosen === 'slab') return { start: 'full', floor: 'lite' };
+  return { start: measured ?? 'full', floor: 'flat' };
 }
 
 // frame times (ms): null while they cover less than GUARD_S (keep watching), then 'slow' when their median is above
@@ -72,18 +84,24 @@ export class FrameWindow {
 
 // The ladder: measure every frame of attract and play (measure), step down when the window is slow (stepDown, which
 // main.ts calls only while the guard may act). A frame over SPIKE_MS is held back: alone it is dropped, followed by
-// another long one both count (a slow device, not a hitch).
+// another long one both count (a slow device, not a hitch). device, when given, keeps the device's measured tier
+// (DEVICE_KEY): set by the first 'ok' window, then by each step to a lower tier.
 export class TierLadder {
   tier: Tier;
   res = 0;                         // the flat view's resolution step (RES_STEPS)
   private frames = new FrameWindow();
   private held: number | null = null;
   private sinceStep = Infinity;    // ms of wall clock since the last step
-  constructor(start: Tier, private floor: Tier, private session: Store) {
+  constructor(start: Tier, private floor: Tier, private session: Store, private device?: Store) {
     this.tier = start;
     session.setItem(TIER_KEY, start);
   }
   measure(ms: number): 'slow' | 'ok' | null {
+    const v = this.judged(ms);
+    if (v === 'ok' && this.device && measuredTier(this.device) === null) this.device.setItem(DEVICE_KEY, this.tier);
+    return v;
+  }
+  private judged(ms: number): 'slow' | 'ok' | null {
     this.sinceStep += ms;
     if (ms <= SPIKE_MS) { this.held = null; return this.frames.push(ms); }
     if (this.held === null) { this.held = ms; return this.frames.judge(); }
@@ -102,6 +120,7 @@ export class TierLadder {
     this.sinceStep = 0;
     this.frames.clear();
     this.session.setItem(TIER_KEY, this.tier);
+    this.device?.setItem(DEVICE_KEY, this.tier);
     return true;
   }
 }

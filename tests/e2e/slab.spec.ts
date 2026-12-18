@@ -226,11 +226,11 @@ test('the slab view boots at the full tier and draws a play frame in at most 40 
 });
 
 // a weak booth laptop: every frame takes 60 ms of busy work once play starts; the guard watches attract and play all
-// along and steps down one tier at most every 3 s: lite, then the flat view, then a lower flat resolution. The step is
-// for this load only: localStorage is untouched, and a reload starts at full again.
+// along and steps down one tier at most every 3 s: lite, then the flat view, then a lower flat resolution. Task 69.4:
+// the device keeps the tier it stepped to (localStorage), so a reload starts flat: the view never flips on reload.
 // The page is a quarter of 1080p: software WebGL takes seconds per full-size slab frame, and the guard judges 3 s of
 // frames, so at 1080p each step waits on a handful of frames and the test on the renderer, not on the ladder.
-test('the slab view on a slow device: full, then lite, then flat; a reload starts at full again', async ({ page }) => {
+test('the slab view on a slow device: full, then lite, then flat; a reload stays flat', async ({ page }) => {
   test.setTimeout(180000);
   await page.setViewportSize({ width: 960, height: 540 });
   await page.goto('/');
@@ -253,12 +253,15 @@ test('the slab view on a slow device: full, then lite, then flat; a reload start
   await expect(page.locator('#slab')).toBeHidden();
   await page.waitForFunction(() => (window as any).__fog.resStep() > 0, null, { timeout: 8000 });
   expect((await page.evaluate(() => (window as any).__fog.state())).state).toBe('play');
-  expect(await page.evaluate(() => [sessionStorage.getItem('fog-tier'), localStorage.getItem('fog-view')])).toEqual(['flat', null]);
+  const kept = () => page.evaluate(() => [sessionStorage.getItem('fog-tier'), localStorage.getItem('fog-view'), localStorage.getItem('fog-device-tier')]);
+  expect(await kept()).toEqual(['flat', null, 'flat']);
 
   // the reload resumes the run in level 1's play, where it was (Tasks 46.5 and 59.6)
   await page.reload();
   await page.waitForFunction(() => (window as any).__fog?.state().state === 'play', null, { timeout: 30000 });
-  expect(await page.evaluate(() => [(window as any).__fog.tier(), (window as any).__fog.slab()])).toEqual(['full', true]);
+  expect(await page.evaluate(() => [(window as any).__fog.tier(), (window as any).__fog.slab()])).toEqual(['flat', false]);
+  await expect(page.locator('#slab')).toBeHidden();
+  expect(await kept()).toEqual(['flat', null, 'flat']);
 });
 
 test('?film always draws the full tier, however slow the device', async ({ page }) => {

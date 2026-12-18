@@ -17,7 +17,7 @@ import { Entry, loadBoard, signRun, keepSending, clearDeviceBoard, withRow, merg
 import { cacheForOffline } from './offline';
 import { keepRun, dropRun, keptRun, replayed, comesBack, KeptRun, Moment, MOMENTS } from './resume';
 import { lessonIn, countWords, reallyLine, clockAt, whoLine, taskLine, madeItLine, waitLine, callsPhrase } from './lesson';
-import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
+import { chosenView, ladderFor, measuredTier, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
 import { routeText, unrouteText, needsTextLayer } from './textlayer';
 import { introCam, frameAll, introPoints, followCam, flatCam, clearOfPanels, Shown, FOLLOW_SPAN, edgeArrow, arrowTarget, arrowRunBox, ARROW_BOX, ARROW_CLEAR, clearOfHud, markGap, clearOfSight, Circle, vignetteStrength, warningsOn, introLayout, ontoMap, IntroLayout, TOP_LAYOUT, BAND_FADE, cardAlpha, sightMark, SightMark, layMarks, markLabelAt, markBox, boothFrame, easeCam, STILL } from './guide';
 import { INTRO_S, INTRO_DEAF_S, WALK_OFF_S, INITIALS_DEAF_S, RESULT_DEAF_S, RESULT_WAIT_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
@@ -34,8 +34,9 @@ const TEST = import.meta.env.VITE_TEST === '1';
 const cv = document.getElementById('c') as HTMLCanvasElement;
 const g = cv.getContext('2d')!;
 // The slab view (slab.ts) draws attract, intro, play and result in 3D under #c, at the full or the lite tier; the flat
-// tier keeps the 2D drawing. The speed guard (speed.ts) steps down the tiers on a slow device for this page load only
-// (sessionStorage); ?view=flat, remembered in localStorage, or no WebGL2 starts flat. The Playwright flat project sets
+// tier keeps the 2D drawing. The speed guard (speed.ts) steps down the tiers on a slow device, and (Task 69.4) the tier
+// this device was measured at stays in localStorage, so every load starts there and a reload never flips the view;
+// ?view=flat, remembered in localStorage, or no WebGL2 starts flat. The Playwright flat project sets
 // the same localStorage key, so it needs no URL. ?film (the film capture) always draws the full tier. The test build
 // runs the guard as the booth does, unless a test asks it not to act (GUARD_OFF_KEY, as the Playwright projects do:
 // their software WebGL is slow on purpose).
@@ -48,8 +49,11 @@ let textLayer = false;
 const QUERY = new URLSearchParams(location.search);
 const VIEW = QUERY.get('view');
 rememberView(VIEW, localStorage);
-const LADDER = ladderFor(chosenView(VIEW, localStorage.getItem(VIEW_KEY)), QUERY.has('film'));
-let ladder = new TierLadder(LADDER.start, LADDER.floor, sessionStorage);   // measures attract and play, guard acting or not
+const CHOSEN = chosenView(VIEW, localStorage.getItem(VIEW_KEY));
+// only a load with no view chosen by hand measures the device (and starts at its measured tier)
+const DEVICE = CHOSEN === null && !QUERY.has('film') ? localStorage : undefined;
+const LADDER = ladderFor(CHOSEN, QUERY.has('film'), DEVICE ? measuredTier(DEVICE) : null);
+let ladder = new TierLadder(LADDER.start, LADDER.floor, sessionStorage, DEVICE);   // measures attract and play, guard acting or not
 let watching = !(TEST && localStorage.getItem(GUARD_OFF_KEY) === 'off');
 const ATTRACT_TILT = 40 * Math.PI / 180;   // attract: the whole table, 40 degrees from straight down
 const ORBIT = Math.PI * 2 / 150;  // attract: one slow turn every 150 s
