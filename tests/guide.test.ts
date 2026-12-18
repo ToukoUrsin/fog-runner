@@ -1,7 +1,7 @@
 // Where to go: the intro shows the runner and the goal together, then lands on the follow camera; the arrow sits on
 // the screen's edge and points at an off-screen goal; the vignette is light at level start.
 import { describe, it, expect } from 'vitest';
-import { introCam, frameBoth, frameAll, introPoints, followCam, flatCam, blendCam, clearOfPanels, reachBox, Shown, HUD_GAP, HUD_ZOOM, HUD_ZOOMS, edgeArrow, arrowTarget, CAM_CENTRE, arrowRunBox, ARROW_CLEAR, clearOfSight, boxInCircle, Arrow, Circle, vignetteStrength, warningsOn, CALM_WARN_S, FRAME_BOX, FRAME_S, EASE_S, CARD_FADE_S, cardAlpha, ARROW_BOX, FOLLOW_SPAN, INTRO_MIN_SPAN, introLayout, sideLayout, ontoMap, TOP_LAYOUT, IntroLayout } from '../web/src/guide';
+import { introCam, frameBoth, frameAll, introPoints, followCam, flatCam, blendCam, clearOfPanels, reachBox, Shown, HUD_GAP, HUD_ZOOM, HUD_ZOOMS, edgeArrow, arrowTarget, CAM_CENTRE, arrowRunBox, ARROW_CLEAR, clearOfSight, goalSide, boxInCircle, Arrow, Circle, vignetteStrength, warningsOn, CALM_WARN_S, FRAME_BOX, FRAME_S, EASE_S, CARD_FADE_S, cardAlpha, ARROW_BOX, FOLLOW_SPAN, INTRO_MIN_SPAN, introLayout, sideLayout, ontoMap, TOP_LAYOUT, IntroLayout } from '../web/src/guide';
 import { toScreen, W, H, Box, RUNNER_HALO, LIGHT_REACH, GHOST_REACH } from '../web/src/render';
 import { overlaps } from '../web/src/labels';
 import { INTRO_S } from '../web/src/session';
@@ -422,6 +422,18 @@ describe('the goal arrow keeps out of sight', () => {
     const b = clearOfSight(a, [[a.x - 40, a.y, 120]], footprint, ARROW_BOX, goal);
     expect(b.y).not.toBeCloseTo(a.y);
     expect(b.angle).toBeCloseTo(Math.atan2(goal[1] - b.y, goal[0] - b.x), 9);
+  });
+
+  // Task 67.3: "2825047-g2-2618-zven-pit camera at level start: on the goal's side: expected > 0, received -85753.99"
+  it('given the goal, slides only along the goal\'s side of the screen\'s centre, else stays', () => {
+    const goal: [number, number] = [W + 900, (ARROW_BOX[1] + ARROW_BOX[3]) / 2];
+    const right: Circle = [ARROW_BOX[2], H / 2, 1000];   // the box's whole right half, the left half clear
+    expect(goalSide([a.x, a.y], goal)).toBe(true);
+    expect(clearOfSight(a, [right], footprint, ARROW_BOX, goal)).toEqual(a);
+    expect(clearOfSight(a, [right], footprint).x).toBeLessThan(W / 2);   // without a goal it may go round
+    const slid = clearOfSight(a, [[a.x - 40, a.y, 120]], footprint, ARROW_BOX, [W + 900, H + 400]);
+    expect(goalSide([slid.x, slid.y], [W + 900, H + 400])).toBe(true);
+    expect(goalSide([300, 540], goal)).toBe(false);
   });
 
   it('also clears a sight that covers only its name', () => {

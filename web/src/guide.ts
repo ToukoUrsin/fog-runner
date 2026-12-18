@@ -390,7 +390,11 @@ export function arrowRunBox(bannerTop: number, box: Box = ARROW_BOX): Box {
 // where neither does (searched every SLIDE_STEP px both ways); with no such spot it stays where it is.
 export type Circle = [number, number, number];
 const SLIDE_STEP = 8;
-// Task 59.2: given `target` (the goal on the screen), a slid arrow turns to point at it again.
+// Task 59.2: given `target` (the goal on the screen), a slid arrow turns to point at it again. Task 67.3: "camera at
+// level start: on the goal's side: expected > 0, received -85753.99": with sights around the start the slide went
+// round the box past the screen's centre, so the arrow sat on the far side of the screen pointing back across it.
+// Given a target, it slides only along the goal's side of the screen's centre (goalSide); with no clear spot there it
+// stays where it is.
 export function clearOfSight(a: Arrow, circles: Circle[], footprint: (a: Arrow) => Box[], box: Box = ARROW_BOX, target: Pt | null = null): Arrow {
   const clear = (b: Arrow) => !footprint(b).some(f => circles.some(c => boxInCircle(f, c)));
   if (clear(a)) return a;
@@ -399,12 +403,15 @@ export function clearOfSight(a: Arrow, circles: Circle[], footprint: (a: Arrow) 
   for (let d = SLIDE_STEP; d <= around / 2; d += SLIDE_STEP) {
     for (const s of [at + d, at - d]) {
       const [x, y] = edgePoint(box, s);
+      if (target && !goalSide([x, y], target)) continue;
       const b = target ? aimAt(x, y, target) : { x, y, angle: a.angle };
       if (clear(b)) return b;
     }
   }
   return a;
 }
+// screen point p lies on the target's side of the screen's centre
+export const goalSide = ([x, y]: Pt, [tx, ty]: Pt) => (x - CAM_CENTRE[0]) * (tx - CAM_CENTRE[0]) + (y - CAM_CENTRE[1]) * (ty - CAM_CENTRE[1]) > 0;
 // a box and a circle share some point
 export function boxInCircle([x0, y0, x1, y1]: Box, [cx, cy, r]: Circle) {
   const nx = Math.max(x0, Math.min(x1, cx)), ny = Math.max(y0, Math.min(y1, cy));
