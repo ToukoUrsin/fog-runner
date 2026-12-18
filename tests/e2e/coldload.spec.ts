@@ -19,6 +19,11 @@ async function msToAttract(page: Page) {
   const h = await page.waitForFunction(() => (window as any).__fog?.state().state === 'attract' && performance.now(), null, { timeout: 30000, polling: 'raf' });
   return (await h.jsonValue()) as number;
 }
+// the boot's timing marks (main.ts, Task 64): name and ms since navigation
+async function marks(page: Page) {
+  return page.evaluate(() => performance.getEntriesByType('mark').filter(m => m.name.startsWith('fog:'))
+    .map(m => `${m.name} ${Math.round(m.startTime)}`).join(', '));
+}
 // path and bytes on the wire of every file the page fetched so far
 async function fetched(page: Page) {
   return page.evaluate(() => (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
@@ -35,8 +40,22 @@ test.describe('cold load', () => {
     const ms = await msToAttract(page);
     const files = await fetched(page);
     const bytes = files.reduce((n, f) => n + f.bytes, 0);
-    test.info().annotations.push({ type: 'cold load', description: `attract at ${Math.round(ms)} ms, ${files.length + 1} requests, ${Math.round(bytes / 1024)} KB besides the page` });
-    expect(ms, files.map(f => `${f.path} ${f.bytes}`).join('\n')).toBeLessThan(ATTRACT_BUDGET_MS);
+    const timing = await marks(page);
+    test.info().annotations.push({ type: 'cold load', description: `attract at ${Math.round(ms)} ms, ${files.length + 1} requests, ${Math.round(bytes / 1024)} KB besides the page; ${timing}` });
+    expect(ms, `${timing}\n${files.map(f => `${f.path} ${f.bytes}`).join('\n')}`).toBeLessThan(ATTRACT_BUDGET_MS);
+  });
+
+  // Task 64: no server call but the level index holds attract back; a booth server that never answers /api/ still
+  // gets attract in the budget, and the map layer and the slab are built after its first frame
+  test('attract shows within 3 s while every /api/ call hangs, and the map is dressed after it', async ({ page }) => {
+    await page.route('**/api/**', () => {});
+    await throttle(page);
+    await page.goto('/', { waitUntil: 'commit' });
+    const ms = await msToAttract(page);
+    expect(ms, await marks(page)).toBeLessThan(ATTRACT_BUDGET_MS);
+    await page.waitForFunction(() => (window as any).__fog.state().ready, null, { timeout: 30000 });
+    const at = await page.evaluate(() => Object.fromEntries(performance.getEntriesByType('mark').map(m => [m.name, m.startTime])));
+    expect(at['fog:attract'], await marks(page)).toBeLessThanOrEqual(at['fog:dressed']);
   });
 
   test('before attract: the WebP map, the three font faces used and no level file', async ({ page }) => {

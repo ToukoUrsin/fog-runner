@@ -11,7 +11,7 @@ test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the te
 // attract -> intro -> play on the film-capture clock, a second into the level
 async function playOnFilmClock(page: Page, url = '/') {
   await page.goto(url);
-  await page.waitForFunction(() => (window as any).__fog?.state().state === 'attract', null, { timeout: 30000 });
+  await page.waitForFunction(() => (window as any).__fog?.state().state === 'attract' && (window as any).__fog.state().ready, null, { timeout: 30000 });
   await page.evaluate(() => {
     const f = (window as any).__fog;
     f.manual(true);
@@ -234,7 +234,7 @@ test('the slab view on a slow device: full, then lite, then flat; a reload start
   test.setTimeout(180000);
   await page.setViewportSize({ width: 960, height: 540 });
   await page.goto('/');
-  await page.waitForFunction(() => (window as any).__fog?.state().state === 'attract', null, { timeout: 30000 });
+  await page.waitForFunction(() => (window as any).__fog?.state().state === 'attract' && (window as any).__fog.state().ready, null, { timeout: 30000 });
   expect(await page.evaluate(() => (window as any).__fog.tier())).toBe('full');
   await page.keyboard.press('ArrowRight');
   await page.waitForFunction(() => (window as any).__fog.state().state === 'intro');
@@ -263,7 +263,7 @@ test('the slab view on a slow device: full, then lite, then flat; a reload start
 
 test('?film always draws the full tier, however slow the device', async ({ page }) => {
   await page.goto('/?film');
-  await page.waitForFunction(() => (window as any).__fog?.state().state === 'attract', null, { timeout: 30000 });
+  await page.waitForFunction(() => (window as any).__fog?.state().state === 'attract' && (window as any).__fog.state().ready, null, { timeout: 30000 });
   await page.evaluate(() => (window as any).__fog.slow(60));
   await page.waitForTimeout(5000);
   expect(await page.evaluate(() => [(window as any).__fog.tier(), (window as any).__fog.slab()])).toEqual(['full', true]);

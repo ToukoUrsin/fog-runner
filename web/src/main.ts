@@ -139,28 +139,46 @@ async function fetchLevel(id: string): Promise<LevelData> {
 // first load (Task 27.4): only what attract's first frame draws, the index, the walk grid, the map and the fonts. The
 // attract screen shows on the map alone (the board follows from go('attract')); its replay level and today's three
 // load after that. The other levels load only on a staff key.
+// Task 64: attract waits for no server call but the level index. Its first frame is the title on the dark table; the
+// map layer and the slab (seconds of work on a slow or busy machine, as under software WebGL) are built just after it
+// (dressMap), and the outbox is sent from then on. The marks below (performance.mark, fog:*) time each step.
 async function boot() {
   const ix = (await indexIn('data/')) ?? (await indexIn('sample/'));
+  performance.mark('fog:index');
   if (ix.sample) dataDir = 'sample/';
   const [wb, img] = await Promise.all([fetch(`${dataDir}walk.bin`).then(r => r.arrayBuffer()), loadMap(), loadFonts()]);
+  performance.mark('fog:files');
   index = ix.levels;
   featured = ix.featured ?? null;
   walk = new Walk(new Uint8Array(wb));
-  setWalls(walk.m);
-  setMap(img);
-  startSlab();
-  keepSending();
   const kept = keptRun(sessionStorage, today(), id => id === featured || index.some(l => l.id === id));
   const back = kept && comesBack(kept, reloaded(), Date.now()) ? kept : null;
   go('attract');
+  performance.mark('fog:attract');
   // a reload during a run resumes it (resume.ts); a level that fails to load leaves attract, as a fresh start would
   if (back) newSession(back.ids, back.inputs, back.pings, back).catch(() => {});
   else if (startWhenReady) newSession();
   startWhenReady = false;
   await afterFirstFrame();
+  performance.mark('fog:shown');
+  dressMap(img);
+  keepSending();
   // a level that fails here leaves attract on the map alone; a press still starts a session, which asks again
   await startAttractReplay(index.find(l => l.id === ix.attract) || index[0]).catch(() => {});
+  performance.mark('fog:replay');
   if (import.meta.env.PROD && !TEST) keepForOffline();
+}
+// the map layer and the slab, once attract has shown; a session starts only after them (newSession)
+let dressed = false;
+let mapDressed = () => {};
+const dressedMap = new Promise<void>(done => { mapDressed = done; });
+function dressMap(img: HTMLImageElement) {
+  setWalls(walk.m);
+  setMap(img);
+  startSlab();
+  dressed = true;
+  performance.mark('fog:dressed');
+  mapDressed();
 }
 // once the next frame is drawn, or after a moment where frames are held back (a hidden tab)
 function afterFirstFrame() {
@@ -253,6 +271,7 @@ async function newSession(ids = pickLevels(), inputs: string[] = [], pings: stri
   starting = true;
   try {
     const levels = await Promise.all(ids.map(loadLevel));
+    await dressedMap;
     const kept = inputs.map((_, i) => pings[i] ?? '');
     session = { ids, levels, i: inputs.length, ...replayed(levels, walk, inputs, kept), inputs: [...inputs], pings: kept };
     sessions++;
@@ -1629,8 +1648,9 @@ if (TEST) {
     // counting: the intro's countdown is on; prompt: the intro's bottom line as drawn; who: its line on who the
     // featured level's player is ('' elsewhere); stale: arrows held from the level before, not steering; data: the
     // level data folder (sample/ without GRID data); alert and edge: the danger warning and the vignette's red as
-    // drawn in play; rawAlert: the warning danger() gives, drawn or not; replay: attract's replay level is in
-    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, signed, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText(), words, route: shownRoute?.label ?? '', asking, offline: boardOffline, initials: initials.join(''), cursor: initPos, hint: initialsHint(), counting: countFrom !== null, prompt: state === 'intro' && run ? introPrompt() : '', who: state === 'intro' ? introWho() : '', stale: [...stale], data: dataDir, alert: run && state === 'play' ? shownWarning(run).alert : 0, edge: run && state === 'play' ? dangerEdge(run) : 0, rawAlert: run ? warningAt(run).alert : 0, replay: !!attractRun }),
+    // drawn in play; rawAlert: the warning danger() gives, drawn or not; replay: attract's replay level is in; ready:
+    // the map layer and the slab are built (Task 64: just after attract's first frame)
+    state: () => ({ state, stateT, level: session?.i ?? -1, sessions, signed, outcome: run?.outcome ?? null, score: total(), board: board.length, cache: cache.size, notice: noticeText(), words, route: shownRoute?.label ?? '', asking, offline: boardOffline, initials: initials.join(''), cursor: initPos, hint: initialsHint(), counting: countFrom !== null, prompt: state === 'intro' && run ? introPrompt() : '', who: state === 'intro' ? introWho() : '', stale: [...stale], data: dataDir, alert: run && state === 'play' ? shownWarning(run).alert : 0, edge: run && state === 'play' ? dangerEdge(run) : 0, rawAlert: run ? warningAt(run).alert : 0, replay: !!attractRun, ready: dressed }),
     // the result panel's box and lines, the gold path, and the start, the green route and the goal ring's left, right,
     // bottom and top points, and the route lines name tags keep off (segs), as drawn (1920x1080 canvas units)
     result: () => resultView && run?.outcome ? {

@@ -2120,6 +2120,7 @@ for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
       test.setTimeout(600000);
       await page.goto('/');
       await waitState(page, 'attract', 30000);
+      await page.waitForFunction(() => (window as any).__fog.state().ready);   // the slab is set up (Task 64)
       await page.evaluate(() => (window as any).__fog.lite());
       const slabView: boolean = await page.evaluate(() => (window as any).__fog.slab());
       const days = Array.from({ length: 8 }, (_, k) => new Date(Date.now() + k * 86400000).toISOString().slice(0, 10));
