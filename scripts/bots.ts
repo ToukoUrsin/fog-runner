@@ -109,9 +109,9 @@ function rateFrom(L: LevelData, walk: Walk, seed: number, play: (start: Vec) => 
   if (!starts.length) return null;
   return starts.filter(s => play(s).outcome?.kind === 'reached').length / starts.length;
 }
-// a rewind puts the light on `route`, the level's own from its own start (the jittered start has none of its own)
-function playBy(L: LevelData, walk: Walk, steer: (run: Run) => Vec, start: Vec, rewinds = 0, route: Route | null = null): Run {
-  const run = new Run({ ...L, start }, walk, rewinds, route);
+// a rewind puts the light back where it was (engine.ts rewind; Task 69.1), on its own path from the jittered start
+function playBy(L: LevelData, walk: Walk, steer: (run: Run) => Vec, start: Vec, rewinds = 0): Run {
+  const run = new Run({ ...L, start }, walk, rewinds);
   while (!run.outcome) { const [dx, dy] = steer(run); run.step(dx, dy); }
   return run;
 }
@@ -149,7 +149,7 @@ export function ghostRate(L: LevelData, walk: Walk, route: Route, rewinds = 0, s
 // the ghost follower on L from `start` until it is reached, caught or out of time (scripts/ghostcatch.mjs reads its
 // catch, and with `saw` what the fan saw)
 export function playByGhost(L: LevelData, walk: Walk, route: Route, start: Vec, rewinds = 0, tune: GhostTune = GHOST_TUNE, saw?: (g: Ghost | null) => void): Run {
-  return playBy(L, walk, ghostSteer(route, tune, saw), start, rewinds, route);
+  return playBy(L, walk, ghostSteer(route, tune, saw), start, rewinds);
 }
 
 function decide(kind: BotKind, run: Run, f: number, h: Vec, rand: () => number): Vec {

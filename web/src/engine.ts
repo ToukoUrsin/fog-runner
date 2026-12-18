@@ -550,12 +550,12 @@ export type Catch = Extract<Outcome, { kind: 'caught' }>;
 export type NearMiss = { k: number; name: string; t: number; frame: number; gap: number; along: number };
 // Task 50.2: a run given rewinds (record.ts rewindsFor: level 1's, two since Task 61.3) is not ended by a catch while
 // it has one left. Task 51.1: each goes back to a real second chance, not 3 s before the catch (often a catch already
-// certain, and a fan who follows the gold ghost walked into it again): to the latest frame, before the catch and at
-// least REWIND_S s before the route arrives, at which the level's route stands at least REWIND_GAP outside every sight
-// for the REWIND_S s after it. The light is put on the route there and the clock goes back with it (so every enemy,
-// and the gold ghost, which walks the route on the level clock, start from there with it). Without a route (or no such
-// frame): the start. Near misses not yet counted then are dropped, and none is noted again until the clock is past the
-// latest catch taken back.
+// certain). Task 69.1: it goes back in time, never forward: the whole run (the clock, so every enemy and the gold
+// ghost with it, and the light) returns to the latest moment of the light's own path before the catch at which the
+// light, standing where it was then, stays at least REWIND_GAP outside every sight for the REWIND_S s after it; the
+// light is put back where it was then, never on a stretch of the route it did not reach. No such moment: the start at
+// 0 s. Near misses not yet counted then are dropped, and none is noted again until the clock is past the latest catch
+// taken back.
 export const REWIND_S = 3;
 export const REWIND_GAP = 400;
 const REWIND_FRAMES = REWIND_S * FPS;
@@ -600,13 +600,12 @@ export class Run {
   assistPending: Assist[] = [];
   rewound: Catch | null = null;  // the latest catch a rewind took back
   quietUntil = 0;      // no near miss is noted up to this frame: the span a rewind took back
-  route: Route | null; // where a rewind puts the light (the level's own route unless given)
   L: LevelData;
   walk: Walk;
   field: Field;        // the walking distance to this level's goal (goalField)
-  constructor(L: LevelData, walk: Walk, rewinds = 0, route: Route | null = rewinds > 0 ? replayRoute(L, walk) : null) {
+  constructor(L: LevelData, walk: Walk, rewinds = 0) {
     this.L = L; this.walk = walk;
-    this.rewinds = rewinds; this.route = route;
+    this.rewinds = rewinds;
     this.field = goalField(walk, L.goal);
     this.x = L.start[0]; this.y = L.start[1];
     this.tracks = L.players.map(p => new Track(p));
@@ -648,24 +647,25 @@ export class Run {
     this.countNearMisses(this.outcome !== null);
     this.countAssists(this.outcome !== null);
   }
-  // back to rewindFrame, the light on the route there (or the start)
+  // back to rewindPoint: the clock and the light as they were then
   rewind(caught: Catch) {
-    const f = this.rewindFrame();
-    const [x, y] = f > 0 && this.route ? this.route.pts[f] : this.L.start;
+    const [t, x, y] = this.rewindPoint(), f = Math.round(t * FPS);
     this.rewinds--; this.rewound = caught; this.quietUntil = Math.max(this.quietUntil, this.frame);
     this.frame = f; this.t = f / FPS;
     this.x = x; this.y = y; this.across = [0, 0]; this.arrows = [0, 0]; this.blocked = false;
-    const later = this.path.findIndex(([t]) => t > this.t);
+    const later = this.path.findIndex(([pt]) => pt > this.t);
     if (later > 0) this.path.length = later;
     this.gainedTo = [0, 0];
     this.nearMisses = this.nearMisses.filter(n => n.frame + NEAR_HOLD <= f); this.nearPending = [];
     this.assists = this.assists.filter(a => a.frame + NEAR_HOLD <= f); this.assistPending = [];
   }
-  // the latest frame before now and REWIND_S s before the route arrives at which the route stays clear (clearFrom), else 0
-  rewindFrame(): number {
-    const pts = this.route?.pts ?? [];
-    for (let f = Math.min(this.frame - 1, pts.length - 1 - REWIND_FRAMES); f > 0; f--) if (this.clearFrom(pts[f][0], pts[f][1], f)) return f;
-    return 0;
+  // the latest point of the light's own path ([t, x, y]) from which it stays clear (clearFrom), else its start at 0 s
+  rewindPoint(): [number, number, number] {
+    for (let n = this.path.length - 1; n > 0; n--) {
+      const [t, x, y] = this.path[n];
+      if (this.clearFrom(x, y, Math.round(t * FPS))) return this.path[n];
+    }
+    return this.path[0];
   }
   // the light standing at (x, y) from frame f is at least REWIND_GAP outside every sight for the next REWIND_S s
   clearFrom(x: number, y: number, f: number): boolean {

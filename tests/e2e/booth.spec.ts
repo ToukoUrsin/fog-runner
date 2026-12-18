@@ -295,7 +295,7 @@ test.describe('the route that existed', () => {
 
 // Task 50.2: level 1's first catch is taken back under "SEEN — TRY AGAIN FROM HERE", held 1.2 s. Task 61.3: so is the
 // second; the third ends it. Task 51.1: back to a frame before the catch, the light clear of every sight there by
-// REWIND_GAP
+// REWIND_GAP. Task 69.1: back in time, the light where it was itself then (its path's last point)
 test.describe('the rewind on level 1', () => {
   test.skip(!existsSync('web/dist-test/data/index.json'), 'no level data in the test build');
 
@@ -324,8 +324,8 @@ test.describe('the rewind on level 1', () => {
       f.padA();
       while (f.state().state === 'play' && !f.rewind().rewound) { toEnemy(); f.tick(1, 30); }
       all();
-      const run = f.run(), clear = run.clearFrom(run.x, run.y, run.frame);
-      const rewound = f.rewind().rewound, at = { note: f.rewind().note, t: run.t, state: f.state().state, clear };
+      const run = f.run(), clear = run.clearFrom(run.x, run.y, run.frame), own = run.path[run.path.length - 1];
+      const rewound = f.rewind().rewound, at = { note: f.rewind().note, t: run.t, state: f.state().state, clear, own, here: [run.t, run.x, run.y] };
       f.tick(30, 30);
       const held = { note: f.rewind().note, t: f.run().t };
       f.tick(10, 30);
@@ -340,6 +340,7 @@ test.describe('the rewind on level 1', () => {
     expect(r.at).toMatchObject({ note: 'SEEN \u2014 TRY AGAIN FROM HERE', state: 'play' });
     expect(r.at.t).toBeLessThan(r.rewound.t);
     expect(r.at.t === 0 || r.at.clear, 'back at the start or where no sight comes within REWIND_GAP for 3 s').toBe(true);
+    expect(r.at.here, 'where the light itself was then').toEqual(r.at.own);
     expect(r.held, 'the game holds while the note shows').toEqual({ note: 'SEEN \u2014 TRY AGAIN FROM HERE', t: r.at.t });
     expect(r.after.note, 'the note is gone after 1.2 s').toBe('');
     expect(r.after.state).toBe('play');

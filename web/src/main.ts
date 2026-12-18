@@ -839,8 +839,8 @@ function playFrame(r: Run, dx: number, dy: number): boolean {
   return r.nearMisses.length > near;
 }
 // Task 50.2: each catch level 1 takes back (engine.ts rewind; Task 61.3: the first two) holds the game REWIND_HOLD_S
-// on the run where the rewind put it (Task 51.1: on the gold ghost's route, clear of every sight), under the rewind's
-// note, then play goes on from there
+// on the run where the rewind put it (Task 69.1: back in time, where the light itself was then, clear of every sight),
+// under the rewind's note, then play goes on from there
 const REWIND_HOLD_S = 1.2;
 function noteRewind() {
   rewoundAt = stateT; acc = 0; closeAt = -1; assistAt = -1; bump = null;

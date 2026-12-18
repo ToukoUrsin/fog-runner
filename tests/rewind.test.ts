@@ -1,10 +1,10 @@
 // Task 50.2: one rewind on level 1: the first catch does not end the run; a second catch ends the level; the replay
 // with the same rewinds scores what the game did. Task 61.3: level 1 forgives twice (two rewinds, the third catch ends
-// it). Task 51.1: the rewind goes back to the latest frame before the catch at which the level's route stands at least
-// REWIND_GAP outside every sight for REWIND_S s, the light on the route there (the start without a route), so following
-// the gold ghost from there is a real second chance.
+// it). Task 51.1: a real second chance, REWIND_GAP outside every sight for REWIND_S s. Task 69.1: it goes back in time,
+// never forward: the clock and the light return to the latest moment of the light's own path before the catch from
+// which it stays that clear, where the light was then (the start at 0 s without one), never onto the route ahead.
 import { describe, it, expect } from 'vitest';
-import { Run, Walk, LevelData, NWC, RC, FPS, NEAR_HOLD, REWIND_GAP, replayRoute } from '../web/src/engine.ts';
+import { Run, Walk, LevelData, NWC, RC, FPS, NEAR_HOLD, REWIND_GAP, REWIND_S, replayRoute } from '../web/src/engine.ts';
 import { Recorder, replay, rewindsFor } from '../web/src/record.ts';
 
 const OPEN = new Walk(new Uint8Array(NWC * NWC).fill(1));
@@ -21,18 +21,28 @@ const SIDE = RC + 200;
 function routed(): LevelData {
   return { ...level(1000 + SIDE), oracle_path: Array.from({ length: 110 }, () => [1, 0]) } as unknown as LevelData;
 }
-// holds (dx, dy) until the run is caught or its rewind is used; the position it had at each frame on the way
-function holdUntilSeen(r: Run, dx: number, dy: number): Map<number, [number, number]> {
-  const at = new Map<number, [number, number]>();
+// holds (dx, dy) until the run is caught or its rewind is used, noting in `at` the position it had at each frame
+function holdUntilSeen(r: Run, dx: number, dy: number, at = new Map<number, [number, number]>()): Map<number, [number, number]> {
   while (!r.outcome && !r.rewound) { at.set(r.frame, [r.x, r.y]); r.step(dx, dy); }
   return at;
 }
-// right below the enemy, then up into its sight
-function walkIntoIt(r: Run) {
-  while (r.x < 6000) r.step(1, 0);
-  holdUntilSeen(r, 0, 1);
+// right below the enemy, then up into its sight; the position it had at each frame on the way
+function walkIntoIt(r: Run): Map<number, [number, number]> {
+  const at = new Map<number, [number, number]>();
+  while (r.x < 6000) { at.set(r.frame, [r.x, r.y]); r.step(1, 0); }
+  return holdUntilSeen(r, 0, 1, at);
 }
 const fromEnemy = (x: number, y: number) => Math.hypot(x - 6000, y - 1000 - SIDE);
+// Task 69.1: the judge's idle exploit. A route straight right from the start; one enemy walks up toward the start at
+// 200 units a second and sees a light left standing there at 15 s; the route ahead is far from him all the while
+const IDLE_START: [number, number] = [1000, 5000];
+function idleLevel(): LevelData {
+  return {
+    id: 'idle', start: IDLE_START, goal: [9000, 5000], dur: 40, towers: [], events: [],
+    oracle_path: Array.from({ length: 110 }, () => [1, 0]),
+    players: [{ name: 'Busio', team: 'enemy', fan: false, samples: [[0, 1000, 5000 - RC - 3000], [20, 1000, 5000 - RC + 1000]], alive: [] }],
+  } as unknown as LevelData;
+}
 
 describe('the rewind', () => {
   it('gives level 1 two rewinds and the other levels none', () => {
@@ -46,23 +56,35 @@ describe('the rewind', () => {
     expect(r.rewound).toBeNull();
   });
 
-  it('puts the light on the route at the latest frame before the catch where it stays REWIND_GAP clear of every sight', () => {
-    const route = replayRoute(routed(), OPEN)!;
-    expect(route, 'the route passes the enemy unseen').not.toBeNull();
+  it('goes back in time to where the light itself was at the latest moment it stayed REWIND_GAP clear of every sight', () => {
     const r = new Run(routed(), OPEN, 1);
-    walkIntoIt(r);
+    const at = walkIntoIt(r);
     const caught = r.rewound!;
     expect(r.outcome).toBeNull();
     expect(caught).toMatchObject({ kind: 'caught', by: 'Busio' });
     expect(r.frame).toBeGreaterThan(0);
     expect(r.frame).toBeLessThan(Math.round(caught.t * FPS));
     expect(r.t).toBeCloseTo(r.frame / FPS, 9);
-    expect([r.x, r.y]).toEqual(route.pts[r.frame]);
+    expect([r.x, r.y], 'where the light was at that frame').toEqual(at.get(r.frame));
     expect(fromEnemy(r.x, r.y)).toBeGreaterThanOrEqual(RC + REWIND_GAP);
-    const [nx, ny] = route.pts[r.frame + 1];
-    expect(fromEnemy(nx, ny), 'the route is no longer that clear a frame later').toBeLessThan(RC + REWIND_GAP);
+    const [nx, ny] = at.get(r.frame + 3)!;
+    expect(fromEnemy(nx, ny), 'its next path point is no longer that clear').toBeLessThan(RC + REWIND_GAP);
     expect(r.path.every(([t]) => t <= r.t)).toBe(true);
+    expect(r.path[r.path.length - 1]).toEqual([r.t, r.x, r.y]);
     expect(r.rewinds).toBe(0);
+  });
+
+  it('an idle light seen at 15 s goes back to its own spot at an earlier time, never forward along the route', () => {
+    expect(replayRoute(idleLevel(), OPEN), 'the route reaches the goal unseen').not.toBeNull();
+    const r = new Run(idleLevel(), OPEN, 1);
+    while (!r.outcome && !r.rewound) r.step(0, 0);
+    const caught = r.rewound!;
+    expect(caught.t).toBeGreaterThan(14.9);
+    expect(caught.t).toBeLessThan(15.1);
+    expect([r.x, r.y]).toEqual(IDLE_START);
+    expect(r.t).toBeGreaterThan(9);
+    expect(r.t).toBeLessThanOrEqual(caught.t - REWIND_S);
+    expect(r.frame).toBe(Math.round(r.t * FPS));
   });
 
   it('standing still where it put the light is not seen', () => {
@@ -72,15 +94,16 @@ describe('the rewind', () => {
     expect(r.outcome?.kind).toBe('time');
   });
 
-  it('without a route goes back to the start', () => {
+  it('needs no route: on a level without one it goes back along the light\'s own path the same way', () => {
     const r = new Run(level(), OPEN, 1);
-    expect(r.route).toBeNull();
-    holdUntilSeen(r, 1, 0);
+    const at = holdUntilSeen(r, 1, 0);
     expect(r.rewound).not.toBeNull();
-    expect([r.frame, r.x, r.y]).toEqual([0, ...level().start]);
+    expect(r.frame).toBeGreaterThan(0);
+    expect([r.x, r.y]).toEqual(at.get(r.frame));
+    expect(r.x).toBeLessThanOrEqual(6000 - RC - REWIND_GAP);
   });
 
-  it('a catch before the route is ever clear goes back to the start', () => {
+  it('a catch before the light was ever clear goes back to the start at 0 s', () => {
     const near: LevelData = { ...routed(), start: [6000 - 400, 1000] };
     const r = new Run(near, OPEN, 1);
     holdUntilSeen(r, 0, 1);
@@ -100,11 +123,16 @@ describe('the rewind', () => {
 
   it("level 1's two rewinds take back two catches; the third ends the level", () => {
     const r = new Run(level(), OPEN, rewindsFor(0));
-    const catches: number[] = [];
+    const catches: number[] = [], at = new Map<number, [number, number]>();
     while (!r.outcome) {
       const left = r.rewinds;
+      if (!at.has(r.frame)) at.set(r.frame, [r.x, r.y]);
       r.step(1, 0);
-      if (r.rewinds < left) { catches.push(r.rewound!.t); expect([r.frame, r.x, r.y]).toEqual([0, ...level().start]); }
+      if (r.rewinds < left) {
+        catches.push(r.rewound!.t);
+        expect(r.t).toBeLessThan(r.rewound!.t);
+        expect([r.x, r.y]).toEqual(at.get(r.frame));
+      }
     }
     expect(catches).toHaveLength(2);
     expect(r.rewinds).toBe(0);
@@ -155,5 +183,13 @@ describe('the replay of a rewound run', () => {
   it('without the rewind the same input is caught', () => {
     const { input } = played();
     expect(replay(routed(), OPEN, input).outcome?.kind).toBe('caught');
+  });
+
+  it('rewinds an idle light as the game does: back to its own spot, so it is seen there again at 15 s and scores 0', () => {
+    const again = replay(idleLevel(), OPEN, '', 1);
+    expect(again.rewound).not.toBeNull();
+    expect(again.outcome).toMatchObject({ kind: 'caught', x: IDLE_START[0], y: IDLE_START[1] });
+    expect(again.outcome!.t).toBeCloseTo(again.rewound!.t, 9);
+    expect(again.score()).toBe(0);
   });
 });

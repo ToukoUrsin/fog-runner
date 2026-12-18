@@ -3,7 +3,7 @@
 // each catch: when and where, by whom, how far behind the route it was then (seconds behind the route's time at the
 // route point nearest it, and units from where the route is at that moment), and what the ghost showed the fan then
 // (WAIT, or how far ahead of the light it walked). Per level: the rate, the rate with level 1's rewinds (two since
-// Task 61.3; engine.ts rewind: back onto the route where it stays clear of every sight, Task 51.1), the catches by
+// Task 61.3; engine.ts rewind: back in time to where the light was, clear of every sight, Task 69.1), the catches by
 // whom, and the first one in full.
 // usage: node scripts/ghostcatch.mjs [web/public/data] [lead s] [early WAIT s]   (ghostTune.ts's by default)
 import path from 'node:path';
