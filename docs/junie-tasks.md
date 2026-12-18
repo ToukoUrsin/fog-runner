@@ -718,3 +718,7 @@ SyntaxError: Identifier 'NO_PINGS' has already been declared (server/server.mjs:
 3. tests/e2e/booth.spec.ts:1972 "labels in the first seconds at 844x390": "2842357-g2-2807-vulcan-home play 1.0 s: YOU drawn" expected true, received false (Task 61.6's compact phone HUD or 61.1's camera hides YOU).
 4-5. tests/e2e/booth.spec.ts:2220 "the map fills the screen at 1280x720 / 844x390": "0 s into play: all-black columns of 1280: expected 0, received 18" (and 14 of 693): Task 61.1's zoomed-out booth camera shows past the map's edge; clamp the camera so the map always fills the screen (zoom in as far as needed at the edges).
 Fix code or test, whichever is wrong against Tasks 28.1, 46.3, 56.1 and 61 in docs/junie-tasks.md, keeping each test's meaning.
+
+## Task 64: the cold-load test after Task 63
+
+tests/e2e/coldload.spec.ts:32 "attract shows within 3 s on an empty cache at 10 Mbit/s and 40 ms": 5,374 ms. Files fetched before attract: fonts (Inter-SemiBold 16,700 B, FogMono-Medium 12,624, Inter-Bold 16,556), assets pairing.js 16,448, main.js 141,225, line.js 3,325, lesson.js 3,397, data index.json 1,735, walk.bin 1,342, map.webp 87,942: about 300 KB, which is 0.3 s at 10 Mbit/s, so the wait is elsewhere. Since Task 61 the attract screen may wait on a server call (booth code, /api/where, pings) or on the booth palette and camera setup. Find what attract waits for (add timing marks the test can read), make attract show without waiting for any server call other than the level index, and keep the 3 s budget. Do not raise the budget.
