@@ -484,8 +484,12 @@ test.describe('the line calls a real chase', () => {
       await game.waitForFunction(() => (window as any).__fog.pings().length === 2, null, { timeout: 1800, polling: 50 });
       expect(await game.evaluate(() => (window as any).__fog.lightCovered()), 'the rings leave the light as it was').toBe(0);
 
-      // marked for 5 s of play from the ping (Task 61.2), then the tail is the short one again
-      await game.waitForFunction(() => (window as any).__fog.marked().length === 0, null, { timeout: 8000, polling: 100 });
+      // marked for 5 s of play from the ping (Task 61.2), then the tail is the short one again; the clock is the test's
+      // (manual), so play is stepped: still marked 4 s on, gone once the 5 s are over
+      expect(await game.evaluate(() => (window as any).__fog.step(4 * 60)), 'still playing 4 s after the ping').toBe('play');
+      expect(await game.evaluate(() => (window as any).__fog.marked()), 'marked 4 s after the ping').toContain(spots.enemy!.name);
+      await game.evaluate(() => (window as any).__fog.step(75));
+      expect(await game.evaluate(() => (window as any).__fog.marked()), 'unmarked 5 s after the ping').toEqual([]);
       await board.waitForFunction(() => (window as any).__board.chase()?.tails === 0, null, { timeout: 2000, polling: 50 });
       expect(errors).toEqual([]);
     } finally {
