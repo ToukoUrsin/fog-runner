@@ -757,3 +757,42 @@ Fix code or tests, keeping each test's meaning.
 1. Only two levels pass Task 65.1's short-and-clear rule with the ghost rate even fully relaxed: 2842357-g2-2807-vulcan-home (0.86) and 2911104-g1-2337-blaber-pit (0.98). Decision (the lead's): level 1 alternates between the levels that qualify, with a minimum pool of 2 (never the same level two days running); only if fewer than 2 qualify does the old fallback apply, and it still never picks a level under the ghost rate. Update GHOST_POOL_MIN, daily.ts and the tests in tests/daily.test.ts ("chooses level 1 by the ghost", "keeps at least three levels to open on") and tests/guide-route.test.ts to 2, and the README sentence about level 1 to say it alternates between two short, clear levels.
 2. tests/sights.test.ts "the booth play camera > keeps the eased camera on the map at its own span, the runner on the screen": "case 33: the runner on the screen: expected false to be true". Task 65.4 (keep the runner out from under HUD panels) or 65.2's framing pushes the runner off screen in that case; fix so the runner is always on screen and out from under the HUD (shift, then zoom out if both cannot hold).
 3. tests/e2e/booth.spec.ts:2061 "the goal arrow points at the goal ... in the flat and the slab view": "2825047-g2-2618-zven-pit camera at level start: on the goal's side: expected > 0, received -85753.99". Task 65.3's start-of-level fix still points away on this level at the start; fix it.
+
+## Task 68: two unit tests after Task 67
+
+Task 68: two unit tests after Task 67 (everything else passes: pytest 104, vitest 1058 of 1060, Playwright 210 of 211 with 1 skipped, the Docker image builds). tests/guide.test.ts "the play camera keeps the light and the ghost out from under the HUD": "never pushes the runner off the screen, at any span, anywhere on the map" (case 48: "nothing under a panel, left alone": the camera moved although nothing was under a panel) and "the runner and the ghost under the TIME panel at the map's top-right: both clear, HUD_GAP below it" (expected 12500, received 12450):
+FAIL  tests/guide.test.ts > the play camera keeps the light and the ghost out from under the HUD > the runner and the ghost under the TIME panel at the map's top-right: both clear, HUD_GAP below it, the camera moved up only
+AssertionError: expected 12450 to be 12500 // Object.is equality
+
+- Expected
++ Received
+
+- 12500
++ 12450
+
+ ❯ tests/guide.test.ts:330:18
+--
+ FAIL  tests/guide.test.ts > the play camera keeps the light and the ghost out from under the HUD > never pushes the runner off the screen, at any span, anywhere on the map
+AssertionError: case 48: nothing under a panel, left alone: expected { cx: 5996.999056365553, …(2) } to deeply equal { cx: 5996.999056365553, …(2) }
+
+- Expected
++ Received
+
+  Object {
+    "cx": 5996.999056365553,
+-   "cy": 2576.8306844111066,
++   "cy": 2542.364109979642,
+    "span": 5153.661368822213,
+  }
+
+--
+ Test Files  1 failed | 41 passed (42)
+      Tests  2 failed | 1058 passed (1060)
+   Start at  05:32:21
+   Duration  450.89s (transform 1.51s, setup 0ms, collect 3.51s, tests 513.41s, environment 7ms, prepare 2.61s)
+
+MEASURE_OK
+DOCKER_OK
+
+Running 211 tests using 6 workers
+Task 67.2's shift-then-zoom changed the camera where nothing is under a panel and clamps 50 units short at the map's top-right. Fix the code (no move when nothing is under a panel; the clamp may not undo the HUD gap) or the tests if they no longer match Tasks 65.4 and 67.2, and say which.
