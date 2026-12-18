@@ -732,3 +732,22 @@ Both judges after Task 64 played today's level 1 (Cloud9 Kia vs Team Liquid, the
 4. "The runner and the gold ghost pass under the top-right TIME panel near the end of level 1: YOU and THIS WAY are half hidden." The camera keeps the runner and the ghost out from under every HUD panel (shift the camera, as Task 28.4 does for enemy dots).
 5. "At 1920x1080 ally and enemy name labels about 60 px tall overlap domes and each other." Name labels are at most 28 px at 1920x1080 (scaled), take free spots, and never overlap one another; extend the label test.
 Keep sight radii and speed as they are; keep every other test passing.
+
+## Task 66: Task 65 broke the build
+
+A clean remote run at 4cc352b: pytest 104 pass, but a TypeScript file no longer compiles, so the Docker build fails ("npx vite build web" exits 1) and four vitest files (card, guide, sights, slab) fail to load:
+FAIL  tests/sights.test.ts [ tests/sights.test.ts ]
+ FAIL  tests/slab.test.ts [ tests/slab.test.ts ]
+Error: Transform failed with 1 error:
+<repo>/web/src/guide.ts:351:6: ERROR: The symbol "ARROW_STEP" has already been declared
+  Plugin: vite:esbuild
+  File: <repo>/web/src/guide.ts:351:6
+  
+  The symbol "ARROW_STEP" has already been declared
+  349|  // where neither does (searched every ARROW_STEP px both ways); with no such spot it stays where it is.
+  350|  export type Circle = [number, number, number];
+  351|  const ARROW_STEP = 8;
+Fix the syntax/type error first (run nothing: read the file the error names).
+Then: (a) tests/daily.test.ts on the shipped index: Task 65.1's short level-1 pool has only 2 levels (2842357-g2-2807-vulcan-home 0.86, 2911104-g1-2337-blaber-pit 0.98) and the 60-day test picked 2911104-g2-2325-blaber-pit (ghost rate 0.1): the pool must keep 3 by relaxing in this order: the arrival limit (to 36 s), then the "at most 2 sights near the route's end" limit (to 3, then 4), never the ghost rate; and the fallback must never pick a level under the ghost rate. (b) The Playwright failures (likely the same broken module in the page or the server replay, which answered 400 "the server replays the run"):
+sed: -e expression #1, char 19: Unmatched ) or \)
+Fix code or tests, keeping each test's meaning.
