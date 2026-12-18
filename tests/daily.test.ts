@@ -11,7 +11,7 @@ import {
   FAIR_ARRIVAL_MAX_S, MOVING_MIN, keepsClear, clearGap, ROUTE_GAP_MIN, ROUTE_GAP_FLOOR, CLEAR_MIN, DailyEntry,
   ARROW_RATE_MIN, isGuided, fairCasual, FAIR_CASUAL_RELAXED, GHOST_RATE_MIN, isFollowable, fallbackGhost, ghostPool,
   hasQuietStart, GHOST_POOL_MIN, startsClear, START_CLEAR_S, START_CLEAR_MIN, SHORT_ARRIVAL_S, SHORT_ARRIVAL_MAX_S,
-  END_SIGHTS_S, END_SIGHTS_NEAR, END_SIGHTS_MAX, endsClear, shortArrival, shortPool,
+  END_SIGHTS_S, END_SIGHTS_NEAR, END_SIGHTS_MAX, endsClear, shortArrival, shortPool, END_SIGHTS_RELAXED, shortEnds,
 } from '../web/src/daily';
 import { startGap, LevelData } from '../web/src/engine';
 
@@ -421,23 +421,39 @@ describe('the first level is chosen by the gold ghost', () => {
   it('falls back to rookie levels and their best three ghost rates when fewer than three qualify by the ghost', () => {
     const unguided = { ...ghosted('unguided', 1), arrow_rate: ARROW_RATE_MIN - 0.1 };
     const ls = [ghosted('a', 0.9), ghosted('b', 0.5), ghosted('c', 0.4), ghosted('d', 0.1), ghosted('pro', 0.7, 2), unguided];
+    const unfollowed = ls.filter(l => l.id !== 'unguided').map(l => l.id === 'a' ? ghosted('a', GHOST_RATE_MIN - 0.01) : l);
+    expect(ghostPool(unfollowed)).toEqual([]);
+    expect(fallbackGhost(unfollowed)).toBe(0.4);
+    expect(firstPool(unfollowed).map(l => l.id)).toEqual(['a', 'b', 'c']);
+    // Task 66: with levels the ghost gets out of, level 1 stays on them rather than fall back under GHOST_RATE_MIN
     expect(ghostPool(ls).map(l => l.id)).toEqual(['a', 'unguided']);
     expect(fallbackGhost(ls)).toBe(0.4);
-    expect(firstPool(ls).map(l => l.id)).toEqual(['a', 'b', 'c']);
+    expect(firstPool(ls).map(l => l.id)).toEqual(['a', 'unguided']);
   });
 
   it('falls back when the featured level is the third that qualifies', () => {
-    const ls = [followed('x', 1, 2), followed('y', 0.9, 3), followed('feat', 1, 3), ghosted('a', 0.7), ghosted('b', 0.6), ghosted('c', 0.5)];
+    const ls = [followed('x', 1, 2), followed('y', 0.9, 3), followed('feat', 1, 3), casualOf('a', 0.7), casualOf('b', 0.65), casualOf('c', 0.62)];
     expect(firstPool(ls).map(l => l.id)).toEqual(['x', 'y', 'feat']);
     expect(firstPool(ls, 'feat').map(l => l.id)).toEqual(['a', 'b', 'c']);
     expect(new Set(firstsOf(ls))).toEqual(new Set(['a', 'b', 'c']));
   });
 
   it("falls back to Task 48's casual rate relaxing to keep three, never taking a level under the best three's ghost rate", () => {
-    const ls = [ghosted('a', 0.9), ghosted('b', 0.6), ghosted('casual-55', 0.5, 1, 0.56), ghosted('d', 0.1), ghosted('pro', 0.85, 2)];
+    const ls = [ghosted('a', 0.79), ghosted('b', 0.6), ghosted('casual-55', 0.5, 1, 0.56), ghosted('d', 0.1), ghosted('pro', 0.79, 2)];
     expect(fallbackGhost(ls)).toBe(0.5);
     expect(fairCasual(ls)).toBe(0.55);
     expect(firstPool(ls).map(l => l.id)).toEqual(['a', 'b', 'casual-55']);
+  });
+
+  // Task 66: the shipped index's fallback drew 2911104-g2-2325-blaber-pit, ghost follower 10%
+  it('never falls back to a level under the ghost rate while any level reaches it', () => {
+    const ls = [followed('x', 0.86, 3), followed('y', 0.98, 2), ghosted('a', 0.24), ghosted('b', 0.14), ghosted('c', 0.1)];
+    expect(fallbackGhost(ls)).toBe(0.1);
+    expect(firstPool(ls).map(l => l.id)).toEqual(['x', 'y']);
+    expect(new Set(firstsOf(ls))).toEqual(new Set(['x', 'y']));
+    const long = ls.map(l => l.id === 'x' || l.id === 'y' ? { ...l, arrival: 44.8 } : l);
+    expect(shortPool(long)).toEqual([]);
+    expect(firstPool(long).map(l => l.id)).toEqual(['x', 'y']);   // the ghost pool before a level under the rate
   });
 
   it('keeps the fallback rule as it was for an index without ghost_rate', () => {
@@ -534,6 +550,31 @@ describe('the first level is short and ends clear', () => {
     expect(firstsOf(ls)).not.toContain('g-converge');
     expect(firstPool([ending(casualOf('g-only', 0.9), 5)]).map(l => l.id)).toEqual(['g-only']);   // never an empty pool
   });
+
+  // Task 66: the shipped short pool held two (2842357-g2-2807-vulcan-home 86%, 2911104-g1-2337-blaber-pit 98%)
+  it('relaxes the end limit to 3, then 4, once the arrival is at 36 s, only as far as it takes, never the ghost rate', () => {
+    const two = [followed('a', 0.86, 3, 1000, 23.967), followed('b', 0.98, 2, 1000, 31.5)];
+    const crowded = ending(followed('crowded', 0.9, 2, 1000, 20), 5);
+    expect(END_SIGHTS_RELAXED).toEqual([3, 4]);
+    const three = [...two, ending(followed('c', 0.84, 3, 1000, 23.1), 3), crowded, ghosted('under', 0.1)];
+    expect(shortArrival(three)).toBe(SHORT_ARRIVAL_MAX_S);
+    expect(shortEnds(three)).toBe(3);
+    expect(firstPool(three).map(l => l.id)).toEqual(['a', 'b', 'c']);
+    const four = [...two, ending(followed('c', 0.84, 3, 1000, 23.1), 4), crowded];
+    expect(shortEnds(four)).toBe(4);
+    expect(shortPool(four).map(l => l.id)).toEqual(['a', 'b', 'c']);
+    const none = [...two, crowded, followed('long', 0.9, 1, 1000, 36.5), ending(followed('slow', 0.7, 2, 1000, 20), 0)];
+    expect(shortEnds(none)).toBe(END_SIGHTS_MAX);
+    expect(shortPool(none).map(l => l.id)).toEqual(['a', 'b']);
+  });
+
+  it('relaxes the arrival before the end limit', () => {
+    const ls = [followed('a', 0.9, 1, 1000, 23), followed('b', 0.9, 2, 1000, 25), ending(followed('crowd', 0.9, 2, 1000, 21), 3),
+      followed('c', 0.9, 3, 1000, 34)];
+    expect(shortArrival(ls)).toBe(34);
+    expect(shortEnds(ls)).toBe(END_SIGHTS_MAX);
+    expect(shortPool(ls).map(l => l.id)).toEqual(['a', 'b', 'c']);
+  });
 });
 
 type Index = { levels: DailyEntry[]; featured: string | null };
@@ -570,7 +611,8 @@ describe('the daily pick on the shipped index', () => {
   // 2764759-g3-2820-thanatos-pit (86%), 2842357-g2-2807-vulcan-home (86%) or 2825047-g2-2618-zven-pit (84%); the old
   // pool (2825044-g4-2404, 2911104-g2-2325, 3000378-g2-3235) got 10-24% and is out. Task 65.1: 2764759-g3-2820 (a
   // 44.8 s route, the judges' level) is out on its length; the others arrive in 23.1, 24.0 and 31.5 s (a 32 s limit),
-  // and stay in while their end_sights_5s (measured remotely) is 2 or fewer
+  // and stay in while their end_sights_5s (measured remotely) is 2 or fewer. Task 66: the remote index left two at 2
+  // (2825047-g2-2618 out on its end), so the arrival relaxes to 36 s and then the end limit to 3, then 4
   if (hasIndex) it('chooses level 1 by the ghost: at least three levels the ghost follower gets out of 80% of the time', () => {
     const ix = readIndex();
     const refresh = 'node scripts/arrow.mjs && cd pipeline && python3 publish.py --index';
@@ -579,15 +621,17 @@ describe('the daily pick on the shipped index', () => {
     expect(pool.length, pool.map(l => `${l.id} ${l.ghost_rate}`).join(', ')).toBeGreaterThanOrEqual(GHOST_POOL_MIN);
     expect(firstPool(ix.levels, ix.featured)).toEqual(pool);
   });
-  if (hasIndex) it(`level 1 is short (within ${SHORT_ARRIVAL_MAX_S} s) and ends clear of all but ${END_SIGHTS_MAX} sights (Task 65.1)`, () => {
+  const endMost = END_SIGHTS_RELAXED[END_SIGHTS_RELAXED.length - 1];
+  if (hasIndex) it(`level 1 is short (within ${SHORT_ARRIVAL_MAX_S} s) and ends clear of all but ${endMost} sights (Tasks 65.1, 66)`, () => {
     const ix = readIndex();
     expect(ix.levels.every(l => l.end_sights_5s !== undefined), 'index.json has no end_sights_5s field: cd pipeline && python3 publish.py --index').toBe(true);
     const limit = shortArrival(ix.levels, ix.featured);
     expect(limit).toBeLessThanOrEqual(SHORT_ARRIVAL_MAX_S);
     for (const l of firstPool(ix.levels, ix.featured)) {
       expect(l.arrival ?? Infinity, l.id).toBeLessThanOrEqual(limit);
-      expect(l.end_sights_5s ?? 0, l.id).toBeLessThanOrEqual(END_SIGHTS_MAX);
+      expect(l.end_sights_5s ?? 0, l.id).toBeLessThanOrEqual(shortEnds(ix.levels, ix.featured));
     }
+    expect(shortEnds(ix.levels, ix.featured)).toBeLessThanOrEqual(endMost);
   });
   if (hasIndex) it('opens 60 consecutive days on a level from that pool, never the same two days running, level 2 another, the featured level third', () => {
     const ix = readIndex();
