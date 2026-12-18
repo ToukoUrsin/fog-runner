@@ -70,16 +70,21 @@ export function rewindsFor(i: number): number { return i === 0 ? LEVEL1_REWINDS 
 
 // The level played again on the recorded input, with the rewinds it had and the line's pings it heard (pingsText).
 // Input after the level ended is ignored; once the input runs out the light stands still until the level ends.
-export function replay(L: LevelData, walk: Walk, input: string, rewinds = 0, pings = ''): Run {
+// played, when given, records the moves taken from the input (playedText).
+export function replay(L: LevelData, walk: Walk, input: string, rewinds = 0, pings = '', played?: Recorder): Run {
   const r = new Run(L, walk, rewinds);
   const step = pingStepper(r, heardPings(pings) ?? []);
   for (const [dx, dy] of moves(input)) {
     if (r.outcome) break;
     step(dx, dy);
+    played?.push(dx, dy);
   }
   while (!r.outcome) step(0, 0);
   return r;
 }
+// Task 69.2: the moves a replay took from an input, without the standing still it ends on (which the replay adds
+// anyway): two inputs that play the same moves are the same run, whatever either sent after its level ended
+export function playedText(played: Recorder): string { return played.text().replace(/(?:\d+e)+$/, ''); }
 // a step of r that first hears the pings due by then
 export function pingStepper(r: Run, pings: HeardPing[]): (dx: number, dy: number) => void {
   let i = 0;

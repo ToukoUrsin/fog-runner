@@ -9,7 +9,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Walk } from '../web/src/engine.ts';
-import { replay, isInput, isPingsText, rewindsFor } from '../web/src/record.ts';
+import { replay, isInput, isPingsText, rewindsFor, Recorder, playedText } from '../web/src/record.ts';
 import { LEVELS_PER_RUN, pickLevels, today } from '../web/src/daily.ts';
 import { topRuns } from '../web/src/rows.ts';
 import { boothCodeFrom, isBoothCode, isPair, newBoothCode } from '../web/src/pairing.ts';
@@ -128,20 +128,26 @@ function walkMask() {
   walk ??= new Walk(new Uint8Array(fs.readFileSync(path.join(LEVELS, 'walk.bin'))));
   return walk;
 }
-// the run's score as the engine replays it (level 1 with its rewinds and each level with the line's pings, as the game
-// played it), or null when the run is not on today's three levels
-function replayedScore(run, day) {
+// the run as the engine replays it (level 1 with its rewinds and each level with the line's pings, as the game played
+// it): its score and the key of the moves it played (movesKey), or null when the run is not on today's three levels
+function replayed(run, day) {
   const { ids, levels } = todaysLevels(day);
   if (run.levels.some((id, i) => id !== ids[i])) return null;
   const w = walkMask();
-  return levels.reduce((sum, L, i) => sum + replay(L, w, run.inputs[i], rewindsFor(i), run.pings[i]).score(), 0);
+  const played = levels.map(() => new Recorder());
+  const score = levels.reduce((sum, L, i) => sum + replay(L, w, run.inputs[i], rewindsFor(i), run.pings[i], played[i]).score(), 0);
+  return { score, moves: movesKey(played.map(playedText)) };
 }
-// a run sent twice (an offline booth retrying) is stored once
-function storeRun(day, run, score) {
+// Task 69.2: the same moves on each level give the same key, kept on the run's row (never shown on a board)
+const movesKey = texts => crypto.createHash('sha256').update(texts.join('/')).digest('base64url').slice(0, 22);
+// a run sent twice (an offline booth retrying) is stored once; null when another run on today's board played the same
+// moves on every level (Task 69.2: a run re-posted under a new id and new initials)
+function storeRun(day, run, { score, moves }) {
   const kept = load(day);
   const seen = run.id && kept.find(e => e.run === run.id);
   if (seen) return { ok: true, rank: rankOf(kept, seen), score: seen.score };
-  const row = { initials: run.initials, score, at: Date.now(), ...(run.id ? { run: run.id } : {}) };
+  if (kept.some(e => e.moves === moves)) return null;
+  const row = { initials: run.initials, score, at: Date.now(), moves, ...(run.id ? { run: run.id } : {}) };
   const s = topRuns([...kept, row]);
   save(day, s.slice(0, KEPT_PER_DAY));
   pushToWatchers();
@@ -544,11 +550,15 @@ function postScore(req, res) {
 function answerRun(res, body) {
   const run = body === null ? null : parseRun(body);
   if (!run) return send(res, 400, { error: 'bad run' });
+  if (run.inputs.every(s => s === '')) return send(res, 400, { error: 'no input' });
   const day = today();
   try { todaysLevels(day); walkMask(); } catch (e) { console.error('levels', e.message); return send(res, 503, { error: 'no level data' }); }
-  const score = replayedScore(run, day);
-  if (score === null) return send(res, 400, { error: "not today's levels" });
-  send(res, 200, storeRun(day, run, score));
+  const played = replayed(run, day);
+  if (!played) return send(res, 400, { error: "not today's levels" });
+  if (played.score <= 0) return send(res, 400, { error: 'the run scores 0' });
+  const stored = storeRun(day, run, played);
+  if (!stored) return send(res, 400, { error: "the same inputs as a run on today's board" });
+  send(res, 200, stored);
 }
 function serveStatic(pathname, req, res) {
   let p;

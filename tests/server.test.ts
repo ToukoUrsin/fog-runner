@@ -67,6 +67,9 @@ const run = (initials: string, inputs: string[], extra: Partial<RunBody> = {}): 
 // a run that walks right for `frames` frames on each level and stands still after, unseen until the time is up: per level
 // 3.45 progress points a frame, nothing for the time survived
 const walked = (initials: string, frames: number, extra: Partial<RunBody> = {}) => run(initials, Array(3).fill(frames ? `${frames}f` : ''), extra);
+// the same walk after standing still for `wait` frames first: the same score as walked, other inputs (Task 69.2: the
+// server refuses a run whose inputs copy one on today's board)
+const waited = (initials: string, wait: number, frames: number) => run(initials, Array(3).fill(`${wait}e${frames}f`));
 const pts = (frames: number) => openScore(walked('', frames).inputs);
 
 // A web root with two files, the open levels, a secret next to it and a sibling folder whose name starts with the root's name.
@@ -228,7 +231,7 @@ describe('GET /api/scores', () => {
   });
 
   it("returns today's top 10, high to low", async () => {
-    const frames = [10, 100, 0, 50, 140, 1, 30, 70, 5, 120, 20, 60];
+    const frames = [10, 100, 3, 50, 140, 1, 30, 70, 5, 120, 20, 60];
     for (const [i, f] of frames.entries()) {
       const r = await post(s, walked('ABCDEFGHIJKL'.slice(i, i + 1).repeat(3), f));
       expect(r.status).toBe(200);
@@ -266,9 +269,9 @@ describe('POST /api/scores validation', () => {
 
   const win = openScore([WIN, WIN, WIN]);
   it('accepts three letters and uppercases them', async () => {
-    expect((await post(s, walked('abc', 0))).status).toBe(200);
+    expect((await post(s, walked('abc', 10))).status).toBe(200);
     expect((await post(s, run('XyZ', [WIN, WIN, WIN]))).status).toBe(200);
-    expect(plain((await board(s)).scores)).toEqual([{ initials: 'XYZ', score: win }, { initials: 'ABC', score: 0 }]);
+    expect(plain((await board(s)).scores)).toEqual([{ initials: 'XYZ', score: win }, { initials: 'ABC', score: pts(10) }]);
   });
 
   const ok = { levels: IDS, inputs: ['10f', '10f', '10f'] };
@@ -325,7 +328,7 @@ describe('POST /api/scores validation', () => {
   }
 
   it('stores none of the rejected runs', async () => {
-    const expected = [{ initials: 'XYZ', score: win }, { initials: 'ABC', score: 0 }];
+    const expected = [{ initials: 'XYZ', score: win }, { initials: 'ABC', score: pts(10) }];
     expect(plain((await board(s)).scores)).toEqual(expected);
     expect(stored(dataDir)).toEqual(expected);
   });
@@ -360,8 +363,10 @@ describe('replayed scores', () => {
   });
 
   it('input after the level ended changes nothing', async () => {
-    const r = await post(s, run('PAS', ['148f9999d', WIN, WIN]));
-    expect(JSON.parse(r.body).score).toBe(win);
+    const late = '1e200f';   // level 3 a frame later than WIN, so this run is not a copy of it
+    const r = await post(s, run('PAS', ['148f9999d', WIN, late]));
+    expect(r.status).toBe(200);
+    expect(JSON.parse(r.body).score).toBe(openScore([WIN, WIN, late]));
   });
 
   it("refuses level ids that are not today's three with 400", async () => {
@@ -372,11 +377,51 @@ describe('replayed scores', () => {
   });
 
   it('stores a run sent twice (an offline booth retrying) once', async () => {
-    const body = walked('TWC', 40, { id: 'retry0001' });
+    const body = walked('TWC', 41, { id: 'retry0001' });
     const first = JSON.parse((await post(s, body)).body);
     const again = JSON.parse((await post(s, body)).body);
     expect(again).toEqual(first);
     expect(stored(dataDir).filter(e => e.initials === 'TWC')).toHaveLength(1);
+  });
+});
+
+// Task 69.2, the judges' cases: "A run's inputs can be re-posted under a new id and new initials." and "POST
+// /api/scores with empty inputs returned 200 rank 4 (rescored to 0)"
+describe('runs the board refuses', () => {
+  const dataDir = tempDir('refused');
+  let s: Server;
+  beforeAll(async () => { s = await startServer(dataDir); });
+  afterAll(() => s.stop());
+  const error = (r: { body: string }) => JSON.parse(r.body).error;
+
+  it('refuses a run with no input, or one that scores 0, with 400 and the reason', async () => {
+    const empty = await post(s, walked('EMP', 0));
+    expect(empty.status).toBe(400);
+    expect(error(empty)).toBe('no input');
+    const still = await post(s, run('STL', ['5e', '5e', '5e']));
+    expect(still.status).toBe(400);
+    expect(error(still)).toBe('the run scores 0');
+  });
+
+  it("refuses a copy of a run on today's board under a new id and initials, input after the level ended included", async () => {
+    const first = await post(s, run('ORG', [WIN, WIN, WIN], { id: 'original01' }));
+    expect(first.status).toBe(200);
+    for (const copy of [run('CPY', [WIN, WIN, WIN], { id: 'copycat001' }), run('CPZ', ['148f9999d', WIN, '200f5e'])]) {
+      const r = await post(s, copy);
+      expect(r.status).toBe(400);
+      expect(error(r)).toBe("the same inputs as a run on today's board");
+    }
+  });
+
+  it('still stores a retry of the same run once, and a run that differs on one level', async () => {
+    const again = await post(s, run('ORG', [WIN, WIN, WIN], { id: 'original01' }));
+    expect(again.status).toBe(200);
+    expect((await post(s, run('ONE', [WIN, WIN, '1e200f']))).status).toBe(200);
+    expect(stored(dataDir).map(e => e.initials).sort()).toEqual(['ONE', 'ORG']);
+  });
+
+  it('keeps what it compares off the board', async () => {
+    for (const e of (await board(s)).scores) expect(Object.keys(e)).not.toContain('moves');
   });
 });
 
@@ -396,8 +441,8 @@ describe('one board: the server and the game list the same rows', () => {
 
   it('each signed row merges into the game board as the server merges it: one row per run', async () => {
     let game: Entry[] = [];
-    for (const [initials, frames] of runs) {
-      expect((await post(s, walked(initials, frames))).status).toBe(200);
+    for (const [i, [initials, frames]] of runs.entries()) {
+      expect((await post(s, waited(initials, i + 1, frames))).status).toBe(200);
       const server = (await board(s)).scores as (Entry & { at: number })[];
       // as main.ts signs it, on the booth's clock: here the server's (pinned by clock.cjs), half a second before it stored the run
       const row = { initials, score: pts(frames), at: Math.max(...server.map(e => e.at)) - 500 };
@@ -494,7 +539,8 @@ function assistLevel(id: string): LevelData {
 }
 describe('a replayed run with line assists', () => {
   let s: Server;
-  beforeAll(async () => { s = await startServer(tempDir('assist'), NOON, makeSite(true, assistLevel).webRoot); });
+  const site = makeSite(true, assistLevel);
+  beforeAll(async () => { s = await startServer(tempDir('assist'), NOON, site.webRoot); });
   afterAll(() => s.stop());
 
   const PINGS: HeardPing[] = [[0, ...ASSIST_AT, 1], [0, ...ASSIST_AT, 2]];
@@ -513,8 +559,14 @@ describe('a replayed run with line assists', () => {
     const withPings = await post(s, run('LAS', games.map(g => g.input), { pings: Array(3).fill(pingsText(PINGS)) }));
     expect(withPings.status).toBe(200);
     expect(JSON.parse(withPings.body).score).toBe(inGame);
-    const without = await post(s, run('NOP', games.map(g => g.input)));
-    expect(JSON.parse(without.body).score).toBe(inGame - 3 * ASSIST_POINTS);
+    // the same inputs again would be a copy of LAS (Task 69.2), so the run without pings goes to a server of its own
+    const other = await startServer(tempDir('assist-nop'), NOON, site.webRoot);
+    try {
+      const without = await post(other, run('NOP', games.map(g => g.input)));
+      expect(JSON.parse(without.body).score).toBe(inGame - 3 * ASSIST_POINTS);
+    } finally {
+      await other.stop();
+    }
   });
 
   it('answers pings that are not three recorded ping texts with 400', async () => {
@@ -618,7 +670,7 @@ describe('POST /api/scores rate limit', () => {
   afterAll(() => s.stop());
 
   it(`allows ${RATE_MAX_POSTS} POSTs a minute from one IP and answers the next with 429`, async () => {
-    for (let i = 0; i < RATE_MAX_POSTS; i++) expect((await post(s, walked(letters(i), i))).status).toBe(200);
+    for (let i = 0; i < RATE_MAX_POSTS; i++) expect((await post(s, walked(letters(i), i + 1))).status).toBe(200);
     expect((await post(s, run('ZZZ', [WIN, WIN, WIN]))).status).toBe(429);
   });
 
