@@ -796,3 +796,10 @@ DOCKER_OK
 
 Running 211 tests using 6 workers
 Task 67.2's shift-then-zoom changed the camera where nothing is under a panel and clamps 50 units short at the map's top-right. Fix the code (no move when nothing is under a panel; the clamp may not undo the HUD gap) or the tests if they no longer match Tasks 65.4 and 67.2, and say which.
+
+## Task 69: four judge-found bugs after Task 68
+
+1. "The 'rewind' does not rewind time: the level clock ran 14.53 -> 15.37 -> 15.37 -> 16.3 across the catch; the runner is moved onto the route at the current time." "Idle exploit: with no input the runner stays at the start until it is seen at 15.37 s, then is placed about 3,000 units along the proven route." The rewind must go back in time: it restores the whole run (clock, enemies, runner position) to the latest moment the light was clear, at the light's own position then, never to a point on the route it did not reach. Server replay does the same. Tests: an idle runner seen at 15 s is rewound to its own earlier spot and time, never forward.
+2. "A run's inputs can be re-posted under a new id and new initials." and "POST /api/scores with empty inputs returned 200 rank 4 (rescored to 0)". The server rejects a run whose inputs are empty or that scores 0, and a run whose inputs (per level) are identical to a run already on today's board (400 with a reason). Tests.
+3. "The phone says 'Will the runner make it? Call it before GO.' It still accepted a MADE IT call after GO." Calls are open until 8 s into play (Task 56.6): change the phone's line to say so ("Call it in the first seconds") and close at exactly that time. Test.
+4. "The same build renders the flat 2D view on some loads and the 3D slab view on others." The view must be the same on every load of a machine: decide once per device from a measured frame rate stored in localStorage, re-measured only on a slow frame streak; never flip on reload. Test.
