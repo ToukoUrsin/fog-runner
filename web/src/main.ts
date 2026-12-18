@@ -19,7 +19,7 @@ import { keepRun, dropRun, keptRun, replayed, comesBack, KeptRun, Moment, MOMENT
 import { lessonIn, countWords, reallyLine, clockAt, whoLine, taskLine, madeItLine, waitLine, callsPhrase } from './lesson';
 import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
 import { routeText, unrouteText, needsTextLayer } from './textlayer';
-import { introCam, frameAll, introPoints, followCam, FOLLOW_SPAN, edgeArrow, arrowRunBox, ARROW_BOX, clearOfHud, markGap, clearOfSight, Circle, vignetteStrength, warningsOn, introLayout, ontoMap, IntroLayout, TOP_LAYOUT, BAND_FADE, cardAlpha, sightMark, SightMark, layMarks, markLabelAt, markBox, boothFrame, easeCam, STILL } from './guide';
+import { introCam, frameAll, introPoints, followCam, FOLLOW_SPAN, edgeArrow, arrowRunBox, ARROW_BOX, ARROW_CLEAR, clearOfHud, markGap, clearOfSight, Circle, vignetteStrength, warningsOn, introLayout, ontoMap, IntroLayout, TOP_LAYOUT, BAND_FADE, cardAlpha, sightMark, SightMark, layMarks, markLabelAt, markBox, boothFrame, easeCam, STILL } from './guide';
 import { INTRO_S, INTRO_DEAF_S, WALK_OFF_S, INITIALS_DEAF_S, RESULT_DEAF_S, RESULT_WAIT_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
 import { LIVE_CHANNEL, LIVE_URL, LiveRun, LiveSender, Post, ServerRelay, allOf, liveRun } from './live';
 import { asSplit, calledLine, splitFor } from './line';
@@ -999,11 +999,25 @@ function drawScreen() {
 // The level panel in the top-left corner: the teams (on two lines when long), the game and its clock. At most 22% of
 // the screen's width at 1280x720, where the HUD is drawn at full size (Task 26.4); the event and the date are on the
 // intro card.
+// Task 61.6: on a short screen (a phone held sideways, hud.ts legendShown false) the HUD is compact: the teams on one
+// line and the goal line ("Reach the ... unseen") in this panel, under them, instead of a banner over the play area;
+// a shorter time panel. Grown by hudK, the whole HUD (these, the score line and the minimap) stays under a fifth of
+// the screen at 844x390. The booth screens (1920x1080, 1280x720) are unchanged.
 const LEVEL_PANEL: Box = [28, 26, 418, 176];
+const SHORT_LEVEL_PANEL: Box = [28, 26, 548, 196];
+const GOAL_ROW: Box = [28, 72, 548, 116];   // the goal line's row in SHORT_LEVEL_PANEL
+const compactHud = () => !hudLegend;
+const levelPanel = () => (compactHud() ? SHORT_LEVEL_PANEL : LEVEL_PANEL);
 function hudLevel(L: LevelData, gameClock: string) {
-  const [x0, y0, x1, y1] = LEVEL_PANEL;
+  const [x0, y0, x1, y1] = levelPanel(), w = x1 - x0 - 44;
   panel(g, x0, y0, x1 - x0, y1 - y0);
-  wrapText(g, L.teams, x1 - x0 - 44, 26).slice(0, 2).forEach((s, i) => text(g, s, x0 + 24, y0 + 36 + i * 32, 26, COL.text, 700));
+  if (compactHud()) {
+    text(g, L.teams, x0 + 24, y0 + 36, Math.max(HUD_SMALLEST, fitSize(g, L.teams, w, 26)), COL.text, 700);
+    const goal = `Reach the ${goalLabel(L)} unseen`;
+    text(g, goal, x0 + 24, GOAL_ROW[3] - 10, Math.max(HUD_SMALLEST, fitSize(g, goal, w, 30, 800)), COL.goal, 800);
+  } else {
+    wrapText(g, L.teams, w, 26).slice(0, 2).forEach((s, i) => text(g, s, x0 + 24, y0 + 36 + i * 32, 26, COL.text, 700));
+  }
   text(g, `Game ${L.game}`, x0 + 24, y1 - 20, 24, COL.dim, 600);
   text(g, gameClock, x1 - 20, y1 - 18, 40, COL.gold, 500, 'right', FONT.mono);
 }
@@ -1159,10 +1173,11 @@ let miniK = 1;         // the minimap's scale, at most hudK (fit)
 const goalLift = () => (hudK > 1 ? (H - SCORE_LINE[1]) * hudK + 8 : 0);
 const GOAL_BANNER: Box = [W / 2 - 380, 1014, W / 2 + 380, 1064];   // "Reach the ... unseen" at hudK 1
 function playHud(): Box[] {
+  const banner = compactHud() ? [] : [{ box: GOAL_BANNER, at: [W / 2, H] as [number, number], lift: goalLift() }];
   const parts: { box: Box; at: [number, number]; lift?: number; k?: number }[] = [
-    { box: LEVEL_PANEL, at: [0, 0] },
-    { box: [W - 330, 26, W - 28, 184], at: [W, 0] },
-    { box: GOAL_BANNER, at: [W / 2, H], lift: goalLift() },
+    { box: levelPanel(), at: [0, 0] },
+    { box: timePanel(), at: [W, 0] },
+    ...banner,
     { box: SCORE_LINE, at: [W, H] },
   ];
   if (hudMini) parts.push({ box: minimapBox(MINI.x, MINI.y, MINI.size, hudLegend), at: [0, H], k: miniK });
@@ -1173,7 +1188,8 @@ function hudBox(box: Box, [ax, ay]: [number, number], lift = 0, k = hudK): Box {
   const [x0, y0, x1, y1] = scaleBox(box, ax, ay, k);
   return [x0, y0 - lift, x1, y1 - lift];
 }
-const bannerBox = () => hudBox(GOAL_BANNER, [W / 2, H], goalLift());
+// where the goal line is drawn: the banner, or on a short screen its row in the level panel (Task 61.6)
+const bannerBox = () => (compactHud() ? hudBox(GOAL_ROW, [0, 0]) : hudBox(GOAL_BANNER, [W / 2, H], goalLift()));
 // draw one HUD part scaled by k (hudK unless given) toward its corner or edge (ax, ay), lifted `lift` canvas units
 function hudAt(ax: number, ay: number, drawPart: () => void, lift = 0, k = hudK) {
   g.save(); g.translate(ax, ay - lift); g.scale(k, k); g.translate(-ax, -ay);
@@ -1215,7 +1231,7 @@ function drawPlay() {
   for (const m of shownMarks) drawSightMark(g, m.mark, m.label, hudK);
   hudAt(0, 0, () => hudLevel(L, clockAt(L, r.t)));
   hudAt(W, 0, () => hudTime(L.dur - r.t, L.dur));
-  hudAt(W / 2, H, () => text(g, `Reach the ${goalLabel(L)} unseen`, W / 2, 1052, 34, COL.goal, 800, 'center'), goalLift());
+  if (!compactHud()) hudAt(W / 2, H, () => text(g, `Reach the ${goalLabel(L)} unseen`, W / 2, 1052, 34, COL.goal, 800, 'center'), goalLift());
   hudAt(W, H, () => text(g, `LEVEL ${session!.i + 1}/${LEVELS_PER_RUN}   SCORE ${total()}`, W - 40, 1052, 26, COL.dim, 700, 'right', FONT.mono));
   if (hudMini) hudAt(0, H, () => minimap(g, r, t, r.x, r.y, MINI.x, MINI.y, MINI.size, hudLegend, miniWay(r)), 0, miniK);
   if (finger) drawStick(stickView(finger));
@@ -1308,13 +1324,18 @@ function sightsShown(r: Run, t: number): ShownSight[] {
   });
 }
 const topHudBottom = () => Math.max(...playHud().slice(0, 2).map(b => b[3]));
+// the time panel with its bar under it (Task 61.6: shorter on a short screen)
+const TIME_PANEL: Box = [W - 330, 26, W - 28, 184];
+const SHORT_TIME_PANEL: Box = [W - 250, 26, W - 28, 134];
+const timePanel = () => (compactHud() ? SHORT_TIME_PANEL : TIME_PANEL);
 function hudTime(timeLeft: number, dur: number) {
-  const left = Math.max(0, timeLeft);
-  panel(g, W - 330, 26, 302, 150);
-  text(g, 'TIME', W - 302, 66, 24, COL.dim, 700);
-  text(g, left.toFixed(1), W - 302, 150, 76, left < 10 ? COL.enemy : COL.text, 500, 'left', FONT.mono);
-  g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(W - 330, 176, 302, 8);
-  g.fillStyle = left < 10 ? COL.enemy : COL.goal; g.fillRect(W - 330, 176, 302 * left / dur, 8);
+  const left = Math.max(0, timeLeft), [x0, y0, x1, y1] = timePanel(), w = x1 - x0, bar = y1 - 8, low = left < 10;
+  const [size, rise] = compactHud() ? [52, 12] : [76, 26];
+  panel(g, x0, y0, w, bar - y0);
+  text(g, 'TIME', x0 + 28, y0 + 40, 24, COL.dim, 700);
+  text(g, left.toFixed(1), x0 + 28, bar - rise, size, low ? COL.enemy : COL.text, 500, 'left', FONT.mono);
+  g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(x0, bar, w, 8);
+  g.fillStyle = low ? COL.enemy : COL.goal; g.fillRect(x0, bar, w * left / dur, 8);
 }
 // the virtual stick under a steering finger: a ring where the thumb first touched, a semi-transparent knob under the
 // finger (held on the ring), its edge never within STICK_CLEAR_PX CSS px of the runner, so YOU stays in sight
@@ -1352,7 +1373,8 @@ function goalArrow(r: Run, t: number): EdgeArrow | null {
   if (guideNow(r)?.wait) return null;
   if (trailShown() && !ghostNearsGoal(r)) return null;
   const goal = onScreen(r.L.goal[0], r.L.goal[1]);
-  const box = arrowRunBox(bannerBox()[1]);
+  // Task 61.6: on a short screen the goal line is in the level panel, so the arrow keeps clear of every HUD part
+  const box = compactHud() ? clearOfHud(ARROW_BOX, playHud(), ARROW_CLEAR) : arrowRunBox(bannerBox()[1]);
   const a = edgeArrow(goal, box);
   if (!a) return null;
   const name = goalLabel(r.L);

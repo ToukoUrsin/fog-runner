@@ -1901,6 +1901,33 @@ test.describe('phone landscape', () => {
     const { hud } = await page.evaluate(() => (window as any).__fog.labels());
     expect(hud[hud.length - 1][2], 'the minimap box as drawn ends before a fifth of the canvas').toBeLessThan(1920 / 5);
   });
+
+  // Task 61.6: "Phone landscape: the match box, timer and minimap cover about 40% of the screen." In play the HUD's
+  // parts as drawn (the level panel, the time panel, the score line, the minimap) cover at most 20% of the canvas
+  // (summed: an upper bound on what they cover together), and the goal line is drawn in the level panel, not over the
+  // play area
+  test('in play the HUD covers at most 20% of the screen and the goal line sits in the level panel', async ({ page }, info) => {
+    await page.goto('/');
+    await waitState(page, 'attract', 30000);
+    await page.touchscreen.tap(420, 200);
+    await waitState(page, 'intro', 5000);
+    const s = await page.evaluate(() => {
+      const f = (window as any).__fog;
+      f.manual(true); f.tick(60);
+      f.press('ArrowUp'); f.release('ArrowUp'); f.tick(30);
+      return { state: f.state().state, ...f.labels(), sizes: f.hudSizes() };
+    });
+    expect(s.state).toBe('play');
+    await page.screenshot({ path: info.outputPath('hud-844x390.png') });
+    const area = (b: number[]) => Math.max(0, b[2] - b[0]) * Math.max(0, b[3] - b[1]);
+    const share = s.hud.reduce((n: number, b: number[]) => n + area(b), 0) / (1920 * 1080);
+    expect(share, `the HUD covers ${(share * 100).toFixed(1)}% of the screen`).toBeLessThanOrEqual(0.2);
+    expect(s.hud.length, 'level panel, time panel, score line and minimap: no goal banner of its own').toBeLessThanOrEqual(4);
+    const [b0, b1, b2, b3] = s.banner, [p0, p1, p2, p3] = s.hud[0];
+    expect(b0 >= p0 && b1 >= p1 && b2 <= p2 && b3 <= p3, `the goal line [${s.banner}] inside the level panel [${s.hud[0]}]`).toBe(true);
+    expect(s.sizes.text, 'the HUD text still reads').toBeGreaterThanOrEqual(12 - 0.01);
+    if (s.arrow) for (const b of s.hud) expect(s.arrow[0] < b[2] && s.arrow[2] > b[0] && s.arrow[1] < b[3] && s.arrow[3] > b[1], 'the goal arrow on the HUD').toBe(false);
+  });
 });
 
 // Task 28.4: on the attract screen in the flat view the footer line ("Replaying: ...") never overlaps the board (the
