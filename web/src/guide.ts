@@ -48,7 +48,15 @@ export function followCam(x: number, y: number, span = FOLLOW_SPAN, stopAtEdge =
 // span is wider than the map) and the ease keeps its own aim.
 export function flatCam(aim: Cam, runner: Pt, top: number): Cam {
   const kept = keepRunner(aim, runner, top);
-  return followCam(kept.cx, kept.cy, kept.span);
+  return ontoScreen(followCam(kept.cx, kept.cy, kept.span), runner);
+}
+// Task 67.2: "case 33: the runner on the screen: expected false". At the map's edge the stop draws a runner standing on
+// the map's edge on the screen's edge, where rounding can leave it a hair outside: the centre moves in by that hair
+// (EDGE_HAIR of the screen's half-size), far less than a pixel and far less than any strip past the map's edge.
+const EDGE_HAIR = 1e-11;
+function ontoScreen(c: Cam, [x, y]: Pt): Cam {
+  const reachX = c.span / 2 * W / H * (1 - EDGE_HAIR), reachY = c.span / 2 * (1 - EDGE_HAIR);
+  return { cx: Math.max(x - reachX, Math.min(x + reachX, c.cx)), cy: Math.max(y - reachY, Math.min(y + reachY, c.cy)), span: c.span };
 }
 // Task 63: "YOU drawn" failed at 844x390. The camera moves the least that draws the runner within RUNNER_KEEP of the
 // free screen's half-size from its centre: the screen below `top` (the phone's grown top HUD; 0 on the booth). The
@@ -67,19 +75,52 @@ export function keepRunner(c: Cam, runner: Pt, top: number): Cam {
 // thing out, so the move grows and shrinks smoothly and never flips side; the longest push goes first, then again,
 // HUD_PASSES times at most. Beside a panel at the map's top or bottom edge this shows a strip past the map's edge,
 // mostly behind the panels of that row, and never a column (Task 26.4): the HUD rule wins there. project: a map point
-// on the screen through camera c.
+// on the screen through camera c. Task 67.2: the first thing shown is the runner, and it stays on the screen: when no
+// push keeps it there with everything clear (the ghost pushed down from a top panel, the runner over a bottom one), the
+// camera zooms out around the runner by HUD_ZOOM a step (small, so the change reads as a zoom, not a jump), HUD_ZOOMS
+// steps at most (1.8 times), and pushes again; with none holding, the most zoomed camera that keeps the runner on the
+// screen, else the camera as given (flatCam keeps the runner on the screen).
 export const HUD_GAP = 8;
 const HUD_PASSES = 3;
+export const HUD_ZOOM = 1.02;
+export const HUD_ZOOMS = 30;
 export interface Shown { at: Pt; reach: Reach }
-export function clearOfPanels(c: Cam, shown: Shown[], panels: Box[], project: (c: Cam, x: number, y: number) => Pt): Cam {
+type Project = (c: Cam, x: number, y: number) => Pt;
+export function clearOfPanels(c: Cam, shown: Shown[], panels: Box[], project: Project): Cam {
   const padded = panels.map(([x0, y0, x1, y1]): Box => [x0 - HUD_GAP, y0 - HUD_GAP, x1 + HUD_GAP, y1 + HUD_GAP]);
+  let kept = c;
+  for (let i = 0; i <= HUD_ZOOMS; i++) {
+    const cam = pushedClear(zoomedOut(c, shown[0].at, HUD_ZOOM ** i), shown, padded, project);
+    if (!runnerShown(cam, shown[0].at, project)) continue;
+    if (!anyUnder(cam, shown, padded, project)) return cam;
+    kept = cam;
+  }
+  return kept;
+}
+function pushedClear(c: Cam, shown: Shown[], padded: Box[], project: Project): Cam {
   let cam = c;
   for (let i = 0; i < HUD_PASSES; i++) {
-    const dy = longestPush(shown.map(s => reachBox(project(cam, s.at[0], s.at[1]), s.reach)), padded);
+    const dy = longestPush(shownBoxes(cam, shown, project), padded);
     if (!dy) break;
     cam = { ...cam, cy: cam.cy + dy * cam.span / H };
   }
   return cam;
+}
+const shownBoxes = (c: Cam, shown: Shown[], project: Project) => shown.map(s => reachBox(project(c, s.at[0], s.at[1]), s.reach));
+const anyUnder = (c: Cam, shown: Shown[], padded: Box[], project: Project) =>
+  shownBoxes(c, shown, project).some(b => padded.some(p => overlaps(b, p)));
+function runnerShown(c: Cam, at: Pt, project: Project): boolean {
+  const [x, y] = project(c, at[0], at[1]);
+  return x >= 0 && x <= W && y >= 0 && y <= H;
+}
+// camera c zoomed out by f around map point `at` (kept where it is on the flat screen), no wider than the map; a camera
+// whose sides were on the map keeps them there (no column, Task 26.4)
+function zoomedOut(c: Cam, at: Pt, f: number): Cam {
+  if (f === 1) return c;
+  const span = Math.min(c.span * f, MAPN * H / W), k = span / c.span;
+  const cx = at[0] + (c.cx - at[0]) * k, cy = at[1] + (c.cy - at[1]) * k, halfW = c.span / 2 * W / H;
+  const sidesOnMap = c.cx - halfW >= -1e-6 && c.cx + halfW <= MAPN + 1e-6;
+  return sidesOnMap ? followCam(cx, cy, span) : { cx, cy, span };
 }
 export const reachBox = ([x, y]: Pt, [l, u, r, d]: Reach): Box => [x - l, y - u, x + r, y + d];
 function longestPush(boxes: Box[], panels: Box[]): number {

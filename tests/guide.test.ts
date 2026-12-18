@@ -1,12 +1,13 @@
 // Where to go: the intro shows the runner and the goal together, then lands on the follow camera; the arrow sits on
 // the screen's edge and points at an off-screen goal; the vignette is light at level start.
 import { describe, it, expect } from 'vitest';
-import { introCam, frameBoth, frameAll, introPoints, followCam, blendCam, clearOfPanels, reachBox, Shown, HUD_GAP, edgeArrow, arrowTarget, CAM_CENTRE, arrowRunBox, ARROW_CLEAR, clearOfSight, boxInCircle, Arrow, Circle, vignetteStrength, warningsOn, CALM_WARN_S, FRAME_BOX, FRAME_S, EASE_S, CARD_FADE_S, cardAlpha, ARROW_BOX, FOLLOW_SPAN, INTRO_MIN_SPAN, introLayout, sideLayout, ontoMap, TOP_LAYOUT, IntroLayout } from '../web/src/guide';
+import { introCam, frameBoth, frameAll, introPoints, followCam, flatCam, blendCam, clearOfPanels, reachBox, Shown, HUD_GAP, HUD_ZOOM, HUD_ZOOMS, edgeArrow, arrowTarget, CAM_CENTRE, arrowRunBox, ARROW_CLEAR, clearOfSight, boxInCircle, Arrow, Circle, vignetteStrength, warningsOn, CALM_WARN_S, FRAME_BOX, FRAME_S, EASE_S, CARD_FADE_S, cardAlpha, ARROW_BOX, FOLLOW_SPAN, INTRO_MIN_SPAN, introLayout, sideLayout, ontoMap, TOP_LAYOUT, IntroLayout } from '../web/src/guide';
 import { toScreen, W, H, Box, RUNNER_HALO, LIGHT_REACH, GHOST_REACH } from '../web/src/render';
 import { overlaps } from '../web/src/labels';
 import { INTRO_S } from '../web/src/session';
 import { GOALR, MAPN } from '../web/src/engine';
 import { slabFrame, cameraPose, screenPoint, SLAB_FOV, FAIR_TILT_MIN, FILM_TILT, Pose } from '../web/src/slabgeo';
+import { random } from '../scripts/bots';
 
 const inside = ([x, y]: [number, number], [x0, y0, x1, y1]: Box, slack = 1e-6) =>
   x >= x0 - slack && x <= x1 + slack && y >= y0 - slack && y <= y1 + slack;
@@ -348,6 +349,39 @@ describe('the play camera keeps the light and the ghost out from under the HUD',
     const c = clearOfPanels(c0, [s], HUD, toScreen);
     expect(under(c, s)).toBe(false);
     expect(c.cy).toBeLessThan(c0.cy);
+  });
+
+  // Task 67.2: the runner always on the screen and out from under the HUD: shifted, then zoomed out if both cannot hold
+  const onScreen = (c: { cx: number; cy: number; span: number }, at: [number, number]) => {
+    const [x, y] = toScreen(c, ...at);
+    return x >= 0 && x <= W && y >= 0 && y <= H;
+  };
+  it('zooms out around the runner when no shift clears both it and the ghost', () => {
+    const c0 = followCam(MAPN / 2, MAPN / 2, FOLLOW_SPAN);
+    const top = c0.cy + (H / 2 - 120) * c0.span / H, bottom = c0.cy - (1040 - H / 2) * c0.span / H;
+    const runner: Shown = { at: [c0.cx + 80 * c0.span / H, bottom], reach: LIGHT_REACH };   // over the goal banner
+    const ghost: Shown = { at: [c0.cx + (W - 180 - W / 2) * c0.span / H, top], reach: GHOST_REACH };   // under TIME
+    expect([runner, ghost].every(s => under(c0, s))).toBe(true);
+    const c = clearOfPanels(c0, [runner, ghost], HUD, toScreen);
+    expect(c.span).toBeGreaterThan(c0.span);
+    expect(c.span).toBeLessThanOrEqual(c0.span * HUD_ZOOM ** HUD_ZOOMS + 1e-6);
+    expect(onScreen(c, runner.at)).toBe(true);
+    for (const s of [runner, ghost]) expect(under(c, s), `${s.at} clear`).toBe(false);
+  });
+
+  it('never pushes the runner off the screen, at any span, anywhere on the map', () => {
+    const rand = random(672);
+    for (let n = 0; n < 500; n++) {
+      const span = FOLLOW_SPAN * (0.8 + rand() * 1.4), at: [number, number] = [rand() * MAPN, rand() * MAPN];
+      const c0 = flatCam({ cx: at[0] + (rand() - 0.5) * span, cy: at[1] + (rand() - 0.5) * span, span }, at, 0);
+      const ghostAt: [number, number] = [at[0] + (rand() - 0.5) * 2000, at[1] + (rand() - 0.5) * 2000];
+      const shown: Shown[] = [{ at, reach: LIGHT_REACH }, ...(rand() < 0.5 ? [{ at: ghostAt, reach: GHOST_REACH }] : [])];
+      const c = clearOfPanels(c0, shown, HUD, toScreen);
+      expect(onScreen(c, at), `case ${n}: the runner on the screen`).toBe(true);
+      expect(c.span, `case ${n}`).toBeGreaterThanOrEqual(c0.span);
+      expect(c.span, `case ${n}`).toBeLessThanOrEqual(c0.span * HUD_ZOOM ** HUD_ZOOMS + 1e-6);
+      if (!shown.some(s => under(c0, s))) expect(c, `case ${n}: nothing under a panel, left alone`).toEqual(c0);
+    }
   });
 });
 
