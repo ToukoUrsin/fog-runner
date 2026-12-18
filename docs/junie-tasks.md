@@ -710,3 +710,11 @@ A clean remote run at c8f747b: pytest 103 pass, but typecheck/build failed and t
 391:  if (!L) return { ...NO_PINGS, pinged: b.line?.level?.pinged ?? 0 };
 436:    return send(res, 200, b && src && src === b.followed.src ? pingView(b, now, false) : NO_PINGS);
 SyntaxError: Identifier 'NO_PINGS' has already been declared (server/server.mjs:384), so every server test fails. Fix the duplicate declaration and every typecheck and build error, keeping Task 61's behaviour.
+
+## Task 63: five browser tests after Task 62
+
+1. tests/e2e/line.spec.ts:452 "a ping on an enemy shows its path ahead on the game and /board; a ping on the runner never covers it": page.waitForFunction timed out after 8 s (Task 61.2 changed how pings are posted and marked).
+2. tests/e2e/booth.spec.ts:1192 "real keys: a new arrow pressed while another is still held leaves the result once its 0.8 s are over": "the arrow still held does not steer there": expected 1, received 2.
+3. tests/e2e/booth.spec.ts:1972 "labels in the first seconds at 844x390": "2842357-g2-2807-vulcan-home play 1.0 s: YOU drawn" expected true, received false (Task 61.6's compact phone HUD or 61.1's camera hides YOU).
+4-5. tests/e2e/booth.spec.ts:2220 "the map fills the screen at 1280x720 / 844x390": "0 s into play: all-black columns of 1280: expected 0, received 18" (and 14 of 693): Task 61.1's zoomed-out booth camera shows past the map's edge; clamp the camera so the map always fills the screen (zoom in as far as needed at the edges).
+Fix code or test, whichever is wrong against Tasks 28.1, 46.3, 56.1 and 61 in docs/junie-tasks.md, keeping each test's meaning.
