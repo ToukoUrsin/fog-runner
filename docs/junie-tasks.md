@@ -722,3 +722,13 @@ Fix code or test, whichever is wrong against Tasks 28.1, 46.3, 56.1 and 61 in do
 ## Task 64: the cold-load test after Task 63
 
 tests/e2e/coldload.spec.ts:32 "attract shows within 3 s on an empty cache at 10 Mbit/s and 40 ms": 5,374 ms. Files fetched before attract: fonts (Inter-SemiBold 16,700 B, FogMono-Medium 12,624, Inter-Bold 16,556), assets pairing.js 16,448, main.js 141,225, line.js 3,325, lesson.js 3,397, data index.json 1,735, walk.bin 1,342, map.webp 87,942: about 300 KB, which is 0.3 s at 10 Mbit/s, so the wait is elsewhere. Since Task 61 the attract screen may wait on a server call (booth code, /api/where, pings) or on the booth palette and camera setup. Find what attract waits for (add timing marks the test can read), make attract show without waiting for any server call other than the level index, and keep the 3 s budget. Do not raise the budget.
+
+## Task 65: level 1 short and clear, and four display bugs
+
+Both judges after Task 64 played today's level 1 (Cloud9 Kia vs Team Liquid, the level whose route runs about 60 s along the right edge and ends squeezing past five or six enemy sights at the top): "My ghost-follow attempts all failed (TIME'S UP or SEEN BY IMPACT after the rewinds)." "Each time it was led to the top edge of the map, where six enemy sights converge with about 10 s left."
+1. Level 1 is drawn only from levels whose proven route arrives within 30 s (relax a second at a time to 36 s if fewer than 3 qualify) and where no more than 2 enemy sights come within 800 units of the route's last 5 s, on top of the ghost rule (ghost_rate >= 0.8) and the fair start. State in the commit which levels qualify on the current index. Tests.
+2. "At 1280x720 the play camera is very tight. Only a few walls are visible and you play mostly from the minimap." The flat view uses the same framing rule as Task 61.1's booth camera (runner, goal direction, every sight within 2,500 units), clamped to the map; check that Task 63.4-5's clamp does not undo it at 1280x720.
+3. "Level 2: at the start the off-screen goal marker 'SOUTH PIT' sits at the top edge pointing up; the pit is south." Fix the goal marker's direction at level start and add the case to the goal-arrow test.
+4. "The runner and the gold ghost pass under the top-right TIME panel near the end of level 1: YOU and THIS WAY are half hidden." The camera keeps the runner and the ghost out from under every HUD panel (shift the camera, as Task 28.4 does for enemy dots).
+5. "At 1920x1080 ally and enemy name labels about 60 px tall overlap domes and each other." Name labels are at most 28 px at 1920x1080 (scaled), take free spots, and never overlap one another; extend the label test.
+Keep sight radii and speed as they are; keep every other test passing.
