@@ -13,7 +13,7 @@ import { replay, isInput, isPingsText, rewindsFor, Recorder, playedText } from '
 import { LEVELS_PER_RUN, pickLevels, today } from '../web/src/daily.ts';
 import { topRuns } from '../web/src/rows.ts';
 import { boothCodeFrom, isBoothCode, isPair, newBoothCode } from '../web/src/pairing.ts';
-import { callsOpenAt } from '../web/src/calls.ts';
+import { callsCloseAt, callsOpenAt } from '../web/src/calls.ts';
 import { PING_MS, PING_EVERY_MS, MAX_PINGS, isMapSpot } from '../web/src/pings.ts';
 import { asTally, count, lineNow, newHeard, newTally, phoneHeard, runHeard, runnerOut, startRun, summary, tallyCsv } from '../web/src/tally.ts';
 import { reachableHost } from './lan.mjs';
@@ -303,12 +303,18 @@ function lineHears(b, r, was, now) {
   if (line.level?.n !== r.level) line.level = levelCalls(r);
   const L = line.level;
   if (!callsOpenAt(r)) L.open = false;
+  else if (r.phase === 'play') L.closesAt = Math.min(L.closesAt, callsCloseAt(r.t, now));
   if (r.phase === 'result' && r.outcome && !L.outcome) settle(line, r.outcome === 'reached' ? 'made' : 'caught');
 }
 const levelCalls = r => ({
   n: r.level, id: r.id, data: r.data, goal: typeof r.goalName === 'string' ? r.goalName.slice(0, 60) : '',
-  open: callsOpenAt(r), calls: new Map(), outcome: null, pinged: 0, pingers: new Map(),
+  open: callsOpenAt(r), closesAt: Infinity, calls: new Map(), outcome: null, pinged: 0, pingers: new Map(),
 });
+// Task 69.3: a level's calls close the moment play reaches CALL_GRACE_S on the server's clock (closesAt: the earliest
+// that the play messages heard put it at), between the game's live messages too
+function closeDue(L, now) {
+  if (L.open && now >= L.closesAt) L.open = false;
+}
 function settle(line, outcome) {
   const L = line.level;
   L.outcome = outcome;
@@ -321,6 +327,7 @@ function split(b) {
   const line = b.line;
   if (!line) return null;
   const L = line.level;
+  closeDue(L, Date.now());
   return {
     b: b.code, run: line.n, level: L.n, levels: line.levels, id: L.id, data: L.data, goal: L.goal, open: L.open,
     made: countOf(L, 'made'), caught: countOf(L, 'caught'), outcome: L.outcome, right: L.outcome ? countOf(L, L.outcome) : null,
@@ -364,6 +371,7 @@ function takeCall(c) {
   const b = boothNamed(c.b);
   if (!b) return { code: 404, body: { error: 'code' } };
   const line = b.line, L = line?.level;
+  if (L) closeDue(L, Date.now());
   if (!L || c.run !== line.n || c.level !== L.n || !L.open) return { code: 409, body: { error: 'closed' } };
   if (L.calls.has(c.phone)) return { code: 409, body: { error: 'called', yours: L.calls.get(c.phone) } };
   if (L.calls.size >= MAX_PHONES) return { code: 409, body: { error: 'full' } };

@@ -86,7 +86,7 @@ test.describe("the line's calls", () => {
     for (const [a, b] of [[boxes.line, boxes.board], [boxes.line, boxes.chase], [boxes.board, boxes.chase]]) expect(overlap(a, b)).toBe(false);
     expect([boxes.line, boxes.board, boxes.chase].every(onCanvas)).toBe(true);
     // the invitation, or the split when this game's level is the one the server's calls follow
-    expect((await line(board)).words).toMatch(/^(Call MADE IT or CAUGHT before GO|Line says: \d+ MADE IT · \d+ CAUGHT)$/);
+    expect((await line(board)).words).toMatch(/^(Call MADE IT or CAUGHT now|Line says: \d+ MADE IT · \d+ CAUGHT)$/);
     expect(errors).toEqual([]);
   });
 
@@ -251,7 +251,7 @@ test.describe('the line calls a real chase', () => {
       await waitState(game, 'intro');
       await game.evaluate(() => (window as any).__fog.manual(true));
       await board.waitForFunction(() => (window as any).__board.line().shown === true, null, { timeout: 5000, polling: 50 });
-      expect((await line(board)).words).toBe('Call MADE IT or CAUGHT before GO');
+      expect((await line(board)).words).toBe('Call MADE IT or CAUGHT now');
 
       // the phone: the level now starting, its intro line, and two thumb-sized buttons on the one screen
       await expect(phone.locator('#ask')).toBeVisible({ timeout: 5000 });
@@ -544,7 +544,7 @@ test.describe('the hosted server pairs each game with its own code', () => {
       await a.board.waitForFunction(() => (window as any).__board.line().words === 'Line says: 1 MADE IT · 0 CAUGHT', null, { timeout: 5000, polling: 50 });
       // the other visitor's board still invites its own line: the call did not count there
       await b.board.waitForTimeout(1500);
-      expect((await line(b.board)).words).toBe('Call MADE IT or CAUGHT before GO');
+      expect((await line(b.board)).words).toBe('Call MADE IT or CAUGHT now');
       expect(errors).toEqual([]);
     } finally {
       await Promise.all([...a.contexts, ...b.contexts, phoneContext].map(c => c.close()));

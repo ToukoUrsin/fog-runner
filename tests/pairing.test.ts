@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import {
   CODE_LETTERS, PAIR_KEY, boothCodeFrom, isBoothCode, isPair, keepCode, keptPair, newBoothCode, typedCodeState,
 } from '../web/src/pairing';
-import { CALL_GRACE_S, TOO_LATE, callsOpenAt, phoneScreen, type PhoneState, type Split } from '../web/src/calls';
+import { CALL_GRACE_S, TOO_LATE, callsCloseAt, callsOpenAt, phoneScreen, type PhoneState, type Split } from '../web/src/calls';
 
 describe('booth codes', () => {
   it('are four letters, never I or O', () => {
@@ -79,6 +79,16 @@ describe('when a level takes calls', () => {
     expect(callsOpenAt({ phase: 'result', t: 1 })).toBe(false);
     expect(callsOpenAt({ phase: 'play' })).toBe(false);
     expect(callsOpenAt({ phase: 'play', t: -1 })).toBe(false);
+  });
+  // Task 69.3: "The phone says 'Call it before GO.' It still accepted a MADE IT call after GO."
+  it('tells the phone when, and closes exactly CALL_GRACE_S into play', () => {
+    const split: Split = { b: 'TEST', run: 1, level: 0, levels: 3, id: 'x', data: 'data/', goal: 'pit', open: true, made: 0, caught: 0, outcome: null, right: null };
+    const note = phoneScreen({ line: split, yours: null, yourRight: 0 }, { intro: '', online: true, full: false, code: 'ok' }).note;
+    expect(note).toBe('Will the runner make it? Call it in the first seconds.');
+    expect(note).not.toMatch(/GO/);
+    expect(callsCloseAt(0, 1_000)).toBe(9_000);
+    expect(callsCloseAt(2.5, 50_000)).toBe(55_500);
+    expect(callsCloseAt(CALL_GRACE_S, 7)).toBe(7);
   });
 });
 

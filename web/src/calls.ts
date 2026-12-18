@@ -3,7 +3,9 @@
 // right calls. Task 39.2: with no booth code, or one the server no longer has, the phone asks for the code on /board.
 // Task 41.4: a level's calls open when its intro card shows and stay open until CALL_GRACE_S into play, so a fan who
 // starts level 1 at once does not shut the line out; a call that still comes too late is told so. Task 56.6: 8 s, so a
-// phone that scans the QR code as the run starts still gets its call in.
+// phone that scans the QR code as the run starts still gets its call in. Task 69.3: the phone says so ("in the first
+// seconds", not "before GO"), and the server closes them at that moment on its own clock (callsCloseAt), not at the
+// next live message after it.
 export type Call = 'made' | 'caught';
 // b: the booth code whose calls these are
 export interface Split {
@@ -31,6 +33,11 @@ export function callsOpenAt(r: { phase: string; t?: unknown; outcome?: unknown }
   if (r.phase === 'intro') return true;
   return r.phase === 'play' && !r.outcome && typeof r.t === 'number' && r.t >= 0 && r.t < CALL_GRACE_S;
 }
+// the moment (ms, on the clock of now) play reaches CALL_GRACE_S, from a play message heard at now saying t seconds
+// into play
+export function callsCloseAt(t: number, now: number): number {
+  return now + (CALL_GRACE_S - t) * 1000;
+}
 
 // a phone's random id: getRandomValues, as randomUUID needs https and the booth serves the line over plain http
 export function newPhoneId(): string {
@@ -55,7 +62,7 @@ function callScreen(v: PhoneView, st: PhoneState): Omit<PhoneScreen, 'askCode'> 
   if (yours) return { head, line, note: `Your call: ${CALL_WORD[yours]}`, tally, ask: false, tone: 'open' };
   if (!s.open) return { head, line, note: closedNote(!!st.late), tally, ask: false, tone: 'wait' };
   if (st.full) return { head, line, note: 'The line is full for this level.', tally, ask: false, tone: 'wait' };
-  return { head, line, note: 'Will the runner make it? Call it before GO.', tally, ask: true, tone: 'open' };
+  return { head, line, note: 'Will the runner make it? Call it in the first seconds.', tally, ask: true, tone: 'open' };
 }
 export const TOO_LATE = 'Too late for this level. Call the next one.';
 const closedNote = (late: boolean) => (late ? TOO_LATE : 'Calls are closed for this level. Call the next one.');

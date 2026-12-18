@@ -1248,6 +1248,19 @@ describe('the line gets time (/api/calls)', () => {
     await live(at(0, 'play', 0.5));
     expect(await split()).toMatchObject({ run: 2, level: 0, open: true, made: 0 });
   });
+
+  // Task 69.3: "It still accepted a MADE IT call after GO." The game says 7 s into play and then nothing more: the
+  // calls close 8 s into play on the server's own clock all the same
+  it('closes them exactly 8 s into play on its own clock, with no live message after', async () => {
+    await live(at(1, 'intro', 0));
+    await s.setClock(`${DAY}T13:00:00.000Z`);
+    await live(at(1, 'play', 7));
+    await s.setClock(`${DAY}T13:00:00.800Z`);
+    expect((await call('phone0005')).status).toBe(200);
+    await s.setClock(`${DAY}T13:00:01.100Z`);
+    expect(await split()).toMatchObject({ level: 1, open: false, made: 1 });
+    expect(await call('phone0006')).toEqual({ status: 409, body: { error: 'closed' } });
+  });
 });
 
 // Task 39.1: the line pings the danger. While a level plays, a phone taps the live map; the game and /board ring the spot.

@@ -67,9 +67,10 @@ export function calledLine(s: Split | null): string | null {
   return `The line called it: ${s.right} of ${s.made + s.caught}`;
 }
 // /board's line under the address: the invitation (no split, or calls open and none in yet), the live split once a
-// call came in or the calls closed, then how many called it
+// call came in or the calls closed, then how many called it. Task 69.3: "now", not "before GO" (calls stay open into
+// play), and short enough for the panel beside the QR code
 export function boardLine(s: Split | null): string {
-  if (!s || (s.open && s.made + s.caught === 0)) return `Call ${CALL_WORD.made} or ${CALL_WORD.caught} before GO`;
+  if (!s || (s.open && s.made + s.caught === 0)) return `Call ${CALL_WORD.made} or ${CALL_WORD.caught} now`;
   if (s.outcome) return calledLine(s) ?? 'No calls on this level';
   return splitLine(s);
 }
