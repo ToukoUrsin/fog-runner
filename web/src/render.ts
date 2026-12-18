@@ -57,8 +57,9 @@ export function goalLabel(L: LevelData) {
 const WALL_PX = 12;   // layer pixels per walk cell
 // Task 61.1: the floor lifted from the film's dark teal (#0b4a52 to #14b8b0, luminance about 60 to 150) to a lighter
 // one (about 100 to 175: still under the gold runner and its white halo, the brightest things on the map), the walls
-// near black
-export const WALL = '#06080a', TABLE = '#2e6e74', TEAL = '#6cc4be';   // the teal table (hue about 180-187)
+// near black. Task 63: darker than the film's #15191c, yet never as dark as the off-map fill (COL.bg) under the
+// vignette, so a wall along the map's edge never reads as a black strip (Task 26.4)
+export const WALL = '#10151a', TABLE = '#2e6e74', TEAL = '#6cc4be';   // the teal table (hue about 180-187)
 let mapImg: HTMLImageElement | null = null, walkMask: Uint8Array | null = null;
 let mapLayer: HTMLCanvasElement | null = null;
 export function setMap(img: HTMLImageElement) { mapImg = img; buildMapLayer(); }

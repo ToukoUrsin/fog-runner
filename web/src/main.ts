@@ -19,7 +19,7 @@ import { keepRun, dropRun, keptRun, replayed, comesBack, KeptRun, Moment, MOMENT
 import { lessonIn, countWords, reallyLine, clockAt, whoLine, taskLine, madeItLine, waitLine, callsPhrase } from './lesson';
 import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
 import { routeText, unrouteText, needsTextLayer } from './textlayer';
-import { introCam, frameAll, introPoints, followCam, FOLLOW_SPAN, edgeArrow, arrowRunBox, ARROW_BOX, ARROW_CLEAR, clearOfHud, markGap, clearOfSight, Circle, vignetteStrength, warningsOn, introLayout, ontoMap, IntroLayout, TOP_LAYOUT, BAND_FADE, cardAlpha, sightMark, SightMark, layMarks, markLabelAt, markBox, boothFrame, easeCam, STILL } from './guide';
+import { introCam, frameAll, introPoints, followCam, fillScreen, FOLLOW_SPAN, edgeArrow, arrowRunBox, ARROW_BOX, ARROW_CLEAR, clearOfHud, markGap, clearOfSight, Circle, vignetteStrength, warningsOn, introLayout, ontoMap, IntroLayout, TOP_LAYOUT, BAND_FADE, cardAlpha, sightMark, SightMark, layMarks, markLabelAt, markBox, boothFrame, easeCam, STILL } from './guide';
 import { INTRO_S, INTRO_DEAF_S, WALK_OFF_S, INITIALS_DEAF_S, RESULT_DEAF_S, RESULT_WAIT_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
 import { LIVE_CHANNEL, LIVE_URL, LiveRun, LiveSender, Post, ServerRelay, allOf, liveRun } from './live';
 import { asSplit, calledLine, splitFor } from './line';
@@ -787,6 +787,7 @@ function update(dt: number) {
   // camera (guide.ts): the intro frames the runner and the goal, then eases into the follow camera play keeps
   if (state === 'intro') { cam = introCam([run!.x, run!.y], run!.L.goal, introClock(), viewSpan(FOLLOW_SPAN), introFrame); camVel = STILL; }
   if (state === 'play') ({ cam, vel: camVel } = easeCam({ cam, vel: camVel }, playCam(run!), dt));
+  if (state === 'play' && !slab) cam = fillScreen(cam, viewSpan(FOLLOW_SPAN));   // Task 63: never past the map's edge
   if (state === 'play' && slab) easeSlabCam(run!, dt);
 }
 // one engine frame of play on the move given, with the light's state and its record kept; whether it made a near miss

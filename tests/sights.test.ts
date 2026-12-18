@@ -2,8 +2,8 @@
 // MARK_AHEAD s; guide.ts puts a chevron on the screen's edge for one whose dot is off the screen, and (Task 61.1) the
 // booth camera frames every sight near the runner. Made-up levels, no GRID data.
 import { describe, it, expect } from 'vitest';
-import { closingSights, Run, Walk, RC, RT, SPEED, FPS, NWC, MARK_AHEAD, LevelData, PlayerData, TowerData } from '../web/src/engine';
-import { sightMark, boothFrame, easeCam, towardGoal, layMarks, markBox, closingWord, clearOfHud, markGap, SightMark, SightCircle, ARROW_BOX, MARK_MIN, MARK_MAX, SPAN_MIN, SPAN_MAX, FRAME_REACH, FRAME_PAD, GOAL_LEAD, RUNNER_KEEP, STILL } from '../web/src/guide';
+import { closingSights, Run, Walk, RC, RT, SPEED, FPS, NWC, MAPN, MARK_AHEAD, LevelData, PlayerData, TowerData } from '../web/src/engine';
+import { sightMark, boothFrame, easeCam, towardGoal, layMarks, markBox, closingWord, clearOfHud, markGap, SightMark, SightCircle, ARROW_BOX, MARK_MIN, MARK_MAX, SPAN_MIN, SPAN_MAX, FRAME_REACH, FRAME_PAD, GOAL_LEAD, RUNNER_KEEP, STILL, fillScreen } from '../web/src/guide';
 import { overlaps } from '../web/src/labels';
 import { toScreen, W, H } from '../web/src/render';
 import { random } from '../scripts/bots';
@@ -223,5 +223,29 @@ describe('the booth play camera', () => {
       }
       expect(m.cam.cx).toBeCloseTo(to.cx, 0); expect(m.cam.span).toBeCloseTo(to.span, 0);
     }
+  });
+
+  // Task 63: "0 s into play: all-black columns" at 1280x720. The eased camera is kept on the map: zoomed in around its
+  // centre as far as needed (never closer than the closest span asked), the centre moved in only past that.
+  it('keeps the eased camera on the map, zooming in no more than needed', () => {
+    const inMap = (c: { cx: number; cy: number; span: number }) => {
+      const halfW = c.span / 2 * W / H, halfH = c.span / 2;
+      return c.cx - halfW >= -1e-6 && c.cx + halfW <= MAPN + 1e-6 && c.cy - halfH >= -1e-6 && c.cy + halfH <= MAPN + 1e-6;
+    };
+    const mid = { cx: 7500, cy: 7500, span: SPAN_MAX };
+    expect(fillScreen(mid, SPAN_MIN)).toEqual(mid);   // on the map already: unchanged
+    const rand = random(63);
+    for (let n = 0; n < 500; n++) {
+      const c = { cx: rand() * MAPN, cy: rand() * MAPN, span: SPAN_MIN * (0.8 + rand() * 1.4) };
+      const f = fillScreen(c, SPAN_MIN);
+      expect(inMap(f), `case ${n}`).toBe(true);
+      expect(f.span).toBeLessThanOrEqual(c.span + 1e-6);
+      expect(f.span).toBeGreaterThanOrEqual(Math.min(c.span, SPAN_MIN) - 1e-6);
+      if (inMap(c)) expect(f).toEqual(c);
+    }
+    // past the left edge at two thirds of the map: zoomed in around the same centre until the map's edge is the screen's
+    const edge = fillScreen({ cx: 4000, cy: 7500, span: SPAN_MAX }, SPAN_MIN);
+    expect(edge.cx).toBeCloseTo(4000, 6);
+    expect(edge.span).toBeCloseTo(2 * 4000 * H / W, 6);
   });
 });

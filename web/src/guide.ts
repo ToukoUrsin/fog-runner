@@ -41,6 +41,15 @@ export function followCam(x: number, y: number, span = FOLLOW_SPAN, stopAtEdge =
     span: s,
   };
 }
+// Task 63: the flat play camera as eased (easeCam), kept on the map. Its centre and zoom ease apart, so mid-ease it
+// could show past the map's edge (black columns at 1280x720 and 844x390). It zooms in around its centre as far as
+// needed, no closer than `closest` (or its own span, when that is closer); still past the edge there, the centre
+// moves in (followCam).
+export function fillScreen(c: Cam, closest: number): Cam {
+  const room = 2 * Math.min(Math.min(c.cx, MAPN - c.cx) * H / W, c.cy, MAPN - c.cy);
+  const span = Math.min(c.span, Math.max(room, Math.min(closest, c.span)));
+  return followCam(c.cx, c.cy, span);
+}
 
 // a camera that puts both points inside `box` on the screen, with their midpoint at its centre, never closer than
 // INTRO_MIN_SPAN
