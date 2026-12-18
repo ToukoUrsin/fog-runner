@@ -1,10 +1,10 @@
-CI on 7f3cc10 and 6a1568b, 16 Dec 2026, clean E2B sandboxes (8 vCPU / 8 GiB):
+CI on 5ca92c3, 18 Dec 2026, a clean E2B sandbox (8 vCPU / 8 GiB):
 - typecheck, build, build:test: OK
-- pytest pipeline/tests: 103 passed (7f3cc10)
-- vitest: 41 files, 1023 tests passed (6a1568b; Task 60 changed one unit test)
-- Playwright (6 workers): 191 tests, 190 passed, 1 skipped (7f3cc10, 17.5 min)
+- pytest pipeline/tests: 103 passed
+- vitest: 42 files, 1039 tests passed
+- Playwright (6 workers): 210 tests, 209 passed, 1 skipped (27.6 min)
 - docker build of the deploy image: OK
-- scripts/arrow.mjs: a follower of the gold ghost 0.3 s late gets out of each level of level 1's pool at least 84% of 50 starts, with or without the rewind
-- scripts/measure.py: numbers.json (7f3cc10)
+- scripts/arrow.mjs (84ab9a1, same levels and rules): a follower of the gold ghost 0.3 s late gets out of each level of level 1's pool at least 84% of 50 starts, with or without the rewinds
+- scripts/measure.py: numbers.json (5ca92c3)
 
 Earlier record (a40d73e, 13 Dec): 103 pytest, 624 vitest, 104 Playwright passed. The commit message of e128611 counted the Playwright tests 6 times ("617"); the right count is 104.
