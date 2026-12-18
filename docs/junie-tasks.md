@@ -694,3 +694,19 @@ Their words: "The booth can't read it. In play (1280x720) the camera is a tight 
 5. A fresh /board on the hosted server shows today's board and "Scan to watch a run" with no chase until a game in the same browser runs or a code is typed; the booth server (npm run booth) keeps showing its own newest game (Task 59.5). Test.
 6. Phone landscape 844x390: the HUD (match box, timer, minimap) takes at most 20% of the screen; the goal line sits in the HUD, not over the play area. Test with the drawn boxes.
 Keep sight radii and speed as they are; keep every other test passing.
+
+## Task 62: Task 61 does not build
+
+A clean remote run at c8f747b: pytest 103 pass, but typecheck/build failed and the server does not start:
+9:web/src/main.ts(301,23): error TS2554: Expected 1 arguments, but got 2.
+37:Error: server exited early (1): file://<repo>/server/server.mjs:384
+41:SyntaxError: Identifier 'NO_PINGS' has already been declared
+51:TypeError: Cannot read properties of undefined (reading 'stop')
+61:[WebServer] SyntaxError: Identifier 'NO_PINGS' has already been declared
+74:Error: Process from config.webServer was not able to start. Exit code: 1
+104:const NO_PINGS = Array(LEVELS_PER_RUN).fill('');
+109:  const { initials, levels, inputs, pings = NO_PINGS, id } = v;
+384:const NO_PINGS = { run: null, level: null, id: null, pinged: 0, live: null, pings: [] };
+391:  if (!L) return { ...NO_PINGS, pinged: b.line?.level?.pinged ?? 0 };
+436:    return send(res, 200, b && src && src === b.followed.src ? pingView(b, now, false) : NO_PINGS);
+SyntaxError: Identifier 'NO_PINGS' has already been declared (server/server.mjs:384), so every server test fails. Fix the duplicate declaration and every typecheck and build error, keeping Task 61's behaviour.
