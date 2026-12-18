@@ -444,6 +444,7 @@ function release(code: string) {
   const k = DIRK[code];
   if (!k) return;
   keys.delete(k);
+  dropReleased();   // let go now, not at the next frame: an arrow up is never "held from the level before"
   letGo(k);
 }
 // Task 56.1: a key that goes down while it is already down is the keyboard repeating a held key, even when the event
