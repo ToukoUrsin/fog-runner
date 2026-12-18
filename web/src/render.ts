@@ -487,6 +487,12 @@ export function ghostWordBox(g: CanvasRenderingContext2D, sx: number, sy: number
   const w = g.measureText(word).width, y = ghostWordY(sy);
   return [sx - w / 2 - 4, y - WAIT_FONT, sx + w / 2 + 4, y + 8];
 }
+// Task 65.4: what the play camera keeps out from under the HUD panels, as [left, up, right, down] canvas units from the
+// point drawn: the light's halo with YOU over it, and the ghost's ring with its word (THIS WAY, about 2.6 fonts wide)
+export type Reach = [number, number, number, number];
+export const LIGHT_REACH: Reach = [RUNNER_HALO, RUNNER_R + 12 + 1.25 * YOU_FONT, RUNNER_HALO, RUNNER_HALO];
+const GHOST_WORD_HALF = 1.4 * WAIT_FONT;
+export const GHOST_REACH: Reach = [GHOST_WORD_HALF, RUNNER_R * 1.6 + 18 + WAIT_FONT, GHOST_WORD_HALF, RUNNER_R * 1.5];
 export function drawGhostWord(g: CanvasRenderingContext2D, sx: number, sy: number, t: number, word: string) {
   const k = 0.5 + 0.5 * Math.sin(t * WAIT_HZ * 2 * Math.PI), y = ghostWordY(sy);
   g.globalAlpha = 0.55 + 0.45 * k;

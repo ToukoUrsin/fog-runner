@@ -3,7 +3,7 @@
 // the screen, a gold arrow at the screen's edge points the way the ground goes to it (not the straight line, which
 // may run into a wall). At level start the red vignette is light, so the first
 // frame reads: you, the goal's direction, the walls. Pure: main.ts and render.ts draw what these return.
-import { W, H, Cam, Box, MARK_LABEL } from './render';
+import { W, H, Cam, Box, MARK_LABEL, Reach } from './render';
 import { MAPN, GOALR, MARK_AHEAD } from './engine';
 import { overlaps } from './labels';
 
@@ -59,6 +59,42 @@ export function keepRunner(c: Cam, runner: Pt, top: number): Cam {
   const cx = Math.max(runner[0] - reachX, Math.min(runner[0] + reachX, c.cx));
   const cy = Math.max(runner[1] + (mid - half - H / 2) / s, Math.min(runner[1] + (mid + half - H / 2) / s, c.cy));
   return { cx, cy, span: c.span };
+}
+// Task 65.4: "The runner and the gold ghost pass under the top-right TIME panel near the end of level 1: YOU and THIS
+// WAY are half hidden." As Task 28.4 moves the camera for the top HUD, the camera moves so each thing shown (its map
+// point `at` and its reach on the screen around it) keeps HUD_GAP out from under every HUD panel as drawn. Each panel
+// pushes one way, toward the screen's middle row (down from a top panel, up from a bottom one), as little as takes the
+// thing out, so the move grows and shrinks smoothly and never flips side; the longest push goes first, then again,
+// HUD_PASSES times at most. Beside a panel at the map's top or bottom edge this shows a strip past the map's edge,
+// mostly behind the panels of that row, and never a column (Task 26.4): the HUD rule wins there. project: a map point
+// on the screen through camera c.
+export const HUD_GAP = 8;
+const HUD_PASSES = 3;
+export interface Shown { at: Pt; reach: Reach }
+export function clearOfPanels(c: Cam, shown: Shown[], panels: Box[], project: (c: Cam, x: number, y: number) => Pt): Cam {
+  const padded = panels.map(([x0, y0, x1, y1]): Box => [x0 - HUD_GAP, y0 - HUD_GAP, x1 + HUD_GAP, y1 + HUD_GAP]);
+  let cam = c;
+  for (let i = 0; i < HUD_PASSES; i++) {
+    const dy = longestPush(shown.map(s => reachBox(project(cam, s.at[0], s.at[1]), s.reach)), padded);
+    if (!dy) break;
+    cam = { ...cam, cy: cam.cy + dy * cam.span / H };
+  }
+  return cam;
+}
+export const reachBox = ([x, y]: Pt, [l, u, r, d]: Reach): Box => [x - l, y - u, x + r, y + d];
+function longestPush(boxes: Box[], panels: Box[]): number {
+  let best = 0;
+  for (const p of panels) for (const b of boxes) {
+    const m = pushOut(b, p);
+    if (Math.abs(m) > Math.abs(best)) best = m;
+  }
+  return best;
+}
+// the move down the screen (up when negative) that takes box b out from under panel p toward the screen's middle row;
+// 0 when clear
+function pushOut(b: Box, p: Box): number {
+  if (!overlaps(b, p)) return 0;
+  return (p[1] + p[3]) / 2 < H / 2 ? p[3] - b[1] : p[1] - b[3];
 }
 
 // a camera that puts both points inside `box` on the screen, with their midpoint at its centre, never closer than

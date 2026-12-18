@@ -1,8 +1,9 @@
 // Where to go: the intro shows the runner and the goal together, then lands on the follow camera; the arrow sits on
 // the screen's edge and points at an off-screen goal; the vignette is light at level start.
 import { describe, it, expect } from 'vitest';
-import { introCam, frameBoth, frameAll, introPoints, followCam, blendCam, edgeArrow, arrowTarget, CAM_CENTRE, arrowRunBox, ARROW_CLEAR, clearOfSight, boxInCircle, Arrow, Circle, vignetteStrength, warningsOn, CALM_WARN_S, FRAME_BOX, FRAME_S, EASE_S, CARD_FADE_S, cardAlpha, ARROW_BOX, FOLLOW_SPAN, INTRO_MIN_SPAN, introLayout, sideLayout, ontoMap, TOP_LAYOUT, IntroLayout } from '../web/src/guide';
-import { toScreen, W, H, Box, RUNNER_HALO } from '../web/src/render';
+import { introCam, frameBoth, frameAll, introPoints, followCam, blendCam, clearOfPanels, reachBox, Shown, HUD_GAP, edgeArrow, arrowTarget, CAM_CENTRE, arrowRunBox, ARROW_CLEAR, clearOfSight, boxInCircle, Arrow, Circle, vignetteStrength, warningsOn, CALM_WARN_S, FRAME_BOX, FRAME_S, EASE_S, CARD_FADE_S, cardAlpha, ARROW_BOX, FOLLOW_SPAN, INTRO_MIN_SPAN, introLayout, sideLayout, ontoMap, TOP_LAYOUT, IntroLayout } from '../web/src/guide';
+import { toScreen, W, H, Box, RUNNER_HALO, LIGHT_REACH, GHOST_REACH } from '../web/src/render';
+import { overlaps } from '../web/src/labels';
 import { INTRO_S } from '../web/src/session';
 import { GOALR, MAPN } from '../web/src/engine';
 import { slabFrame, cameraPose, screenPoint, SLAB_FOV, FAIR_TILT_MIN, FILM_TILT, Pose } from '../web/src/slabgeo';
@@ -304,6 +305,49 @@ describe('the goal arrow points the goal\'s way from a tilted camera', () => {
   it('leaves the flat view alone: the goal as drawn', () => {
     const c = { cx: aim[0], cy: aim[1], span }, goal: [number, number] = [1000, 2000];
     expect(arrowTarget((x, y) => toScreen(c, x, y), aim, goal, span)).toEqual(toScreen(c, ...goal));
+  });
+});
+
+// Task 65.4: "The runner and the gold ghost pass under the top-right TIME panel near the end of level 1: YOU and THIS
+// WAY are half hidden." The booth's play HUD at 1920x1080 (main.ts playHud): level panel, TIME panel, goal banner,
+// score line, minimap with its legend.
+describe('the play camera keeps the light and the ghost out from under the HUD', () => {
+  const HUD: Box[] = [[28, 26, 418, 176], [W - 330, 26, W - 28, 184], [W / 2 - 380, 1014, W / 2 + 380, 1064], [W - 600, 1020, W - 30, 1062], [40, 630, 450, 1040]];
+  const corner = followCam(MAPN, MAPN, FOLLOW_SPAN);   // the map's top-right corner, as level 1 ends
+  const under = (c: { cx: number; cy: number; span: number }, s: Shown) => HUD.some(p => overlaps(reachBox(toScreen(c, ...s.at), s.reach), p));
+
+  it('leaves a camera alone when nothing is under a panel', () => {
+    const c = followCam(7500, 7500, FOLLOW_SPAN);
+    expect(clearOfPanels(c, [{ at: [7500, 7500], reach: LIGHT_REACH }], HUD, toScreen)).toEqual(c);
+  });
+
+  it('the runner and the ghost under the TIME panel at the map\'s top-right: both clear, HUD_GAP below it, the camera moved up only', () => {
+    const shown: Shown[] = [{ at: [MAPN - 600, MAPN - 500], reach: LIGHT_REACH }, { at: [MAPN - 550, MAPN - 250], reach: GHOST_REACH }];
+    expect(shown.every(s => under(corner, s)), 'both under the TIME panel, as reported').toBe(true);
+    const c = clearOfPanels(corner, shown, HUD, toScreen);
+    for (const s of shown) expect(under(c, s), `${s.at} clear`).toBe(false);
+    expect(c.cx).toBe(corner.cx);   // never a column past the map's side (Task 26.4)
+    expect(c.span).toBe(corner.span);
+    const ghostTop = reachBox(toScreen(c, ...shown[1].at), GHOST_REACH)[1];
+    expect(ghostTop).toBeCloseTo(184 + HUD_GAP, 6);   // as little as takes it out
+  });
+
+  it('moves smoothly as the runner walks in under a panel and out again', () => {
+    let last = corner;
+    for (let y = MAPN - 1500; y <= MAPN - 100; y += 10) {
+      const c = clearOfPanels(corner, [{ at: [MAPN - 600, y], reach: LIGHT_REACH }], HUD, toScreen);
+      expect(Math.abs(c.cy - last.cy), `at ${y}`).toBeLessThanOrEqual(10 + 1e-6);
+      expect(under(c, { at: [MAPN - 600, y], reach: LIGHT_REACH }), `at ${y}`).toBe(false);
+      last = c;
+    }
+  });
+
+  it('lifts the runner off the bottom panels', () => {
+    const c0 = followCam(MAPN / 2, 0, FOLLOW_SPAN), s: Shown = { at: [MAPN / 2, 150], reach: LIGHT_REACH };
+    expect(under(c0, s)).toBe(true);
+    const c = clearOfPanels(c0, [s], HUD, toScreen);
+    expect(under(c, s)).toBe(false);
+    expect(c.cy).toBeLessThan(c0.cy);
   });
 });
 

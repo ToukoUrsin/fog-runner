@@ -1,10 +1,10 @@
 import { LevelData, Run, Walk, FPS, RC, ASSIST_POINTS, MAPN, GOALR, downhill, wayPath, danger, alertLevel, closingSights, Closing, realPieces } from './engine';
-import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, RUNNER_Z, RUNNER_HALO, drawMap, drawWorld, drawBump, drawClose, drawAssist, drawWait, drawGhost, drawGhostWord, ghostWordBox, GHOST_WAIT, GHOST_THIS_WAY, drawPing, drawSlabOverlay, drawGoalArrow, arrowFootprint, arrowBox, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN, dotRadius, drawSightMark, markNameWidth } from './render';
+import { W, H, COL, FONT, Cam, Box, Seg, Project, EdgeArrow, Warning, RUNNER_Z, RUNNER_HALO, drawMap, drawWorld, drawBump, drawClose, drawAssist, drawWait, drawGhost, drawGhostWord, ghostWordBox, LIGHT_REACH, GHOST_REACH, GHOST_WAIT, GHOST_THIS_WAY, drawPing, drawSlabOverlay, drawGoalArrow, arrowFootprint, arrowBox, vignette, minimap, minimapBox, text, panel, setMap, setWalls, slabLayerCanvas, goalLabel, toScreen, wrapText, fitSize, setEdgeMargin, drawnLabels, drawnDotBoxes, drawnTagSize, setTagMin, TAG_MIN, dotRadius, drawSightMark, markNameWidth } from './render';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, miniScale, tagMin, resultScale, HUD_SMALLEST, MINI_SIZE } from './hud';
 import { Placed, Tag, placeTags, dotBox, underHud } from './labels';
 import { stackLines, stackScale, lineBox } from './card';
 import { Slab, createSlab, PUCK_H } from './slab';
-import { fairTilt, lookAhead, runnerSpan, sightCircles, slabFrame, FAIR_TILT_MIN } from './slabgeo';
+import { fairTilt, lookAhead, cameraPose, screenPoint, SLAB_FOV, runnerSpan, sightCircles, slabFrame, FAIR_TILT_MIN } from './slabgeo';
 import { sfx, unlock, startDrone, stopDrone } from './audio';
 import { Dir, PadInput, readPads } from './pad';
 import { Press, PressQueue, SeenPress, Chords, pressedOn, padPresses } from './presses';
@@ -19,7 +19,7 @@ import { keepRun, dropRun, keptRun, replayed, comesBack, KeptRun, Moment, MOMENT
 import { lessonIn, countWords, reallyLine, clockAt, whoLine, taskLine, madeItLine, waitLine, callsPhrase } from './lesson';
 import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
 import { routeText, unrouteText, needsTextLayer } from './textlayer';
-import { introCam, frameAll, introPoints, followCam, flatCam, FOLLOW_SPAN, edgeArrow, arrowTarget, arrowRunBox, ARROW_BOX, ARROW_CLEAR, clearOfHud, markGap, clearOfSight, Circle, vignetteStrength, warningsOn, introLayout, ontoMap, IntroLayout, TOP_LAYOUT, BAND_FADE, cardAlpha, sightMark, SightMark, layMarks, markLabelAt, markBox, boothFrame, easeCam, STILL } from './guide';
+import { introCam, frameAll, introPoints, followCam, flatCam, clearOfPanels, Shown, FOLLOW_SPAN, edgeArrow, arrowTarget, arrowRunBox, ARROW_BOX, ARROW_CLEAR, clearOfHud, markGap, clearOfSight, Circle, vignetteStrength, warningsOn, introLayout, ontoMap, IntroLayout, TOP_LAYOUT, BAND_FADE, cardAlpha, sightMark, SightMark, layMarks, markLabelAt, markBox, boothFrame, easeCam, STILL } from './guide';
 import { INTRO_S, INTRO_DEAF_S, WALK_OFF_S, INITIALS_DEAF_S, RESULT_DEAF_S, RESULT_WAIT_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
 import { LIVE_CHANNEL, LIVE_URL, LiveRun, LiveSender, Post, ServerRelay, allOf, liveRun } from './live';
 import { asSplit, calledLine, splitFor } from './line';
@@ -809,11 +809,24 @@ function update(dt: number) {
   if (state === 'play') ({ cam: camAim, vel: camVel } = easeCam({ cam: camAim, vel: camVel }, playCam(run!), dt));
   if (state === 'play') cam = slab ? camAim : flatPlayCam(camAim, run!);
   if (state === 'play' && slab) easeSlabCam(run!, dt);
+  if (state === 'play') cam = offHud(cam, run!);
 }
 // Task 65.2: the flat camera as drawn: the eased booth frame with the runner kept in the free screen under the
 // phone's top HUD, stopped at the map's edge (guide.ts flatCam); the ease goes on from its own aim, never from this
 function flatPlayCam(aim: Cam, r: Run): Cam {
   return flatCam(aim, [r.x, r.y], hudK > 1 ? topHudBottom() : 0);
+}
+// Task 65.4: the camera as drawn, moved so the light with YOU and level 1's ghost with its word keep out from under
+// every HUD panel (guide.ts clearOfPanels); the ease goes on from its own aim, so the move goes once they are clear
+function offHud(c: Cam, r: Run): Cam {
+  const shown: Shown[] = [{ at: [r.x, r.y], reach: LIGHT_REACH }];
+  if (trailShown()) shown.push({ at: ghostKeep!(r.frame, r.x, r.y).at, reach: GHOST_REACH });
+  return clearOfPanels(c, shown, playHud(), slab ? onSlabAt : toScreen);
+}
+// a map point (at the light's height) on the screen of the slab camera that would aim at camera c (slab.ts aim)
+function onSlabAt(c: Cam, x: number, y: number): [number, number] {
+  const [ax, ay] = lookAhead(c.cx, c.cy, c.span, slabLook);
+  return screenPoint(cameraPose(ax, ay, c.span, slabTilt, 0, SLAB_FOV), SLAB_FOV, x, y, PUCK_H) ?? [W / 2, H / 2];
 }
 // one engine frame of play on the move given, with the light's state and its record kept; whether it made a near miss
 function playFrame(r: Run, dx: number, dy: number): boolean {
