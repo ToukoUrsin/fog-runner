@@ -10,10 +10,12 @@ export const LEVELS_PER_RUN = 3;
 // the casual bot's wins, map units; start_gap_5s: the smallest gap between the start point, standing still, and any
 // sight edge in the first 5 s, map units (engine.ts startGap); arrow_rate: the share of jittered starts the arrow
 // follower gets out from (scripts/arrow.mjs; null: no route or no start); ghost_rate: the same for the ghost follower,
-// without the rewind (Task 51.3); start_gap_6s: start_gap_5s over 6 s (Task 56.7) (all from pipeline/publish.py)
+// without the rewind (Task 51.3); start_gap_6s: start_gap_5s over 6 s (Task 56.7); end_sights_5s: how many enemy sights
+// come within END_SIGHTS_NEAR of the proven route in its last 5 s (Task 65.1; null: no route) (all from pipeline/publish.py)
 export type DailyEntry = {
   id: string; tier: number; casual?: number; arrival?: number; route_min_gap_8s?: number | null; close_median?: number | null;
   start_gap_5s?: number | null; start_gap_6s?: number | null; arrow_rate?: number | null; ghost_rate?: number | null;
+  end_sights_5s?: number | null;
 };
 
 // Task 28: level 1 is fair to a first-timer: the casual bot wins it at least FAIR_CASUAL of the time and a fan who
@@ -63,6 +65,40 @@ export function startsClear(l: DailyEntry) {
 // the levels level 1 is drawn from by the ghost
 export function ghostPool(levels: DailyEntry[], featured: string | null = null): DailyEntry[] {
   return levels.filter(l => l.id !== featured && l.ghost_rate != null && l.ghost_rate >= GHOST_RATE_MIN && hasQuietStart(l));
+}
+
+// Task 65.1: "each time it was led to the top edge of the map, where six enemy sights converge with about 10 s left"
+// (a 45 s route). Level 1 is drawn only from the ghost pool's levels whose proven route arrives within SHORT_ARRIVAL_S
+// (while fewer than GHOST_POOL_MIN do, relaxed a second at a time up to SHORT_ARRIVAL_MAX_S, never further) and that
+// end clear: no more than END_SIGHTS_MAX enemy sights come within END_SIGHTS_NEAR of the route in its last END_SIGHTS_S
+// s (end_sights_5s; null or not measured: passes; the shipped index is checked to carry it). While fewer than
+// GHOST_POOL_MIN levels are that short and clear, Task 54's fallback below stands, ending clear where any does.
+export const SHORT_ARRIVAL_S = 30;
+export const SHORT_ARRIVAL_MAX_S = 36;
+export const END_SIGHTS_S = 5;
+export const END_SIGHTS_NEAR = 800;
+export const END_SIGHTS_MAX = 2;
+
+export function endsClear(l: DailyEntry) {
+  return l.end_sights_5s == null || l.end_sights_5s <= END_SIGHTS_MAX;
+}
+
+function arrivesBy(l: DailyEntry, arrival: number) {
+  return l.arrival !== undefined && l.arrival <= arrival;
+}
+
+// the arrival limit for the ghost pool's levels that end clear
+export function shortArrival(levels: DailyEntry[], featured: string | null = null): number {
+  const clear = ghostPool(levels, featured).filter(endsClear);
+  let a = SHORT_ARRIVAL_S;
+  while (a < SHORT_ARRIVAL_MAX_S && clear.filter(l => arrivesBy(l, a)).length < GHOST_POOL_MIN) a++;
+  return a;
+}
+
+// the levels level 1 is drawn from by the ghost, short and ending clear
+export function shortPool(levels: DailyEntry[], featured: string | null = null): DailyEntry[] {
+  const limit = shortArrival(levels, featured);
+  return ghostPool(levels, featured).filter(l => endsClear(l) && arrivesBy(l, limit));
 }
 
 export function isFollowable(l: DailyEntry, ghost = GHOST_RATE_MIN) {
@@ -201,8 +237,9 @@ export function openerArrival(levels: DailyEntry[]): number {
 // make up a count (Task 42.2 let one in to keep three); Task 48: the casual rate relaxes to keep three (fairCasual),
 // and when even that cannot, the pool may hold two. Task 52.4: only those at the rookies' best three's ghost rate
 // (fallbackGhost). Task 54: all of this is the fallback: while GHOST_POOL_MIN levels qualify, level 1 is drawn from
-// ghostPool alone. In a fixed shuffled order, one step a day: the same on every machine, never the same level two days
-// running while the pool has two or more. Level 2 is never level 1.
+// the ghost pool alone (Task 65.1: its short levels that end clear, shortPool), and the fallback keeps those that end
+// clear while any does. In a fixed shuffled order, one step a day: the same on every machine, never the same level two
+// days running while the pool has two or more. Level 2 is never level 1.
 function firstLevel(levels: DailyEntry[], featured: string | null, day: string): string {
   const pool = firstPool(levels, featured).map(l => l.id);
   pool.sort((a, b) => daySeed(a) - daySeed(b) || (a < b ? -1 : 1));
@@ -211,8 +248,13 @@ function firstLevel(levels: DailyEntry[], featured: string | null, day: string):
 }
 
 export function firstPool(levels: DailyEntry[], featured: string | null = null): DailyEntry[] {
-  const ghost = ghostPool(levels, featured);
-  if (ghost.length >= GHOST_POOL_MIN) return ghost;
+  const short = shortPool(levels, featured);
+  if (short.length >= GHOST_POOL_MIN) return short;
+  const pool = fallbackPool(levels), clear = pool.filter(endsClear);
+  return clear.length ? clear : pool;
+}
+
+function fallbackPool(levels: DailyEntry[]): DailyEntry[] {
   const fairs = fairStarts(levels, fallbackGhost(levels));
   if (fairs.length) return clearOnes(fairs);
   const rookie = levels.filter(l => l.tier === 1);

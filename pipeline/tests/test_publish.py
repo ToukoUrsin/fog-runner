@@ -50,7 +50,7 @@ def test_index_refresh_adds_the_daily_fields_and_keeps_the_rest(tmp_path):
     publish.refresh_index(str(tmp_path))
     index = json.loads((tmp_path / 'index.json').read_text())
     assert index['levels'] == [dict(id='easy', tier=1, title='t', casual=0.62, arrival=10.0, route_min_gap_8s=None, close_median=150,
-                                    start_gap_5s=None, start_gap_6s=None)]
+                                    start_gap_5s=None, start_gap_6s=None, end_sights_5s=None)]
     assert (index['featured'], index['attract']) == ('g5', 'g5')
 
 def test_index_refresh_adds_the_arrow_rate_where_arrow_mjs_measured_it(tmp_path, monkeypatch):
@@ -119,6 +119,19 @@ def test_start_gap_is_the_closest_sight_edge_to_the_start_standing_still_for_5_s
     assert publish.start_gap(route_level([], [dict(x=5000, y=5100, team='enemy', falls=-1.0)])) is None
     # a summary without its start has none
     assert publish.start_gap(summary('easy', 0.7)) is None
+
+def test_end_sights_counts_the_sights_within_800_of_the_routes_last_5_s():
+    # the route's last 5 s run from x 5690 to 7415 along y 5000
+    near = standing(7000, 6900)                                 # 1900 away: 750 outside its sight
+    far = standing(7000, 7000)                                  # 850 outside
+    early = standing(3500, 5000)                                # 350 outside at the start, 1040 by the last 5 s
+    dead = standing(7000, 5500, alive=[[1.0, False]])
+    ally = standing(7000, 5100, team='fan')
+    towers = [dict(x=7400, y=6400, team='enemy', falls=None),    # 300 outside
+              dict(x=7000, y=5100, team='enemy', falls=-1.0)]
+    assert publish.end_sights(route_level([near, far, early, dead, ally], towers)) == 2
+    assert publish.end_sights(route_level([far, early])) == 0
+    assert publish.end_sights(dict(start=[0, 0], oracle_path=None, players=[], towers=[])) is None
 
 def opener(lid, casual=0.7, hold=0.0, close=150, enemy_y=6400, arrival=10.0, early=0.0, start=1000):
     """A rookie level whose route passes enemy_y - 6150 units from an enemy's sight in its first 8 s (250 by default)."""

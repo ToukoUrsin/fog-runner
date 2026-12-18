@@ -113,7 +113,7 @@ def daily_fields(L):
     """What the game's daily pick (web/src/daily.ts) reads to open each day on a quick level."""
     return dict(casual=L['stats']['casual']['rate'], arrival=round(L['stats']['oracle']['arrival_s'], 3),
                 route_min_gap_8s=route_min_gap(L), close_median=L['stats']['casual']['close_median'],
-                start_gap_5s=start_gap(L), start_gap_6s=start_gap(L, 6.0))
+                start_gap_5s=start_gap(L), start_gap_6s=start_gap(L, 6.0), end_sights_5s=end_sights(L))
 
 def route_min_gap(L, secs=8.0):
     """The smallest gap, in map units, between the proven route (oracle_path replayed) and any enemy's or standing enemy
@@ -131,11 +131,26 @@ def start_gap(L, secs=5.0):
         return None
     return path_gap(L, np.tile(np.array(L['start'], float), (int(round(secs * lib.FPS)) + 1, 1)))
 
+def end_sights(L, secs=5.0, near=800):
+    """How many enemy sights (each living enemy, each standing enemy tower) come within near map units of the proven
+    route (oracle_path replayed) in its last secs seconds, edge to point (Task 65.1: level 1 has no more than 2 within
+    800, web/src/daily.ts END_SIGHTS_MAX); None without a route."""
+    if not L.get('oracle_path'):
+        return None
+    P = lib.replay(L['start'], L['oracle_path'])
+    last = slice(max(0, len(P) - int(round(secs * lib.FPS)) - 1), len(P))
+    return sum(1 for g in sight_gaps(L, P[last], (np.arange(len(P)) / lib.FPS)[last]) if g <= near)
+
 def path_gap(L, P):
     """The smallest gap between P (one point per engine frame from the level's start) and any living enemy's or
     standing enemy tower's sight edge, rounded map units; None with nothing to see it."""
-    t = np.arange(len(P)) / lib.FPS
-    gaps = [np.inf]
+    g = min(sight_gaps(L, P, np.arange(len(P)) / lib.FPS), default=np.inf)
+    return None if math.isinf(g) else round(float(g))
+
+def sight_gaps(L, P, t):
+    """Per enemy player and enemy tower, the smallest gap between P (one point at each time in t, seconds from the
+    level's start) and its sight edge while it lives or stands; inf for one that never does then."""
+    gaps = []
     for p in L['players']:
         tr = lib.track(p['samples']) if p['team'] == 'enemy' else None
         if tr is None:
@@ -147,8 +162,7 @@ def path_gap(L, P):
         if w['team'] == 'enemy':
             d = np.hypot(P[:, 0] - w['x'], P[:, 1] - w['y']) - lib.RT
             gaps.append(d[t < w['falls']].min(initial=np.inf) if w['falls'] is not None else d.min())
-    g = min(gaps)
-    return None if math.isinf(g) else round(float(g))
+    return gaps
 
 def alive_at(changes, t):
     """Alive at each time in t from [(time, alive)] changes (alive before the first)."""

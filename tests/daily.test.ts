@@ -10,7 +10,8 @@ import {
   OPENERS_MIN, NEAR_GAP, NEAR_CLOSE, FAIR_CASUAL, START_GAP_MIN, isMovingStart, fairArrival, FAIR_ARRIVAL_S,
   FAIR_ARRIVAL_MAX_S, MOVING_MIN, keepsClear, clearGap, ROUTE_GAP_MIN, ROUTE_GAP_FLOOR, CLEAR_MIN, DailyEntry,
   ARROW_RATE_MIN, isGuided, fairCasual, FAIR_CASUAL_RELAXED, GHOST_RATE_MIN, isFollowable, fallbackGhost, ghostPool,
-  hasQuietStart, GHOST_POOL_MIN, startsClear, START_CLEAR_S, START_CLEAR_MIN,
+  hasQuietStart, GHOST_POOL_MIN, startsClear, START_CLEAR_S, START_CLEAR_MIN, SHORT_ARRIVAL_S, SHORT_ARRIVAL_MAX_S,
+  END_SIGHTS_S, END_SIGHTS_NEAR, END_SIGHTS_MAX, endsClear, shortArrival, shortPool,
 } from '../web/src/daily';
 import { startGap, LevelData } from '../web/src/engine';
 
@@ -368,9 +369,9 @@ describe('the first level keeps three by relaxing the casual rate', () => {
 // (Task 52.4: at the rookies' best three's ghost rate) is the fallback.
 const ghosted = (id: string, ghost_rate: number | null, tier = 1, casual = 0.7): DailyEntry =>
   ({ ...clearOf(id, 1301, 22, tier), casual, arrow_rate: 1, ghost_rate });
-// a level every old level-1 limit keeps out (casual, arrival, route gap, arrow), with a quiet start
-const followed = (id: string, ghost_rate: number | null, tier = 1, start_gap_5s: number | null = 1000): DailyEntry =>
-  ({ id, tier, casual: 0.1, arrival: 60, route_min_gap_8s: 10, close_median: 900, start_gap_5s, arrow_rate: 0, ghost_rate });
+// a level every old level-1 limit keeps out (casual, route gap, arrow), with a quiet start and (Task 65.1) a short route
+const followed = (id: string, ghost_rate: number | null, tier = 1, start_gap_5s: number | null = 1000, arrival = 20): DailyEntry =>
+  ({ id, tier, casual: 0.1, arrival, route_min_gap_8s: 10, close_median: 900, start_gap_5s, arrow_rate: 0, ghost_rate });
 const firstsOf = (ls: DailyEntry[], featured: string | null = 'feat') => days('2026-12-11', 60).map(d => pickLevels(ls, featured, d)[0]);
 
 describe('the first level is chosen by the gold ghost', () => {
@@ -483,6 +484,58 @@ describe('the first level starts clear of every sight for 6 s', () => {
   });
 });
 
+// Task 65.1: "each time it was led to the top edge of the map, where six enemy sights converge with about 10 s left":
+// level 1 is drawn only from the ghost pool's levels whose route arrives within 30 s (relaxed a second at a time to 36 s
+// while fewer than three do) and where no more than 2 enemy sights come within 800 units of the route's last 5 s
+describe('the first level is short and ends clear', () => {
+  const ending = (l: DailyEntry, end_sights_5s: number | null): DailyEntry => ({ ...l, end_sights_5s });
+
+  it(`calls a level clear at the end with at most ${END_SIGHTS_MAX} sights within ${END_SIGHTS_NEAR} units of its last ${END_SIGHTS_S} s`, () => {
+    expect([SHORT_ARRIVAL_S, SHORT_ARRIVAL_MAX_S, END_SIGHTS_S, END_SIGHTS_NEAR, END_SIGHTS_MAX]).toEqual([30, 36, 5, 800, 2]);
+    expect(endsClear(ending(followed('two', 1), END_SIGHTS_MAX))).toBe(true);
+    expect(endsClear(ending(followed('three', 1), END_SIGHTS_MAX + 1))).toBe(false);
+    expect(endsClear(ending(followed('none', 1), 0))).toBe(true);
+    expect(endsClear(ending(followed('no-route', 1), null))).toBe(true);
+    expect(endsClear(followed('unmeasured', 1))).toBe(true);
+  });
+
+  // the judges' level: a 45 s route ending past six sights at the top edge, ghost follower 86%
+  it('keeps a long level and one that ends among the sights out of level 1, however well the ghost does on them', () => {
+    const ls = [followed('a', 0.9, 1, 1000, 23.1), followed('b', 0.85, 2, 1000, 24), followed('c', 0.82, 3, 1000, 30),
+      followed('long', 0.86, 1, 1000, 44.833), ending(followed('converge', 0.99, 2, 1000, 20), 6), followed('slow', 0.98, 2, 1000, 30.1)];
+    expect(shortArrival(ls)).toBe(SHORT_ARRIVAL_S);
+    expect(shortPool(ls).map(l => l.id)).toEqual(['a', 'b', 'c']);
+    expect(firstPool(ls).map(l => l.id)).toEqual(['a', 'b', 'c']);
+    expect(new Set(firstsOf(ls))).toEqual(new Set(['a', 'b', 'c']));
+  });
+
+  it('relaxes the arrival a second at a time to keep three, only as far as it takes, never past 36 s', () => {
+    const two = [followed('a', 0.9, 1, 1000, 23.1), followed('b', 0.86, 3, 1000, 24)];
+    const ls = [...two, followed('c', 0.98, 2, 1000, 31.5), followed('d', 0.9, 2, 1000, 33), followed('long', 0.86, 1, 1000, 44.833)];
+    expect(shortArrival(ls)).toBe(32);
+    expect(firstPool(ls).map(l => l.id)).toEqual(['a', 'b', 'c']);
+    const far = [...two, followed('e', 0.9, 2, 1000, 36), followed('long', 0.86, 1, 1000, 36.5)];
+    expect(shortArrival(far)).toBe(SHORT_ARRIVAL_MAX_S);
+    expect(firstPool(far).map(l => l.id)).toEqual(['a', 'b', 'e']);
+  });
+
+  it('does not let a level that ends among the sights count toward the three that hold the arrival limit', () => {
+    const ls = [followed('a', 0.9, 1, 1000, 23), followed('b', 0.9, 2, 1000, 25), ending(followed('converge', 0.9, 2, 1000, 26), 3),
+      followed('c', 0.9, 3, 1000, 32.4)];
+    expect(shortArrival(ls)).toBe(33);
+    expect(firstPool(ls).map(l => l.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('falls back when fewer than three are short and clear, keeping those that end clear while any does', () => {
+    const ls = [followed('a', 0.9, 1, 1000, 23), followed('b', 0.9, 2, 1000, 25), followed('long', 0.9, 2, 1000, 44.8),
+      casualOf('g-a', 0.7), casualOf('g-b', 0.62), ending(casualOf('g-converge', 0.9), 5), casualOf('g-c', 0.65)];
+    expect(shortPool(ls).map(l => l.id)).toEqual(['a', 'b']);
+    expect(firstPool(ls).map(l => l.id)).toEqual(['g-a', 'g-b', 'g-c']);
+    expect(firstsOf(ls)).not.toContain('g-converge');
+    expect(firstPool([ending(casualOf('g-only', 0.9), 5)]).map(l => l.id)).toEqual(['g-only']);   // never an empty pool
+  });
+});
+
 type Index = { levels: DailyEntry[]; featured: string | null };
 const readIndex = () => JSON.parse(fs.readFileSync(path.join(DATA, 'index.json'), 'utf8')) as Index;
 const readLevel = (id: string) => JSON.parse(fs.readFileSync(path.join(DATA, 'levels', `${id}.json`), 'utf8')) as LevelData;
@@ -515,14 +568,26 @@ describe('the daily pick on the shipped index', () => {
   });
   // Task 54: by docs/ghosttune.txt (lead 0.9 s, no early WAIT) level 1 is 2911104-g1-2337-blaber-pit (98%),
   // 2764759-g3-2820-thanatos-pit (86%), 2842357-g2-2807-vulcan-home (86%) or 2825047-g2-2618-zven-pit (84%); the old
-  // pool (2825044-g4-2404, 2911104-g2-2325, 3000378-g2-3235) got 10-24% and is out
+  // pool (2825044-g4-2404, 2911104-g2-2325, 3000378-g2-3235) got 10-24% and is out. Task 65.1: 2764759-g3-2820 (a
+  // 44.8 s route, the judges' level) is out on its length; the others arrive in 23.1, 24.0 and 31.5 s (a 32 s limit),
+  // and stay in while their end_sights_5s (measured remotely) is 2 or fewer
   if (hasIndex) it('chooses level 1 by the ghost: at least three levels the ghost follower gets out of 80% of the time', () => {
     const ix = readIndex();
     const refresh = 'node scripts/arrow.mjs && cd pipeline && python3 publish.py --index';
     expect(ix.levels.some(l => l.ghost_rate != null), `index.json has no measured ghost_rate: ${refresh}`).toBe(true);
-    const pool = ghostPool(ix.levels, ix.featured);
+    const pool = shortPool(ix.levels, ix.featured);
     expect(pool.length, pool.map(l => `${l.id} ${l.ghost_rate}`).join(', ')).toBeGreaterThanOrEqual(GHOST_POOL_MIN);
     expect(firstPool(ix.levels, ix.featured)).toEqual(pool);
+  });
+  if (hasIndex) it(`level 1 is short (within ${SHORT_ARRIVAL_MAX_S} s) and ends clear of all but ${END_SIGHTS_MAX} sights (Task 65.1)`, () => {
+    const ix = readIndex();
+    expect(ix.levels.every(l => l.end_sights_5s !== undefined), 'index.json has no end_sights_5s field: cd pipeline && python3 publish.py --index').toBe(true);
+    const limit = shortArrival(ix.levels, ix.featured);
+    expect(limit).toBeLessThanOrEqual(SHORT_ARRIVAL_MAX_S);
+    for (const l of firstPool(ix.levels, ix.featured)) {
+      expect(l.arrival ?? Infinity, l.id).toBeLessThanOrEqual(limit);
+      expect(l.end_sights_5s ?? 0, l.id).toBeLessThanOrEqual(END_SIGHTS_MAX);
+    }
   });
   if (hasIndex) it('opens 60 consecutive days on a level from that pool, never the same two days running, level 2 another, the featured level third', () => {
     const ix = readIndex();

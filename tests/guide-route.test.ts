@@ -9,13 +9,14 @@
 // index reaches GHOST_RATE_MIN from a quiet start, at least GHOST_POOL_MIN of them; the arrow rate no longer limits it.
 // Task 55.1: with level 1's rewind the follower needs GHOST_RATE_MIN and no less than without it (the 95% guessed in
 // Task 50.2 failed where time runs out, which the rewind cannot help).
+// Task 65.1: and only the ghost pool's short levels that end clear (daily.ts shortPool).
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Walk, LevelData, Run, SPEED, FPS } from '../web/src/engine';
 import { Route, replayRoute, routeAhead, guideTarget, guide, routeAt, routeNext, ghostAt, ghostWaits, ghostNearGoal, GUIDE_AHEAD_S, GUIDE_GOAL, GUIDE_FAR, WAIT_NEAR, TRAIL_S, GHOST_LEAD_S, GHOST_WAIT_EARLY_S, GHOST_TUNE, GHOST_GOAL } from '../web/src/route';
 import { ghostKeeper, fanBehind, fanLag, ghostWaitPoint, GHOST_BEHIND_S, GHOST_BACK_S, GHOST_WAIT_MIN } from '../web/src/route';
-import { firstPool, ghostPool, DailyEntry, GHOST_POOL_MIN } from '../web/src/daily';
+import { firstPool, shortPool, DailyEntry, GHOST_POOL_MIN } from '../web/src/daily';
 import { ghostRate, ghostSteer, holdToward, GHOST_RATE_MIN, GHOST_REACT_S, GHOST_RELEASE } from '../scripts/bots';
 import { rewindsFor } from '../web/src/record';
 
@@ -317,7 +318,7 @@ describe("the ghost follower gets out of level 1's pool", () => {
     });
     it(`level 1 is drawn by the ghost from at least ${GHOST_POOL_MIN} levels, each at ${GHOST_RATE_MIN * 100}%, never the featured one`, () => {
       expect(pool.length).toBeGreaterThanOrEqual(GHOST_POOL_MIN);
-      expect(pool).toEqual(ghostPool(levels, featured));
+      expect(pool).toEqual(shortPool(levels, featured));
       for (const l of pool) expect(l.ghost_rate ?? 0, l.id).toBeGreaterThanOrEqual(GHOST_RATE_MIN);
       expect(ids).not.toContain(featured);
     });
