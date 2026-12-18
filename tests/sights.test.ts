@@ -3,7 +3,7 @@
 // booth camera frames every sight near the runner. Made-up levels, no GRID data.
 import { describe, it, expect } from 'vitest';
 import { closingSights, Run, Walk, RC, RT, SPEED, FPS, NWC, MAPN, MARK_AHEAD, LevelData, PlayerData, TowerData } from '../web/src/engine';
-import { sightMark, boothFrame, easeCam, towardGoal, layMarks, markBox, closingWord, clearOfHud, markGap, SightMark, SightCircle, ARROW_BOX, MARK_MIN, MARK_MAX, SPAN_MIN, SPAN_MAX, FRAME_REACH, FRAME_PAD, GOAL_LEAD, RUNNER_KEEP, STILL, fillScreen, keepRunner } from '../web/src/guide';
+import { sightMark, boothFrame, easeCam, towardGoal, layMarks, markBox, closingWord, clearOfHud, markGap, SightMark, SightCircle, ARROW_BOX, MARK_MIN, MARK_MAX, SPAN_MIN, SPAN_MAX, FRAME_REACH, FRAME_PAD, GOAL_LEAD, RUNNER_KEEP, STILL, flatCam, followCam, framedSights, keepRunner } from '../web/src/guide';
 import { overlaps } from '../web/src/labels';
 import { toScreen, W, H } from '../web/src/render';
 import { random } from '../scripts/bots';
@@ -225,34 +225,66 @@ describe('the booth play camera', () => {
     }
   });
 
-  // Task 63: "0 s into play: all-black columns" at 1280x720. The eased camera is kept on the map: zoomed in around its
-  // centre as far as needed (never closer than the closest span asked, nor so close the runner leaves RUNNER_KEEP),
-  // the centre moved in only past that.
-  it('keeps the eased camera on the map, zooming in no more than needed, the runner on the screen', () => {
-    const inMap = (c: { cx: number; cy: number; span: number }) => {
-      const halfW = c.span / 2 * W / H, halfH = c.span / 2;
-      return c.cx - halfW >= -1e-6 && c.cx + halfW <= MAPN + 1e-6 && c.cy - halfH >= -1e-6 && c.cy + halfH <= MAPN + 1e-6;
-    };
+  // Task 63: "0 s into play: all-black columns" at 1280x720. Task 65.2: "At 1280x720 the play camera is very tight":
+  // the camera as drawn (flatCam) stays on the map by moving its centre, never by zooming in, so it keeps the frame.
+  const inMap = (c: { cx: number; cy: number; span: number }) => {
+    const halfW = c.span / 2 * W / H, halfH = c.span / 2;
+    return c.cx - halfW >= -1e-6 && c.cx + halfW <= MAPN + 1e-6 && c.cy - halfH >= -1e-6 && c.cy + halfH <= MAPN + 1e-6;
+  };
+  it('keeps the eased camera on the map at its own span, the runner on the screen', () => {
     const mid = { cx: 7500, cy: 7500, span: SPAN_MAX };
-    expect(fillScreen(mid, SPAN_MIN, [7500, 7500])).toEqual(mid);   // on the map already: unchanged
+    expect(flatCam(mid, [7500, 7500], 0)).toEqual(mid);   // on the map already: unchanged
     const rand = random(63);
     for (let n = 0; n < 500; n++) {
       const c = { cx: rand() * MAPN, cy: rand() * MAPN, span: SPAN_MIN * (0.8 + rand() * 1.4) };
       const a = rand() * 2 * Math.PI, k = rand() * RUNNER_KEEP;
       const onMap = (v: number) => Math.max(0, Math.min(MAPN, v));   // the runner is always on the map
       const runner: [number, number] = [onMap(c.cx + Math.cos(a) * k * c.span / 2 * W / H), onMap(c.cy + Math.sin(a) * k * c.span / 2)];
-      const f = fillScreen(c, SPAN_MIN, runner);
+      const f = flatCam(c, runner, 0);
       expect(inMap(f), `case ${n}`).toBe(true);
       const [x, y] = toScreen(f, ...runner);
       expect(x >= 0 && x <= W && y >= 0 && y <= H, `case ${n}: the runner on the screen`).toBe(true);
-      expect(f.span).toBeLessThanOrEqual(c.span + 1e-6);
-      expect(f.span).toBeGreaterThanOrEqual(Math.min(c.span, SPAN_MIN) - 1e-6);
+      expect(f.span, `case ${n}: never zoomed in`).toBeCloseTo(c.span, 6);
       if (inMap(c)) expect(f).toEqual(c);
     }
-    // past the left edge at two thirds of the map: zoomed in around the same centre until the map's edge is the screen's
-    const edge = fillScreen({ cx: 4000, cy: 7500, span: SPAN_MAX }, SPAN_MIN, [4000, 7500]);
-    expect(edge.cx).toBeCloseTo(4000, 6);
-    expect(edge.span).toBeCloseTo(2 * 4000 * H / W, 6);
+    // past the left edge at two thirds of the map: the same span, the centre moved in until the map's edge is the screen's
+    const edge = flatCam({ cx: 4000, cy: 7500, span: SPAN_MAX }, [4000, 7500], 0);
+    expect(edge.span).toBeCloseTo(SPAN_MAX, 6);
+    expect(edge.cx).toBeCloseTo(SPAN_MAX / 2 * W / H, 6);
+  });
+
+  // Task 65.2: level 1 runs about 60 s up the right edge, sights coming into FRAME_REACH and leaving it. As main.ts
+  // plays it at 1280x720 (hudK 1): the frame kept on the map (followCam) is the ease's target, the ease goes on from
+  // its own aim, and flatCam draws it. The drawn camera never zooms in past the eased frame, and once the runner stops
+  // it shows the frame: the runner and every framed sight.
+  it('keeps the booth framing up the map\'s right edge, sights coming and going', () => {
+    const x = MAPN - 600, sights = (y: number, t: number): SightCircle[] => [
+      [x - 1800, y + 2600, RC], [x - 3000, y - 1500, RC], ...(Math.floor(t * 1.5) % 2 ? [[x - 3900, y + 900, RC] as SightCircle] : []),
+    ];
+    const target = (r: [number, number], t: number) => {
+      const f = boothFrame(r, [x, MAPN - 900], sights(r[1], t));
+      return followCam(f.cx, f.cy, f.span);
+    };
+    const fps = 60, STOP = 9000;   // every sight stays on the map
+    let m = { cam: target([x, 2000], 0), vel: STILL };
+    for (let i = 0; i < 60 * fps; i++) {
+      const t = i / fps, r: [number, number] = [x, Math.min(STOP, 2000 + SPEED * t)];
+      m = easeCam(m, target(r, t), 1 / fps);
+      const drawn = flatCam(m.cam, r, 0);
+      expect(inMap(drawn), `${t.toFixed(2)} s: on the map`).toBe(true);
+      expect(drawn.span, `${t.toFixed(2)} s: never zoomed in`).toBeGreaterThanOrEqual(Math.min(m.cam.span, SPAN_MIN) - 1e-6);
+      const [sx, sy] = toScreen(drawn, ...r);
+      expect(sx >= 0 && sx <= W && sy >= 0 && sy <= H, `${t.toFixed(2)} s: the runner on the screen`).toBe(true);
+    }
+    const r: [number, number] = [x, STOP], to = target(r, 1);
+    for (let i = 0; i < 3 * fps; i++) m = easeCam(m, to, 1 / fps);
+    const drawn = flatCam(m.cam, r, 0);
+    expect(drawn.span).toBeCloseTo(to.span, 0);
+    expect(drawn.span).toBeGreaterThan(SPAN_MIN);
+    for (const [cx, cy] of [r, ...framedSights(r, sights(r[1], 1))]) {
+      const [sx, sy] = toScreen(drawn, cx, cy);
+      expect(sx >= 0 && sx <= W && sy >= 0 && sy <= H, `${cx},${cy} on the screen`).toBe(true);
+    }
   });
 
   // Task 63: "YOU drawn" failed at 844x390, the runner drawn below the screen under the phone's grown top HUD

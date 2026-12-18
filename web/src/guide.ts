@@ -41,16 +41,14 @@ export function followCam(x: number, y: number, span = FOLLOW_SPAN, stopAtEdge =
     span: s,
   };
 }
-// Task 63: the flat play camera as eased (easeCam), kept on the map. Its centre and zoom ease apart, so mid-ease it
-// could show past the map's edge (black columns at 1280x720 and 844x390). It zooms in around its centre as far as
-// needed, no closer than `closest` (or its own span, when that is closer) nor than keeps the runner within
-// RUNNER_KEEP of the screen's half-size from its centre; still past the edge there, the centre moves in (followCam),
-// which keeps such a runner on the screen.
-export function fillScreen(c: Cam, closest: number, runner: Pt): Cam {
-  const room = 2 * Math.min(Math.min(c.cx, MAPN - c.cx) * H / W, c.cy, MAPN - c.cy);
-  const keep = 2 * Math.max(Math.abs(runner[0] - c.cx) * H / W, Math.abs(runner[1] - c.cy)) / RUNNER_KEEP;
-  const span = Math.min(c.span, Math.max(room, keep, Math.min(closest, c.span)));
-  return followCam(c.cx, c.cy, span);
+// Task 65.2: "At 1280x720 the play camera is very tight." The flat play camera as drawn from the eased booth frame
+// (boothFrame, easeCam) `aim`: the runner kept in the free screen below `top` (keepRunner), then the centre stopped at
+// the map's edge (followCam). Task 63's clamp zoomed in around the centre instead, and main.ts fed that zoomed camera
+// back into the ease, so near an edge the zoom ratcheted in and undid the framing; this one never zooms in (unless the
+// span is wider than the map) and the ease keeps its own aim.
+export function flatCam(aim: Cam, runner: Pt, top: number): Cam {
+  const kept = keepRunner(aim, runner, top);
+  return followCam(kept.cx, kept.cy, kept.span);
 }
 // Task 63: "YOU drawn" failed at 844x390. The camera moves the least that draws the runner within RUNNER_KEEP of the
 // free screen's half-size from its centre: the screen below `top` (the phone's grown top HUD; 0 on the booth). The

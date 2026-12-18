@@ -19,7 +19,7 @@ import { keepRun, dropRun, keptRun, replayed, comesBack, KeptRun, Moment, MOMENT
 import { lessonIn, countWords, reallyLine, clockAt, whoLine, taskLine, madeItLine, waitLine, callsPhrase } from './lesson';
 import { chosenView, ladderFor, rememberView, TierLadder, backingScale, VIEW_KEY, GUARD_OFF_KEY } from './speed';
 import { routeText, unrouteText, needsTextLayer } from './textlayer';
-import { introCam, frameAll, introPoints, followCam, fillScreen, keepRunner, FOLLOW_SPAN, edgeArrow, arrowRunBox, ARROW_BOX, ARROW_CLEAR, clearOfHud, markGap, clearOfSight, Circle, vignetteStrength, warningsOn, introLayout, ontoMap, IntroLayout, TOP_LAYOUT, BAND_FADE, cardAlpha, sightMark, SightMark, layMarks, markLabelAt, markBox, boothFrame, easeCam, STILL } from './guide';
+import { introCam, frameAll, introPoints, followCam, flatCam, FOLLOW_SPAN, edgeArrow, arrowRunBox, ARROW_BOX, ARROW_CLEAR, clearOfHud, markGap, clearOfSight, Circle, vignetteStrength, warningsOn, introLayout, ontoMap, IntroLayout, TOP_LAYOUT, BAND_FADE, cardAlpha, sightMark, SightMark, layMarks, markLabelAt, markBox, boothFrame, easeCam, STILL } from './guide';
 import { INTRO_S, INTRO_DEAF_S, WALK_OFF_S, INITIALS_DEAF_S, RESULT_DEAF_S, RESULT_WAIT_S, FINAL_WAIT_S, FINAL_DEAF_S, runLine, frameSeconds } from './session';
 import { LIVE_CHANNEL, LIVE_URL, LiveRun, LiveSender, Post, ServerRelay, allOf, liveRun } from './live';
 import { asSplit, calledLine, splitFor } from './line';
@@ -78,7 +78,8 @@ let run: Run | null = null;
 let recorder = new Recorder();
 let attractRun: Run | null = null;
 let cam: Cam = { cx: 7500, cy: 7500, span: 15600 };
-let camVel = STILL;   // the play camera's rates (guide.ts easeCam), still when play starts
+let camAim: Cam = cam;   // the eased play camera (guide.ts easeCam), before the flat view keeps it on the map
+let camVel = STILL;   // its rates, still when play starts
 let acc = 0;
 let initials = ['A', 'A', 'A']; let initPos = 0; let initChanged = false;
 // the unseen route the level search found, drawn green on the result screen (see routeToShow)
@@ -317,7 +318,7 @@ function resumeResult() {
 function resumePlay(level: string, pings: string) {
   playAgain(level, pings);
   go('play');
-  cam = playCam(run!); camVel = STILL;
+  cam = camAim = playCam(run!); camVel = STILL;
 }
 // the level's frames played again on a kept input and the line's pings it heard (each before the step it came at, as
 // record.ts replay hears them), with the light's state and record kept as play keeps them, and no sound; a rewind
@@ -804,17 +805,15 @@ function update(dt: number) {
   // idle reset: a fan who walks away never blocks the next one
   if (state === 'board' && stateT > IDLE_S) go('attract');
   // camera (guide.ts): the intro frames the runner and the goal, then eases into the follow camera play keeps
-  if (state === 'intro') { cam = introCam([run!.x, run!.y], run!.L.goal, introClock(), viewSpan(FOLLOW_SPAN), introFrame); camVel = STILL; }
-  if (state === 'play') ({ cam, vel: camVel } = easeCam({ cam, vel: camVel }, playCam(run!), dt));
-  if (state === 'play' && !slab) cam = flatPlayCam(cam, run!);
+  if (state === 'intro') { cam = camAim = introCam([run!.x, run!.y], run!.L.goal, introClock(), viewSpan(FOLLOW_SPAN), introFrame); camVel = STILL; }
+  if (state === 'play') ({ cam: camAim, vel: camVel } = easeCam({ cam: camAim, vel: camVel }, playCam(run!), dt));
+  if (state === 'play') cam = slab ? camAim : flatPlayCam(camAim, run!);
   if (state === 'play' && slab) easeSlabCam(run!, dt);
 }
-// Task 63: the eased flat camera zoomed in where it would show past the map's edge (fillScreen), the runner kept in
-// the free screen under the phone's top HUD (keepRunner), then stopped at the map's edge (followCam)
-function flatPlayCam(c: Cam, r: Run): Cam {
-  const runner: [number, number] = [r.x, r.y];
-  const kept = keepRunner(fillScreen(c, viewSpan(FOLLOW_SPAN), runner), runner, hudK > 1 ? topHudBottom() : 0);
-  return followCam(kept.cx, kept.cy, kept.span);
+// Task 65.2: the flat camera as drawn: the eased booth frame with the runner kept in the free screen under the
+// phone's top HUD, stopped at the map's edge (guide.ts flatCam); the ease goes on from its own aim, never from this
+function flatPlayCam(aim: Cam, r: Run): Cam {
+  return flatCam(aim, [r.x, r.y], hudK > 1 ? topHudBottom() : 0);
 }
 // one engine frame of play on the move given, with the light's state and its record kept; whether it made a near miss
 function playFrame(r: Run, dx: number, dy: number): boolean {
@@ -1315,11 +1314,12 @@ function miniWay(r: Run): [number, number][] {
 // the screen; an enemy dot the HUD still covers gets an edge mark (sightsShown). The booth screen (hudK 1) is unchanged.
 // Task 61.1: it frames the runner, the goal's direction and every live enemy sight near the runner (guide.ts
 // boothFrame), zooming between a third and two thirds of the map's width; update eases it there (easeCam).
+// Task 65.2: the flat view frames at the booth frame's own span (runnerSpan's closer span cut its padding), clamped to
+// the map; flatPlayCam no longer zooms it back in.
 function playCam(r: Run): Cam {
   const drop = hudK > 1 ? topHudBottom() : 0;
   const f = boothFrame([r.x, r.y], r.L.goal, sightCircles(r, r.t));
-  const span = viewSpan(f.span);
-  return followCam(f.cx, f.cy + drop * span / H, span, !slab);
+  return followCam(f.cx, f.cy + drop * f.span / H, f.span, !slab);
 }
 // Task 34: no catch from off the screen. Every sight closing in on the runner (engine.ts closingSights) as last drawn:
 // whether its dome shows on the screen, and its red chevron on the screen's edge while its dot is off the screen.
