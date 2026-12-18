@@ -346,16 +346,16 @@ export function arrowRunBox(bannerTop: number, box: Box = ARROW_BOX): Box {
 // Task 26.2: the arrow and its name are never drawn inside an enemy's sight, where the goal would read as inside the
 // danger. circles: every sight on the screen [x, y, radius]; footprint: the boxes the arrow at a spot and its name
 // cover. When they touch a circle, the arrow slides along `box`'s edge, keeping its direction, to the nearest spot
-// where neither does (searched every ARROW_STEP px both ways); with no such spot it stays where it is.
+// where neither does (searched every SLIDE_STEP px both ways); with no such spot it stays where it is.
 export type Circle = [number, number, number];
-const ARROW_STEP = 8;
+const SLIDE_STEP = 8;
 // Task 59.2: given `target` (the goal on the screen), a slid arrow turns to point at it again.
 export function clearOfSight(a: Arrow, circles: Circle[], footprint: (a: Arrow) => Box[], box: Box = ARROW_BOX, target: Pt | null = null): Arrow {
   const clear = (b: Arrow) => !footprint(b).some(f => circles.some(c => boxInCircle(f, c)));
   if (clear(a)) return a;
   const around = perimeter(box);
   const at = alongEdge(box, a.x, a.y);
-  for (let d = ARROW_STEP; d <= around / 2; d += ARROW_STEP) {
+  for (let d = SLIDE_STEP; d <= around / 2; d += SLIDE_STEP) {
     for (const s of [at + d, at - d]) {
       const [x, y] = edgePoint(box, s);
       const b = target ? aimAt(x, y, target) : { x, y, angle: a.angle };
