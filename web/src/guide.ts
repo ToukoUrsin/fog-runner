@@ -79,20 +79,23 @@ export function keepRunner(c: Cam, runner: Pt, top: number): Cam {
 // push keeps it there with everything clear (the ghost pushed down from a top panel, the runner over a bottom one), the
 // camera zooms out around the runner by HUD_ZOOM a step (small, so the change reads as a zoom, not a jump), HUD_ZOOMS
 // steps at most (1.8 times), and pushes again; with none holding, the most zoomed camera that keeps the runner on the
-// screen, else the camera as given (flatCam keeps the runner on the screen).
+// screen, else the camera as given (flatCam keeps the runner on the screen). Task 68: "expected 12450 to be 12500". A
+// push lands a thing exactly HUD_GAP off its panel, where rounding can leave it a hair under: the check that it is
+// clear allows CLEAR_HAIR of a pixel, so that push holds instead of reading as failed and zooming out a step.
 export const HUD_GAP = 8;
+const CLEAR_HAIR = 1e-6;
 const HUD_PASSES = 3;
 export const HUD_ZOOM = 1.02;
 export const HUD_ZOOMS = 30;
 export interface Shown { at: Pt; reach: Reach }
 type Project = (c: Cam, x: number, y: number) => Pt;
 export function clearOfPanels(c: Cam, shown: Shown[], panels: Box[], project: Project): Cam {
-  const padded = panels.map(([x0, y0, x1, y1]): Box => [x0 - HUD_GAP, y0 - HUD_GAP, x1 + HUD_GAP, y1 + HUD_GAP]);
+  const padded = paddedBy(panels, HUD_GAP), checked = paddedBy(panels, HUD_GAP - CLEAR_HAIR);
   let kept = c;
   for (let i = 0; i <= HUD_ZOOMS; i++) {
     const cam = pushedClear(zoomedOut(c, shown[0].at, HUD_ZOOM ** i), shown, padded, project);
     if (!runnerShown(cam, shown[0].at, project)) continue;
-    if (!anyUnder(cam, shown, padded, project)) return cam;
+    if (!anyUnder(cam, shown, checked, project)) return cam;
     kept = cam;
   }
   return kept;
@@ -106,6 +109,7 @@ function pushedClear(c: Cam, shown: Shown[], padded: Box[], project: Project): C
   }
   return cam;
 }
+const paddedBy = (panels: Box[], d: number) => panels.map(([x0, y0, x1, y1]): Box => [x0 - d, y0 - d, x1 + d, y1 + d]);
 const shownBoxes = (c: Cam, shown: Shown[], project: Project) => shown.map(s => reachBox(project(c, s.at[0], s.at[1]), s.reach));
 const anyUnder = (c: Cam, shown: Shown[], padded: Box[], project: Project) =>
   shownBoxes(c, shown, project).some(b => padded.some(p => overlaps(b, p)));

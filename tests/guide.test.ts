@@ -316,6 +316,9 @@ describe('the play camera keeps the light and the ghost out from under the HUD',
   const HUD: Box[] = [[28, 26, 418, 176], [W - 330, 26, W - 28, 184], [W / 2 - 380, 1014, W / 2 + 380, 1064], [W - 600, 1020, W - 30, 1062], [40, 630, 450, 1040]];
   const corner = followCam(MAPN, MAPN, FOLLOW_SPAN);   // the map's top-right corner, as level 1 ends
   const under = (c: { cx: number; cy: number; span: number }, s: Shown) => HUD.some(p => overlaps(reachBox(toScreen(c, ...s.at), s.reach), p));
+  // within HUD_GAP of a panel: what Task 65.4 moves the camera for
+  const GAPPED: Box[] = HUD.map(([x0, y0, x1, y1]) => [x0 - HUD_GAP, y0 - HUD_GAP, x1 + HUD_GAP, y1 + HUD_GAP]);
+  const near = (c: { cx: number; cy: number; span: number }, s: Shown) => GAPPED.some(p => overlaps(reachBox(toScreen(c, ...s.at), s.reach), p));
 
   it('leaves a camera alone when nothing is under a panel', () => {
     const c = followCam(7500, 7500, FOLLOW_SPAN);
@@ -380,7 +383,7 @@ describe('the play camera keeps the light and the ghost out from under the HUD',
       expect(onScreen(c, at), `case ${n}: the runner on the screen`).toBe(true);
       expect(c.span, `case ${n}`).toBeGreaterThanOrEqual(c0.span);
       expect(c.span, `case ${n}`).toBeLessThanOrEqual(c0.span * HUD_ZOOM ** HUD_ZOOMS + 1e-6);
-      if (!shown.some(s => under(c0, s))) expect(c, `case ${n}: nothing under a panel, left alone`).toEqual(c0);
+      if (!shown.some(s => near(c0, s))) expect(c, `case ${n}: nothing within HUD_GAP of a panel, left alone`).toEqual(c0);
     }
   });
 });
