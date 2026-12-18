@@ -39,7 +39,7 @@ for (const id of ids) {
 const scored = SETTINGS.map((s, k) => ({ s, ...over(k) }));
 console.log(`${'lowest over *'.padEnd(46)}${scored.map(c => percent(c.lowest).padStart(COL)).join('')}`);
 console.log(`${`* at ${GHOST_RATE_MIN * 100}% or more`.padEnd(46)}${scored.map(c => String(c.reach).padStart(COL)).join('')}`);
-console.log(`${`${GHOST_POOL_MIN}rd best over *`.padEnd(46)}${scored.map(c => percent(c.third).padStart(COL)).join('')}`);
+console.log(`${`best #${GHOST_POOL_MIN} over *`.padEnd(46)}${scored.map(c => percent(c.third).padStart(COL)).join('')}`);
 const best = [...scored].sort((a, b) => b.reach - a.reach || b.lowest - a.lowest || b.third - a.third)[0];
 console.log(`best: lead ${best.s.lead} s, WAIT ${best.s.early} s early: lowest ${percent(best.lowest)}, ${best.reach} levels at ${GHOST_RATE_MIN * 100}%`);
 if (best.reach < GHOST_POOL_MIN) console.log(`fewer than ${GHOST_POOL_MIN} levels reach ${GHOST_RATE_MIN * 100}%: level 1 falls back to Task 48's rookie rule (daily.ts firstPool)`);

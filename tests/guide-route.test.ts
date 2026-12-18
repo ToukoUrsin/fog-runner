@@ -9,7 +9,8 @@
 // index reaches GHOST_RATE_MIN from a quiet start, at least GHOST_POOL_MIN of them; the arrow rate no longer limits it.
 // Task 55.1: with level 1's rewind the follower needs GHOST_RATE_MIN and no less than without it (the 95% guessed in
 // Task 50.2 failed where time runs out, which the rewind cannot help).
-// Task 65.1: and only the ghost pool's short levels that end clear (daily.ts shortPool).
+// Task 65.1: and only the ghost pool's short levels that end clear (daily.ts shortPool). Task 67: two of them are
+// enough (GHOST_POOL_MIN), and level 1 alternates between them.
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -317,7 +318,8 @@ describe("the ghost follower gets out of level 1's pool", () => {
       expect(levels.filter(l => l.ghost_rate === undefined).map(l => l.id)).toEqual([]);
     });
     it(`level 1 is drawn by the ghost from at least ${GHOST_POOL_MIN} levels, each at ${GHOST_RATE_MIN * 100}%, never the featured one`, () => {
-      expect(pool.length).toBeGreaterThanOrEqual(GHOST_POOL_MIN);
+      expect(GHOST_POOL_MIN).toBe(2);
+      expect(pool.length, ids.join(', ')).toBeGreaterThanOrEqual(GHOST_POOL_MIN);
       expect(pool).toEqual(shortPool(levels, featured));
       for (const l of pool) expect(l.ghost_rate ?? 0, l.id).toBeGreaterThanOrEqual(GHOST_RATE_MIN);
       expect(ids).not.toContain(featured);

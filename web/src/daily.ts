@@ -42,9 +42,10 @@ export function isGuided(l: DailyEntry) {
 // at least GHOST_RATE_MIN of its jittered starts and whose start is quiet (nobody sees it for 5 s). The casual,
 // arrival, clear-route and arrow limits do not apply to it. While fewer than GHOST_POOL_MIN levels qualify, Task 48's
 // rule below stands as the fallback (rookie, fair, moving, clear, guided by the arrow), and Task 52.4 keeps it from a
-// level whose ghost rate is under the best MOVING_MIN of the rookie levels it could open (fallbackGhost).
+// level whose ghost rate is under the best MOVING_MIN of the rookie levels it could open (fallbackGhost). Task 67:
+// two are enough (the shipped index has two short, clear levels): level 1 alternates between them day by day.
 export const GHOST_RATE_MIN = 0.8;
-export const GHOST_POOL_MIN = 3;
+export const GHOST_POOL_MIN = 2;
 
 export function hasQuietStart(l: DailyEntry) {
   return l.start_gap_5s != null && l.start_gap_5s >= START_GAP_MIN && startsClear(l);
