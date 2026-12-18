@@ -43,12 +43,24 @@ export function followCam(x: number, y: number, span = FOLLOW_SPAN, stopAtEdge =
 }
 // Task 63: the flat play camera as eased (easeCam), kept on the map. Its centre and zoom ease apart, so mid-ease it
 // could show past the map's edge (black columns at 1280x720 and 844x390). It zooms in around its centre as far as
-// needed, no closer than `closest` (or its own span, when that is closer); still past the edge there, the centre
-// moves in (followCam).
-export function fillScreen(c: Cam, closest: number): Cam {
+// needed, no closer than `closest` (or its own span, when that is closer) nor than keeps the runner within
+// RUNNER_KEEP of the screen's half-size from its centre; still past the edge there, the centre moves in (followCam),
+// which keeps such a runner on the screen.
+export function fillScreen(c: Cam, closest: number, runner: Pt): Cam {
   const room = 2 * Math.min(Math.min(c.cx, MAPN - c.cx) * H / W, c.cy, MAPN - c.cy);
-  const span = Math.min(c.span, Math.max(room, Math.min(closest, c.span)));
+  const keep = 2 * Math.max(Math.abs(runner[0] - c.cx) * H / W, Math.abs(runner[1] - c.cy)) / RUNNER_KEEP;
+  const span = Math.min(c.span, Math.max(room, keep, Math.min(closest, c.span)));
   return followCam(c.cx, c.cy, span);
+}
+// Task 63: "YOU drawn" failed at 844x390. The camera moves the least that draws the runner within RUNNER_KEEP of the
+// free screen's half-size from its centre: the screen below `top` (the phone's grown top HUD; 0 on the booth). The
+// flat view's closer span (runnerSpan) and the HUD's drop had put the runner below the screen.
+export function keepRunner(c: Cam, runner: Pt, top: number): Cam {
+  const s = H / c.span, reachX = RUNNER_KEEP * W / 2 / s;
+  const mid = (top + H) / 2, half = RUNNER_KEEP * (H - top) / 2;
+  const cx = Math.max(runner[0] - reachX, Math.min(runner[0] + reachX, c.cx));
+  const cy = Math.max(runner[1] + (mid - half - H / 2) / s, Math.min(runner[1] + (mid + half - H / 2) / s, c.cy));
+  return { cx, cy, span: c.span };
 }
 
 // a camera that puts both points inside `box` on the screen, with their midpoint at its centre, never closer than
