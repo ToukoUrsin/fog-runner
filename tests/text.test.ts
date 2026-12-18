@@ -1,7 +1,7 @@
 // Result-screen text wraps to the panel and is never cut with an ellipsis; one-liners shrink to fit.
 // A fake 2D context measures every character as half the font size wide.
 import { describe, it, expect } from 'vitest';
-import { wrapText, fitSize, tagFont, TAG_MIN, W } from '../web/src/render';
+import { wrapText, fitSize, tagFont, TAG_MIN, TAG_MAX, W } from '../web/src/render';
 
 function fakeCtx() {
   const g = {
@@ -58,8 +58,12 @@ describe('tagFont', () => {
     expect(TAG_MIN * 1280 / W).toBeCloseTo(14, 6);
     for (const s of [0.02, 0.06, 0.1]) expect(tagFont(s) * 1280 / W).toBeGreaterThanOrEqual(14 - 1e-9);
   });
-  it('grows as the camera zooms in', () => {
-    expect(tagFont(0.27)).toBeCloseTo(44, 6);
-    expect(tagFont(0.27)).toBeGreaterThan(tagFont(0.2));
+  it('grows as the camera zooms in, up to TAG_MAX (Task 65.5)', () => {
+    expect(tagFont(0.16)).toBeGreaterThan(tagFont(0.14));
+    expect(tagFont(0.27)).toBe(TAG_MAX);
+    expect(tagFont(1)).toBe(TAG_MAX);
+  });
+  it('keeps the phone floor above the cap', () => {
+    expect(tagFont(0.27, 40)).toBe(40);
   });
 });

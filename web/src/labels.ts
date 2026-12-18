@@ -1,8 +1,9 @@
 // Where words go on the 1920x1080 screen, in this order: "YOU" (always shown, above the light or else below or beside
 // it), the goal's name (over its ring, or beside the edge arrow while the goal is off the screen), the nearest enemy's
 // tag, then the other tags nearest the light first. None sits on another or on the boxes to avoid (HUD panels, the
-// minimap, the intro card's text); "YOU" and the tags keep off the actors' dots and the light too. All stay inside the
-// screen by a margin. A word with no free spot hides (its dot stays).
+// minimap, the intro card's text); "YOU" and the tags keep off the actors' dots and the light too, and the tags off the
+// sight domes' edges where a free spot allows. All stay inside the screen by a margin. A word with no free spot hides
+// (its dot stays).
 // Pure (no DOM): render.ts measures the text and draws what comes back.
 export type Box = [number, number, number, number];   // screen x0, y0, x1, y1
 export interface Screen { w: number; h: number; margin: number }
@@ -94,6 +95,12 @@ export function byPriority(tags: Tag[], light: [number, number] | null): Tag[] {
 export function lineCover(b: Box, lines: Seg[]): number {
   return lines.reduce((sum, l) => sum + clippedLength(b, l), 0);
 }
+// Task 65.5: a sight dome's edge on the screen as n segments (x, y, r: its centre and radius in map units; project: a
+// map point to the screen); the name tags take spots with no edge under them, as they do off the route lines
+export function rimSegs(x: number, y: number, r: number, project: (x: number, y: number) => [number, number], n = 16): Seg[] {
+  const pts = Array.from({ length: n + 1 }, (_, k) => project(x + r * Math.cos(2 * Math.PI * k / n), y + r * Math.sin(2 * Math.PI * k / n)));
+  return pts.slice(1).map(([px, py], k): Seg => [pts[k][0], pts[k][1], px, py]);
+}
 function clippedLength([bx0, by0, bx1, by1]: Box, [x0, y0, x1, y1]: Seg): number {
   const dx = x1 - x0, dy = y1 - y0;
   let lo = 0, hi = 1;
@@ -110,8 +117,8 @@ function clippedLength([bx0, by0, bx1, by1]: Box, [x0, y0, x1, y1]: Seg): number
 // four corners; around (Task 45, the result screen): then the same eight sides each of these distances from the dot's
 // centre (outTo(): nearest first), a spot only while its box is nearer its own dot than any other tag's dot. Of the
 // spots that are free (off `taken`: the X marks, the line tags, the dots; and off the tags placed before) and inside
-// the screen, the first with none of `lines` (the result screen's routes) under it wins, else the one with the least
-// under it, the earlier on a tie
+// the screen, the first with none of `lines` (the result screen's routes; in play the sight domes' edges, rimSegs())
+// under it wins, else the one with the least under it, the earlier on a tie
 export function placeTags(tags: Tag[], r: number, h: number, taken: Box[], sc: Screen, lines: Seg[] = [], around: number[] = []): Placed[] {
   const boxes = [...taken];
   const out: Placed[] = [];

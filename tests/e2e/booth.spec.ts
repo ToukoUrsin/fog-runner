@@ -1959,7 +1959,8 @@ for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
 // 0.5 s through the intro card and the first 5 s of play (nobody steering), on the booth screen, a 1280x720 laptop
 // and a phone held sideways. No two words' boxes intersect, YOU and the name tags sit on no other actor's dot nor on
 // the light, and in play no word sits on a HUD panel or the minimap. The name tags are at least 14 CSS px at 1280x720
-// (and in step with the screen above it) and at least 12 CSS px on the phone.
+// (and in step with the screen above it) and at least 12 CSS px on the phone; Task 65.5: at most 28 px at 1920x1080,
+// scaled.
 // Task 35.6: the gold goal arrow never sits on the "Reach the ... unseen" banner (at 844x390 the grown banner rose
 // over the arrow's edge).
 // Task 59.1: the HUD panels draw over the map and its dots; a closing enemy under a panel shows as an edge mark.
@@ -2033,6 +2034,8 @@ for (const [width, height] of [[1920, 1080], [1280, 720], [844, 390]]) {
             for (const m of s.marks) for (const b of s.hud) expect(overlap(m.box, b), `${at}: the ${m.name} mark on the HUD`).toBe(false);
           }
           expect(s.tagPx, `${at}: name tags in CSS px`).toBeGreaterThanOrEqual(width >= 1280 ? 14 * width / 1280 - 0.01 : 12 - 0.05);
+          // Task 65.5: at most 28 px at 1920x1080, scaled with the screen (the phone's 12 CSS px floor wins over it)
+          if (width >= 1280) expect(s.tagPx, `${at}: name tags at most 28 px at 1920 wide`).toBeLessThanOrEqual(28 * width / 1920 + 0.01);
         }
         samples += frames.length;
         await page.evaluate(() => { const f = (window as any).__fog; f.manual(false); });

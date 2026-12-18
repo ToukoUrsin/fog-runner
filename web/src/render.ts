@@ -2,7 +2,7 @@ import { LevelData, Run, RC, RT, MAPN, GOALR, NWC, Threat, Alert, warns, heading
 import { MARK_S } from './pings';
 import { wallContours, Loop } from './walls';
 import { Bump, bumpAge } from './bump';
-import { Box, Placed, Screen, Seg, Tag, placeYou, outTo, placeGoal, placeArrowLabel, placeTags, byPriority, dotBox } from './labels';
+import { Box, Placed, Screen, Seg, Tag, placeYou, outTo, placeGoal, placeArrowLabel, placeTags, byPriority, dotBox, rimSegs } from './labels';
 import type { SightMark } from './guide';
 export type { Box, Seg };
 
@@ -29,13 +29,15 @@ let drawnDots: { s: string; box: Box; enemy: boolean }[] = [];
 export function drawnDotBoxes() { return drawnDots; }
 // an actor's dot radius on the screen at s screen pixels per map unit
 export const dotRadius = (s: number) => Math.max(7, 120 * s);
-// the pros' name tags (canvas units): larger as the camera zooms in, never under the smallest size main.ts sets from
-// the window (hud.ts tagMin()): TAG_MIN, which is 14 CSS px on a 1280x720 screen and grows with the screen (21 px on
-// the 1080p booth), or more on a short screen so a tag is never under 12 CSS px (a phone held sideways)
+// the pros' name tags (canvas units): larger as the camera zooms in up to TAG_MAX (Task 65.5: at 1920x1080 tags about
+// 60 px tall sat on the domes and on each other), never under the smallest size main.ts sets from the window
+// (hud.ts tagMin()): TAG_MIN, which is 14 CSS px on a 1280x720 screen and grows with the screen (21 px on the 1080p
+// booth), or more on a short screen so a tag is never under 12 CSS px (a phone held sideways; that floor wins)
 export const TAG_MIN = 21;
+export const TAG_MAX = 28;
 let tagSmallest = TAG_MIN;
 export function setTagMin(m: number) { tagSmallest = m; }
-export function tagFont(s: number, smallest = tagSmallest) { return Math.max(smallest, 22 * s / 0.135); }
+export function tagFont(s: number, smallest = tagSmallest) { return Math.max(smallest, Math.min(TAG_MAX, 22 * s / 0.135)); }
 let drawnTagFont = 0;
 export function drawnTagSize() { return drawnTagFont; }
 
@@ -306,7 +308,8 @@ export function drawWorld(g: CanvasRenderingContext2D, c: Cam, run: Run, t: numb
   if (opts.runner) drawFan(g, c, run, opts.runner[0], opts.runner[1], opts.pulse ?? t, warned(opts.warning));
   if (!labels && !light) { drawnWords = []; drawnDots = []; arrowWord = null; return; }
   const goal = { x: gx, y: gy, top: gy - GOALR * s, bottom: gy + GOALR * s };
-  drawLabels(g, s, L, goal, light, labels ? tags : [], opts.avoid ?? [], opts.arrow ?? null, opts.lines ?? [], opts.named ?? []);
+  const rims = circles ? sightRims(run, t, (x, y) => toScreen(c, x, y)) : [];
+  drawLabels(g, s, L, goal, light, labels ? tags : [], opts.avoid ?? [], opts.arrow ?? null, opts.lines ?? [], rims, opts.named ?? []);
 }
 function proTag(name: string, fan: boolean) { return name + (fan ? ' (real)' : ''); }
 
@@ -330,18 +333,30 @@ export function drawSlabOverlay(g: CanvasRenderingContext2D, project: Project, s
   }
   const light = runner ? project(runner[0], runner[1], RUNNER_Z) : null;
   if (light) runnerCore(g, light[0], light[1], flicker(pulse), warned(warning));
-  drawLabels(g, s, L, goal, light, tags, avoid, arrow, lines, named);
+  const rims = lines.length ? [] : sightRims(run, t, project);   // the result screen, which has route lines, draws no domes
+  drawLabels(g, s, L, goal, light, tags, avoid, arrow, lines, rims, named);
+}
+// each tower's and each living enemy's sight dome now: its centre and radius (map units)
+function sightDomes(run: Run, t: number): [number, number, number][] {
+  const domes: [number, number, number][] = run.enemyTowersAt(t).map(w => [w.x, w.y, RT]);
+  for (const e of run.enemies) { if (!e.tr.isAlive(t)) continue; const [a, b] = e.tr.at(t); if (!Number.isNaN(a)) domes.push([a, b, RC]); }
+  return domes;
+}
+// the domes' edges on the screen, which the name tags keep off where a free spot allows (Task 65.5)
+function sightRims(run: Run, t: number, project: (x: number, y: number) => [number, number]): Seg[] {
+  return sightDomes(run, t).flatMap(([x, y, r]) => rimSegs(x, y, r, project));
 }
 
 // The words over the actors, both views (labels.ts places them), in priority order: "YOU" above the light (light: the
 // runner's core on screen), then the goal's name (goal: its centre and the top and bottom of its ring on screen; or
 // beside its edge arrow), then the nearest enemy's tag and the others on free sides, never on `avoid` (HUD panels, the
-// minimap, the intro card's text). The arrow's name is kept for drawGoalArrow, which draws over the vignette. A tag
-// whose words are in `named` is drawn elsewhere: its dot stays, its words are not placed again.
+// minimap, the intro card's text) and off `rims` (the sight domes' edges) where a free spot allows. The arrow's name is
+// kept for drawGoalArrow, which draws over the vignette. A tag whose words are in `named` is drawn elsewhere: its dot
+// stays, its words are not placed again.
 type GoalOnScreen = { x: number; y: number; top: number; bottom: number };
 export interface EdgeArrow { x: number; y: number; angle: number }
 let arrowWord: Placed | null = null;
-function drawLabels(g: CanvasRenderingContext2D, s: number, L: LevelData, goal: GoalOnScreen, light: [number, number] | null, tags: Omit<Tag, 'w'>[], avoid: Box[], arrow: EdgeArrow | null, lines: Seg[], named: string[]) {
+function drawLabels(g: CanvasRenderingContext2D, s: number, L: LevelData, goal: GoalOnScreen, light: [number, number] | null, tags: Omit<Tag, 'w'>[], avoid: Box[], arrow: EdgeArrow | null, lines: Seg[], rims: Seg[], named: string[]) {
   const taken = [...avoid];
   if (arrow) taken.push(arrowBox(arrow));
   const r = dotRadius(s);
@@ -360,7 +375,7 @@ function drawLabels(g: CanvasRenderingContext2D, s: number, L: LevelData, goal: 
   g.font = `600 ${fs}px ${FONT.ui}`;
   const unnamed = tags.filter(t => !named.includes(t.s));
   const ordered = byPriority(unnamed.map(t => ({ ...t, w: g.measureText(t.s).width })), light);
-  const placed = placeTags(ordered, r, fs, [...taken, ...dots], screen, lines, lines.length ? tagReach(r) : []);
+  const placed = placeTags(ordered, r, fs, [...taken, ...dots], screen, [...lines, ...rims], lines.length ? tagReach(r) : []);
   placed.forEach(p => nameTag(g, p));
   g.textAlign = 'center';
   drawnWords = [...(you ? [you] : []), ...(gp ? [gp] : []), ...placed];
@@ -652,8 +667,7 @@ export function minimap(g: CanvasRenderingContext2D, run: Run, t: number, fx: nu
 // Task 34: the sights on the minimap too, at their true size (k: minimap px per map unit): each tower's and each
 // living enemy's dome, filled faint red with a red rim
 function miniDomes(g: CanvasRenderingContext2D, run: Run, t: number, m: (x: number, y: number) => [number, number], k: number) {
-  const domes: [number, number, number][] = run.enemyTowersAt(t).map(w => [w.x, w.y, RT]);
-  for (const e of run.enemies) { if (!e.tr.isAlive(t)) continue; const [a, b] = e.tr.at(t); if (!Number.isNaN(a)) domes.push([a, b, RC]); }
+  const domes = sightDomes(run, t);
   g.fillStyle = 'rgba(255,42,31,0.22)'; g.strokeStyle = 'rgba(255,90,80,0.85)'; g.lineWidth = 1.5;
   for (const [a, b, r] of domes) { const [x, y] = m(a, b); g.beginPath(); g.arc(x, y, r * k, 0, Math.PI * 2); g.fill(); g.stroke(); }
 }

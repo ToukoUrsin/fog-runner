@@ -1,9 +1,9 @@
 // Words over the map never sit on each other: YOU keeps its spot, the goal's name and the name tags move or hide,
 // and everything stays inside the screen by a margin.
 import { describe, it, expect } from 'vitest';
-import { Box, Screen, Seg, overlaps, placeYou, outTo, placeGoal, placeTags, placeArrowLabel, byPriority, lineCover, dotBox, underHud } from '../web/src/labels';
+import { Box, Screen, Seg, overlaps, placeYou, outTo, placeGoal, placeTags, placeArrowLabel, byPriority, lineCover, dotBox, underHud, rimSegs } from '../web/src/labels';
 import { hudScale, scaleBox, edgeMargin, legendShown, minimapShown, miniScale, tagMin, resultScale, MIN_TEXT_CSS, HUD_SMALLEST, MINI_MIN_CSS, RESULT_MIN_CSS, MINI_SIZE } from '../web/src/hud';
-import { tagFont, TAG_MIN } from '../web/src/render';
+import { tagFont, TAG_MIN, TAG_MAX } from '../web/src/render';
 
 const SC: Screen = { w: 1920, h: 1080, margin: 12 };
 const H = 22, R = 10;   // text height, actor radius on screen
@@ -83,6 +83,39 @@ describe('name tags off the route lines', () => {
     const placed = placeTags(tags, R, H, [], SC, lines);
     expect(noTwoOverlap(placed.map(p => p.box))).toBe(true);
     expect(placed.every(p => insideScreen(p.box))).toBe(true);
+  });
+});
+
+// Task 65.5: "At 1920x1080 ally and enemy name labels about 60 px tall overlap domes and each other."
+describe('name tags off the sight domes, never on each other', () => {
+  const flat = (x: number, y: number): [number, number] => [x, y];
+  it('a dome edge is a closed ring of segments on its circle', () => {
+    const rim = rimSegs(960, 400, 120, flat);
+    expect(rim).toHaveLength(16);
+    for (const [x0, y0] of rim) expect(Math.hypot(x0 - 960, y0 - 400)).toBeCloseTo(120, 6);
+    expect(rim[15][2]).toBeCloseTo(rim[0][0], 6);
+    expect(rim[15][3]).toBeCloseTo(rim[0][1], 6);
+  });
+  it('a tag whose spot above its dot has a dome edge under it takes a free side', () => {
+    const rim = rimSegs(960, 400, 120, flat);   // the dome's lower edge runs through the spot above the dot
+    const tag = { s: 'Quid', x: 960, y: 540, w: 60 };
+    expect(lineCover(placeTags([tag], R, H, [], SC)[0].box, rim)).toBeGreaterThan(0);
+    const [p] = placeTags([tag], R, H, [], SC, rim);
+    expect(lineCover(p.box, rim)).toBe(0);
+  });
+  it('five pros bunched inside two domes: no two tags overlap, none leaves the screen', () => {
+    const rims = [...rimSegs(900, 540, 150, flat), ...rimSegs(1040, 540, 150, flat)];
+    const five = ['Blaber', 'Fudge', 'Jojopyun', 'Berserker', 'Vulcan'].map((s, i) => ({ s, x: 920 + i * 25, y: 530 + (i % 2) * 20, w: 15 * s.length }));
+    const placed = placeTags(five, R, 28, five.map(t => dotBox(t.x, t.y, R)), SC, rims);
+    expect(noTwoOverlap(placed.map(p => p.box))).toBe(true);
+    expect(placed.every(p => insideScreen(p.box))).toBe(true);
+  });
+  it('tags are at most 28 px at 1920x1080 however far in the camera is (18.7 CSS px at 1280x720)', () => {
+    expect(TAG_MAX).toBe(28);
+    for (const s of [0.05, 0.135, 0.2, 0.27, 0.5]) {
+      expect(tagFont(s, tagMin(1080, TAG_MIN))).toBeLessThanOrEqual(28);
+      expect(tagFont(s, tagMin(720, TAG_MIN)) * 1280 / 1920).toBeLessThanOrEqual(28 * 1280 / 1920);
+    }
   });
 });
 
